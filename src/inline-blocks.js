@@ -338,7 +338,7 @@ export function applyInlineBlockTranslation(blockUnit, translatedText, mode, doc
     span.setAttribute('data-gpt-bilingual', '1');
     span.setAttribute(
       'style',
-      'display:block;margin-top:0.35em;padding-left:0.55em;border-left:2px solid currentColor;opacity:0.86;font-size:0.94em;line-height:1.5;font-weight:normal;'
+      'display:block;margin-top:0.4em;padding:0.12em 0 0.12em 0.65em;border-left:2.5px solid rgba(110,168,255,0.75);opacity:0.88;font-size:0.94em;line-height:1.55;font-weight:normal;'
     );
 
     const renderClone = (tokens, parent) => {

@@ -2,6 +2,113 @@ import { DEFAULT_KNOWN_MODELS, TARGET_LANGUAGES } from './constants.js';
 import { maskKey, parseApiKeys, formatApiKeysText } from './utils.js';
 import { UI_CSS } from './ui-styles.js';
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+const SVG_SPECS = {
+  sparkle: {
+    fill: 'currentColor',
+    stroke: 'none',
+    nodes: [
+      ['path', { d: 'M12 2.25l2.35 6.4 6.4 2.35-6.4 2.35L12 19.75l-2.35-6.4L3.25 11l6.4-2.35L12 2.25z' }],
+      ['path', { d: 'M18.5 3l.85 2.15L21.5 6l-2.15.85L18.5 9l-.85-2.15L15.5 6l2.15-.85L18.5 3z' }],
+    ],
+  },
+  translate: {
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: '1.9',
+    nodes: [
+      ['path', { d: 'M4 6h9' }],
+      ['path', { d: 'M8.5 4v2' }],
+      ['path', { d: 'M6 6c0 4 2.8 7 6.5 8.5' }],
+      ['path', { d: 'M11.5 6c-.5 3.6-3.1 6.7-6.5 8.5' }],
+      ['path', { d: 'M13.5 19.5l3.25-8.5 3.25 8.5' }],
+      ['path', { d: 'M14.6 17h4.3' }],
+    ],
+  },
+  settings: {
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: '1.9',
+    nodes: [
+      ['line', { x1: '4', y1: '7', x2: '20', y2: '7' }],
+      ['circle', { cx: '9', cy: '7', r: '2.2', fill: 'currentColor' }],
+      ['line', { x1: '4', y1: '17', x2: '20', y2: '17' }],
+      ['circle', { cx: '15', cy: '17', r: '2.2', fill: 'currentColor' }],
+    ],
+  },
+  close: {
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: '2',
+    nodes: [
+      ['path', { d: 'M6 6l12 12' }],
+      ['path', { d: 'M18 6L6 18' }],
+    ],
+  },
+  refresh: {
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: '1.9',
+    nodes: [
+      ['path', { d: 'M20 11a8 8 0 0 0-14.6-4.2L4 8.5' }],
+      ['path', { d: 'M4 4v4.5h4.5' }],
+      ['path', { d: 'M4 13a8 8 0 0 0 14.6 4.2L20 15.5' }],
+      ['path', { d: 'M20 20v-4.5h-4.5' }],
+    ],
+  },
+  chevronDown: {
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: '2',
+    nodes: [['path', { d: 'M6 9l6 6 6-6' }]],
+  },
+  arrowUp: {
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: '2',
+    nodes: [
+      ['path', { d: 'M12 19V5' }],
+      ['path', { d: 'M6 11l6-6 6 6' }],
+    ],
+  },
+  arrowDown: {
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: '2',
+    nodes: [
+      ['path', { d: 'M12 5v14' }],
+      ['path', { d: 'M6 13l6 6 6-6' }],
+    ],
+  },
+};
+
+function createSvgIcon(name, size = 16) {
+  const spec = SVG_SPECS[name];
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('fill', spec ? spec.fill : 'none');
+  if (spec && spec.stroke !== 'none') {
+    svg.setAttribute('stroke', spec.stroke);
+    svg.setAttribute('stroke-width', spec.strokeWidth || '1.8');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+  }
+  if (spec) {
+    for (const [tag, attrs] of spec.nodes) {
+      const el = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        el.setAttribute(k, v);
+      }
+      svg.appendChild(el);
+    }
+  }
+  return svg;
+}
+
 export class TranslatorUI {
   constructor(configStore, quotaStore, cache, client, translator) {
     this.configStore = configStore;
@@ -70,6 +177,37 @@ export class TranslatorUI {
     }
   }
 
+  _wrapSelect(selectEl) {
+    const wrap = document.createElement('div');
+    wrap.className = 'gpt-select-wrap';
+    const chev = document.createElement('span');
+    chev.className = 'gpt-select-chevron';
+    chev.setAttribute('aria-hidden', 'true');
+    chev.appendChild(createSvgIcon('chevronDown', 14));
+    wrap.append(selectEl, chev);
+    return wrap;
+  }
+
+  _createSwitch(labelText, onChange) {
+    const lbl = document.createElement('label');
+    lbl.className = 'gpt-switch';
+    const span = document.createElement('span');
+    span.className = 'gpt-switch-text';
+    span.textContent = labelText;
+    const chk = document.createElement('input');
+    chk.type = 'checkbox';
+    chk.className = 'gpt-switch-input';
+    chk.addEventListener('change', () => onChange(chk.checked));
+    const track = document.createElement('span');
+    track.className = 'gpt-toggle-track';
+    track.setAttribute('aria-hidden', 'true');
+    const thumb = document.createElement('span');
+    thumb.className = 'gpt-toggle-thumb';
+    track.appendChild(thumb);
+    lbl.append(span, chk, track);
+    return { lbl, chk };
+  }
+
   _buildDOM() {
     // Floating Pill (starts docked flush to screen edge)
     this.pill = document.createElement('div');
@@ -82,7 +220,7 @@ export class TranslatorUI {
     this.pillDot.className = 'gpt-dot';
     this.pillGlyph = document.createElement('span');
     this.pillGlyph.className = 'gpt-pill-glyph';
-    this.pillGlyph.textContent = '文';
+    this.pillGlyph.appendChild(createSvgIcon('translate', 14));
     this.pillLabel = document.createElement('span');
     this.pillLabel.className = 'gpt-pill-label';
     this.pillLabel.textContent = 'Translate';
@@ -92,9 +230,15 @@ export class TranslatorUI {
     this.pillGearBtn.type = 'button';
     this.pillGearBtn.className = 'gpt-pill-gear';
     this.pillGearBtn.setAttribute('aria-label', 'Translator Settings');
-    this.pillGearBtn.textContent = '⚙';
+    this.pillGearBtn.appendChild(createSvgIcon('settings', 15));
 
-    this.pill.append(this.pillActionBtn, this.pillGearBtn);
+    this.pillProgressBar = document.createElement('div');
+    this.pillProgressBar.className = 'gpt-pill-progress';
+    this.pillProgressFill = document.createElement('div');
+    this.pillProgressFill.className = 'gpt-pill-progress-fill';
+    this.pillProgressBar.appendChild(this.pillProgressFill);
+
+    this.pill.append(this.pillActionBtn, this.pillGearBtn, this.pillProgressBar);
 
     // Drawer Backdrop
     this.backdrop = document.createElement('div');
@@ -103,17 +247,43 @@ export class TranslatorUI {
     this.drawer = document.createElement('div');
     this.drawer.className = 'gpt-drawer';
 
+    const grabberWrap = document.createElement('div');
+    grabberWrap.className = 'gpt-grabber-wrap';
+    const grabber = document.createElement('div');
+    grabber.className = 'gpt-grabber';
+    grabberWrap.appendChild(grabber);
+
     const header = document.createElement('div');
     header.className = 'gpt-header';
+
+    const titleGroup = document.createElement('div');
+    titleGroup.className = 'gpt-title-group';
+    const brandBadge = document.createElement('div');
+    brandBadge.className = 'gpt-brand-badge';
+    brandBadge.appendChild(createSvgIcon('sparkle', 16));
+
+    const titleStack = document.createElement('div');
+    titleStack.className = 'gpt-title-stack';
     const title = document.createElement('div');
     title.className = 'gpt-title';
-    title.textContent = 'Gemini Page Translator';
+    title.textContent = 'Gemini Translator';
+
+    this.uiStatusChip = document.createElement('button');
+    this.uiStatusChip.type = 'button';
+    this.uiStatusChip.className = 'gpt-status-chip';
+    this.uiStatusChip.textContent = '0 keys · Balanced';
+    this.uiStatusChip.addEventListener('click', () => this.switchTab('keys'));
+
+    titleStack.append(title, this.uiStatusChip);
+    titleGroup.append(brandBadge, titleStack);
+
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'gpt-close';
-    closeBtn.textContent = '✕';
+    closeBtn.setAttribute('aria-label', 'Close settings');
+    closeBtn.appendChild(createSvgIcon('close', 15));
     closeBtn.addEventListener('click', () => this.closeDrawer());
-    header.append(title, closeBtn);
+    header.append(titleGroup, closeBtn);
 
     // Tabs
     const tabs = document.createElement('div');
@@ -143,7 +313,7 @@ export class TranslatorUI {
     };
     this.bodyEl.append(this.panels.translate, this.panels.keys, this.panels.advanced);
 
-    this.drawer.append(header, tabs, this.bodyEl);
+    this.drawer.append(grabberWrap, header, tabs, this.bodyEl);
     this.backdrop.appendChild(this.drawer);
 
     this.toastEl = document.createElement('div');
@@ -345,6 +515,13 @@ export class TranslatorUI {
       },
       { passive: true }
     );
+
+    // Escape key closes drawer on desktop
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.backdrop && this.backdrop.classList.contains('open')) {
+        this.closeDrawer();
+      }
+    });
   }
 
   _positionPill() {
@@ -393,7 +570,7 @@ export class TranslatorUI {
     this.uiRetranslateBtn = document.createElement('button');
     this.uiRetranslateBtn.type = 'button';
     this.uiRetranslateBtn.className = 'gpt-btn';
-    this.uiRetranslateBtn.textContent = 'Re-translate';
+    this.uiRetranslateBtn.append(createSvgIcon('refresh', 14), document.createTextNode('Re-translate'));
     this.uiRetranslateBtn.addEventListener('click', () => {
       this.closeDrawer();
       this.translator.retranslate();
@@ -433,7 +610,7 @@ export class TranslatorUI {
       const v = this.uiCustomLang.value.trim();
       if (v) this.configStore.save({ targetLang: v });
     });
-    langRow.append(langLabel, this.uiLangSelect, this.uiCustomLang);
+    langRow.append(langLabel, this._wrapSelect(this.uiLangSelect), this.uiCustomLang);
 
     // Display Mode
     const modeRow = document.createElement('div');
@@ -529,38 +706,32 @@ export class TranslatorUI {
     styleRow.append(styleLabel, styleSeg, this.uiCustomPrompt);
 
     // Per-site toggles
-    this.uiAutoHostChk = document.createElement('input');
-    this.uiAutoHostChk.type = 'checkbox';
-    this.uiAutoHostChk.addEventListener('change', () => {
-      const host = location.hostname;
-      const set = new Set(this.configStore.get().autoTranslateHosts);
-      if (this.uiAutoHostChk.checked) set.add(host);
-      else set.delete(host);
-      this.configStore.save({ autoTranslateHosts: Array.from(set) });
-    });
-    const autoLabel = document.createElement('label');
-    autoLabel.className = 'gpt-switch';
-    const autoSpan = document.createElement('span');
-    autoSpan.textContent = `Auto-translate ${location.hostname || 'this site'}`;
-    autoLabel.append(autoSpan, this.uiAutoHostChk);
+    const autoHostSw = this._createSwitch(
+      `Auto-translate ${location.hostname || 'this site'}`,
+      (checked) => {
+        const host = location.hostname;
+        const set = new Set(this.configStore.get().autoTranslateHosts);
+        if (checked) set.add(host);
+        else set.delete(host);
+        this.configStore.save({ autoTranslateHosts: Array.from(set) });
+      }
+    );
+    this.uiAutoHostChk = autoHostSw.chk;
 
-    this.uiHidePillChk = document.createElement('input');
-    this.uiHidePillChk.type = 'checkbox';
-    this.uiHidePillChk.addEventListener('change', () => {
-      const host = location.hostname;
-      const set = new Set(this.configStore.get().hiddenPillHosts);
-      if (this.uiHidePillChk.checked) set.add(host);
-      else set.delete(host);
-      this.configStore.save({ hiddenPillHosts: Array.from(set) });
-      this._syncPillVisibility();
-    });
-    const hideLabel = document.createElement('label');
-    hideLabel.className = 'gpt-switch';
-    const hideSpan = document.createElement('span');
-    hideSpan.textContent = `Hide floating button on ${location.hostname || 'this site'}`;
-    hideLabel.append(hideSpan, this.uiHidePillChk);
+    const hidePillSw = this._createSwitch(
+      `Hide floating button on ${location.hostname || 'this site'}`,
+      (checked) => {
+        const host = location.hostname;
+        const set = new Set(this.configStore.get().hiddenPillHosts);
+        if (checked) set.add(host);
+        else set.delete(host);
+        this.configStore.save({ hiddenPillHosts: Array.from(set) });
+        this._syncPillVisibility();
+      }
+    );
+    this.uiHidePillChk = hidePillSw.chk;
 
-    panel.append(actionRow, langRow, modeRow, presetRow, styleRow, autoLabel, hideLabel);
+    panel.append(actionRow, langRow, modeRow, presetRow, styleRow, autoHostSw.lbl, hidePillSw.lbl);
     return panel;
   }
 
@@ -666,7 +837,8 @@ export class TranslatorUI {
     addRow.className = 'gpt-btn-row';
     this.uiAddModelSelect = document.createElement('select');
     this.uiAddModelSelect.className = 'gpt-select';
-    this.uiAddModelSelect.style.flex = '1';
+    const addModelWrap = this._wrapSelect(this.uiAddModelSelect);
+    addModelWrap.style.flex = '1';
     const addModelBtn = document.createElement('button');
     addModelBtn.type = 'button';
     addModelBtn.className = 'gpt-btn sm';
@@ -681,7 +853,7 @@ export class TranslatorUI {
         this._renderSettingsState();
       }
     });
-    addRow.append(this.uiAddModelSelect, addModelBtn);
+    addRow.append(addModelWrap, addModelBtn);
 
     chainRow.append(chainHeader, this.uiModelChainList, addRow);
 
@@ -720,19 +892,10 @@ export class TranslatorUI {
     this.uiAdvItems = maxItems.inp;
     this.uiAdvConc = conc.inp;
 
-    const makeSwitch = (text, key) => {
-      const lbl = document.createElement('label');
-      lbl.className = 'gpt-switch';
-      const span = document.createElement('span');
-      span.textContent = text;
-      const chk = document.createElement('input');
-      chk.type = 'checkbox';
-      chk.addEventListener('change', () => {
-        this.configStore.save({ [key]: chk.checked });
+    const makeSwitch = (text, key) =>
+      this._createSwitch(text, (checked) => {
+        this.configStore.save({ [key]: checked });
       });
-      lbl.append(span, chk);
-      return { lbl, chk };
-    };
 
     const skipEn = makeSwitch('Skip already-English text', 'skipSameLang');
     const trAttr = makeSwitch('Translate placeholder / title / alt', 'translateAttributes');
@@ -853,18 +1016,47 @@ export class TranslatorUI {
 
     if (state === 'translating') {
       this.pillLabel.textContent = total > 0 ? `Translating ${completed}/${total}` : 'Scanning...';
-    } else if (state === 'translated') {
-      this.pillLabel.textContent = 'Original';
-    } else if (state === 'original') {
-      this.pillLabel.textContent = 'Translated';
+      if (this.pillProgressFill) {
+        if (total > 0) {
+          this.pillProgressFill.classList.remove('indeterminate');
+          const pct = Math.max(8, Math.min(100, Math.round((completed / total) * 100)));
+          this.pillProgressFill.style.width = `${pct}%`;
+        } else {
+          this.pillProgressFill.classList.add('indeterminate');
+          this.pillProgressFill.style.width = '42%';
+        }
+      }
     } else {
-      this.pillLabel.textContent = 'Translate';
+      if (this.pillProgressFill) {
+        this.pillProgressFill.classList.remove('indeterminate');
+        this.pillProgressFill.style.width = '0%';
+      }
+      if (state === 'translated') {
+        this.pillLabel.textContent = 'Original';
+      } else if (state === 'original') {
+        this.pillLabel.textContent = 'Translated';
+      } else {
+        this.pillLabel.textContent = 'Translate';
+      }
     }
   }
 
   _renderSettingsState() {
     const cfg = this.configStore.get();
     const st = this.translator.state;
+
+    if (this.uiStatusChip) {
+      const presetNames = { balanced: 'Balanced', quality: 'Quality', custom: 'Custom' };
+      const presetName = presetNames[cfg.modelPreset] || 'Balanced';
+      if (cfg.apiKeys.length === 0) {
+        this.uiStatusChip.textContent = 'No API key · Tap to add';
+        this.uiStatusChip.classList.add('warn');
+      } else {
+        const keyWord = cfg.apiKeys.length === 1 ? 'key' : 'keys';
+        this.uiStatusChip.textContent = `${cfg.apiKeys.length} ${keyWord} · ${presetName}`;
+        this.uiStatusChip.classList.remove('warn');
+      }
+    }
 
     if (st === 'translating') this.uiPrimaryBtn.textContent = 'Stop & Show Original';
     else if (st === 'translated') this.uiPrimaryBtn.textContent = 'Show Original';
@@ -947,36 +1139,55 @@ export class TranslatorUI {
         const meta = (cfg.knownModels || []).find((m) => m.id === modelId);
         const rpdLimit = (meta && meta.defaultRpd) || 20;
 
+        const item = document.createElement('div');
+        item.className = 'gpt-quota-item';
+
         const row = document.createElement('div');
         row.className = 'gpt-row-inline';
         const mSpan = document.createElement('span');
         mSpan.textContent = `${modelId}: ${stat.requestsToday}/${rpdLimit} req`;
 
         const badge = document.createElement('span');
+        let fillTone = 'ok';
+        let fillPct = Math.min(100, Math.round((stat.requestsToday / rpdLimit) * 100));
+
         if (stat.invalid) {
           badge.className = 'gpt-badge err';
           badge.textContent = 'Invalid Key';
+          fillTone = 'err';
+          fillPct = 100;
         } else if (stat.rpdExhaustedDate === ptDate) {
           badge.className = 'gpt-badge err';
           badge.textContent = 'Daily Limit';
+          fillTone = 'err';
+          fillPct = 100;
         } else if (stat.rpmCooldownUntil > now) {
           const sec = Math.ceil((stat.rpmCooldownUntil - now) / 1000);
           badge.className = 'gpt-badge warn';
           badge.textContent = `Cooldown ${sec}s`;
+          fillTone = 'warn';
         } else {
           badge.className = 'gpt-badge ok';
           badge.textContent = 'Ready';
+          if (fillPct >= 75) fillTone = 'warn';
         }
         row.append(mSpan, badge);
-        card.appendChild(row);
+
+        const bar = document.createElement('div');
+        bar.className = 'gpt-quota-bar';
+        const fill = document.createElement('div');
+        fill.className = `gpt-quota-fill ${fillTone}`;
+        fill.style.width = `${fillPct}%`;
+        bar.appendChild(fill);
+
+        item.append(row, bar);
         if (stat.lastError) {
           const errHint = document.createElement('div');
-          errHint.className = 'gpt-hint';
-          errHint.style.fontSize = '11px';
-          errHint.style.color = '#fca5a5';
+          errHint.className = 'gpt-error-hint';
           errHint.textContent = stat.lastError;
-          card.appendChild(errHint);
+          item.appendChild(errHint);
         }
+        card.appendChild(item);
       }
       this.uiQuotaList.appendChild(card);
     }
@@ -990,8 +1201,15 @@ export class TranslatorUI {
       const row = document.createElement('div');
       row.className = 'gpt-model-row';
 
+      const info = document.createElement('div');
+      info.className = 'gpt-model-info';
+      const stepNum = document.createElement('span');
+      stepNum.className = 'gpt-step-num';
+      stepNum.textContent = String(idx + 1);
       const lbl = document.createElement('span');
-      lbl.textContent = `${idx + 1}. ${modelId}`;
+      lbl.className = 'gpt-model-id';
+      lbl.textContent = modelId;
+      info.append(stepNum, lbl);
 
       const btns = document.createElement('div');
       btns.style.display = 'flex';
@@ -999,8 +1217,9 @@ export class TranslatorUI {
 
       const up = document.createElement('button');
       up.type = 'button';
-      up.className = 'gpt-btn sm';
-      up.textContent = '↑';
+      up.className = 'gpt-icon-btn';
+      up.setAttribute('aria-label', `Move ${modelId} up`);
+      up.appendChild(createSvgIcon('arrowUp', 14));
       up.disabled = idx === 0;
       up.addEventListener('click', () => {
         const arr = [...cfg.customModelChain];
@@ -1011,8 +1230,9 @@ export class TranslatorUI {
 
       const down = document.createElement('button');
       down.type = 'button';
-      down.className = 'gpt-btn sm';
-      down.textContent = '↓';
+      down.className = 'gpt-icon-btn';
+      down.setAttribute('aria-label', `Move ${modelId} down`);
+      down.appendChild(createSvgIcon('arrowDown', 14));
       down.disabled = idx === cfg.customModelChain.length - 1;
       down.addEventListener('click', () => {
         const arr = [...cfg.customModelChain];
@@ -1023,8 +1243,9 @@ export class TranslatorUI {
 
       const del = document.createElement('button');
       del.type = 'button';
-      del.className = 'gpt-btn sm danger';
-      del.textContent = '✕';
+      del.className = 'gpt-icon-btn danger';
+      del.setAttribute('aria-label', `Remove ${modelId}`);
+      del.appendChild(createSvgIcon('close', 14));
       del.disabled = cfg.customModelChain.length <= 1;
       del.addEventListener('click', () => {
         const arr = cfg.customModelChain.filter((_, i) => i !== idx);
@@ -1033,7 +1254,7 @@ export class TranslatorUI {
       });
 
       btns.append(up, down, del);
-      row.append(lbl, btns);
+      row.append(info, btns);
       this.uiModelChainList.appendChild(row);
     });
 

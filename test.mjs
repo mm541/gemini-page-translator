@@ -1267,4 +1267,76 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     host.shadowRoot.querySelector('.gpt-pill-gear').click();
     assert.equal(host.shadowRoot.querySelector('.gpt-backdrop').classList.contains('open'), true);
   });
+
+  it('renders Liquid Glass SVG icons, progress bar, status chip, quota bars, custom switches, and Escape close', async (t) => {
+    const { UI_CSS } = await import('./src/ui-styles.js');
+    assert.match(UI_CSS, /backdrop-filter:/);
+    assert.match(UI_CSS, /@media\s*\(prefers-color-scheme:\s*light\)/);
+    assert.equal(UI_CSS.includes('data:image/svg+xml'), false);
+
+    const { api, dom, window, document } = loadUserscriptInJsdom();
+    const cfgStore = new api.ConfigStore();
+    const quotaStore = new api.QuotaStore();
+    const cache = new api.TranslationCache(() => 100);
+    const sched = new api.KeyModelScheduler(cfgStore, quotaStore);
+    const client = new api.GeminiClient(cfgStore, quotaStore, sched);
+    const fakeTranslator = { state: 'idle', toggle: () => {}, retranslate: () => {} };
+
+    const ui = new api.TranslatorUI(cfgStore, quotaStore, cache, client, fakeTranslator);
+    ui.mount();
+    t.after(() => {
+      ui.dockPill();
+      if (ui.scrollFadeTimer) clearTimeout(ui.scrollFadeTimer);
+      dom.window.close();
+    });
+
+    const sr = ui.shadow;
+    assert.ok(sr.querySelector('.gpt-pill-glyph svg'), 'Pill glyph should render inline SVG');
+    assert.ok(sr.querySelector('.gpt-pill-gear svg'), 'Gear button should render inline SVG');
+    assert.ok(sr.querySelector('.gpt-close svg'), 'Close button should render inline SVG');
+    assert.ok(sr.querySelector('.gpt-brand-badge svg'), 'Brand badge should render inline SVG');
+    assert.equal(sr.querySelector('.gpt-pill-gear').textContent, '');
+    assert.equal(sr.querySelector('.gpt-close').textContent, '');
+
+    // Progress bar updates determinately & indeterminately
+    ui.updateProgress({ completed: 1, total: 4, state: 'translating' });
+    const progressFill = sr.querySelector('.gpt-pill-progress-fill');
+    assert.equal(progressFill.style.width, '25%');
+    assert.equal(progressFill.classList.contains('indeterminate'), false);
+
+    ui.updateProgress({ completed: 0, total: 0, state: 'translating' });
+    assert.equal(progressFill.classList.contains('indeterminate'), true);
+
+    ui.updateProgress({ completed: 4, total: 4, state: 'translated' });
+    assert.equal(progressFill.style.width, '0%');
+    assert.equal(progressFill.classList.contains('indeterminate'), false);
+
+    // Status chip reflects keys & clicking switches to Keys tab with quota progress bars
+    ui.openDrawer();
+    const statusChip = sr.querySelector('.gpt-status-chip');
+    assert.equal(statusChip.textContent, 'No API key · Tap to add');
+    assert.equal(statusChip.classList.contains('warn'), true);
+
+    cfgStore.save({ apiKeys: api.parseApiKeys('Main: AIzaLiquidGlass123') });
+    ui._renderSettingsState();
+    assert.equal(statusChip.textContent, '1 key · Balanced');
+    assert.equal(statusChip.classList.contains('warn'), false);
+
+    statusChip.click();
+    assert.equal(ui.activeTab, 'keys');
+    assert.ok(sr.querySelector('.gpt-quota-bar'), 'Quota progress bar should render');
+    assert.ok(sr.querySelector('.gpt-quota-fill'), 'Quota progress fill should render');
+
+    // Custom Liquid Glass switches render track and update config
+    const switchTracks = sr.querySelectorAll('.gpt-switch .gpt-toggle-track');
+    assert.ok(switchTracks.length >= 2, 'Custom switch tracks should render');
+    ui.uiAutoHostChk.checked = true;
+    ui.uiAutoHostChk.dispatchEvent(new window.Event('change', { bubbles: true }));
+    assert.equal(cfgStore.get().autoTranslateHosts.includes('example.com'), true);
+
+    // Escape closes open drawer
+    assert.equal(ui.backdrop.classList.contains('open'), true);
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert.equal(ui.backdrop.classList.contains('open'), false);
+  });
 });
