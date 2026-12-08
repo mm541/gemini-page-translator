@@ -1,5 +1,5 @@
 export const DRAWER_CSS = `
-  /* Backdrop & Liquid Glass Drawer / Bottom Sheet */
+  /* Backdrop & Translucent Liquid Glass Drawer / Sheet */
   .gpt-backdrop {
     position: fixed;
     inset: 0;
@@ -25,12 +25,12 @@ export const DRAWER_CSS = `
   .gpt-drawer {
     position: relative;
     width: 100%;
-    max-width: 488px;
+    max-width: 460px;
     max-height: 86vh;
-    background: var(--lg-sheen), var(--lg-surface);
-    backdrop-filter: blur(36px) saturate(210%);
-    -webkit-backdrop-filter: blur(36px) saturate(210%);
-    border: 1px solid var(--lg-border);
+    background: var(--lg-top-sheen), var(--lg-surface);
+    backdrop-filter: blur(44px) saturate(210%);
+    -webkit-backdrop-filter: blur(44px) saturate(210%);
+    border: none;
     border-radius: 28px;
     box-shadow: var(--lg-shadow-drawer);
     color: var(--lg-text);
@@ -64,7 +64,7 @@ export const DRAWER_CSS = `
     transition: none;
   }
 
-  /* Ambient Caustic Pools & Pointer Specular Glint */
+  /* Subtle Neutral Pointer Glint */
   .gpt-ambient {
     position: absolute;
     inset: 0;
@@ -72,10 +72,7 @@ export const DRAWER_CSS = `
     z-index: 0;
     overflow: hidden;
     border-radius: inherit;
-    background:
-      radial-gradient(240px circle at 14% 4%, var(--lg-caustic-1), transparent 68%),
-      radial-gradient(220px circle at 88% 12%, var(--lg-caustic-2), transparent 68%),
-      radial-gradient(200px circle at var(--glint-x, 50%) var(--glint-y, 12%), var(--lg-glint), transparent 72%);
+    background: radial-gradient(240px circle at var(--glint-x, 50%) var(--glint-y, 8%), var(--lg-glint), transparent 70%);
   }
 
   .gpt-grabber-wrap {
@@ -83,16 +80,17 @@ export const DRAWER_CSS = `
     z-index: 1;
     display: none;
     justify-content: center;
-    padding: 10px 0 3px;
+    padding: 10px 0 2px;
     flex-shrink: 0;
     touch-action: none;
     cursor: grab;
   }
   .gpt-grabber {
-    width: 40px;
-    height: 4.5px;
+    width: 36px;
+    height: 4px;
     border-radius: 999px;
-    background: var(--lg-border);
+    background: var(--lg-muted);
+    opacity: 0.38;
   }
 
   @media (max-width: 640px) {
@@ -104,7 +102,6 @@ export const DRAWER_CSS = `
       max-width: 100%;
       max-height: 89vh;
       border-radius: 30px 30px 0 0;
-      border-bottom: 0;
       padding-bottom: env(safe-area-inset-bottom, 0px);
       transform: translateY(40px);
     }
@@ -124,7 +121,7 @@ export const DRAWER_CSS = `
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 14px 16px 12px;
+    padding: 14px 16px 10px;
   }
   @media (max-width: 640px) {
     .gpt-header {
@@ -134,26 +131,25 @@ export const DRAWER_CSS = `
   .gpt-title-group {
     display: flex;
     align-items: center;
-    gap: 11px;
+    gap: 10px;
     min-width: 0;
   }
   .gpt-brand-badge {
-    width: 34px;
-    height: 34px;
-    border-radius: 11px;
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
     flex-shrink: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: var(--lg-accent-grad);
-    color: #ffffff;
-    box-shadow: 0 6px 18px var(--lg-accent-glow), inset 0 1px 0.5px rgba(255, 255, 255, 0.5);
+    background: var(--lg-well);
+    color: var(--lg-accent);
   }
   .gpt-title-stack {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 3px;
+    gap: 2px;
     min-width: 0;
   }
   .gpt-title {
@@ -165,76 +161,73 @@ export const DRAWER_CSS = `
   }
   .gpt-status-chip {
     appearance: none;
-    border: 1px solid var(--lg-border-subtle);
-    background: var(--lg-card);
+    border: 0;
+    background: var(--lg-well);
     color: var(--lg-muted);
     font: inherit;
     font-size: 11px;
     font-weight: 600;
     line-height: 1;
-    padding: 3.5px 9px;
+    padding: 3px 8px;
     border-radius: 999px;
     cursor: pointer;
-    box-shadow: inset 0 1px 0.5px var(--lg-specular-top);
-    transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+    transition: background 0.18s ease, color 0.18s ease;
   }
   .gpt-status-chip:hover {
-    background: var(--lg-hover);
+    background: var(--lg-card-hover);
     color: var(--lg-text);
   }
   .gpt-status-chip.warn {
     color: var(--lg-warn);
-    border-color: rgba(251, 191, 36, 0.42);
-    background: rgba(251, 191, 36, 0.11);
+    background: rgba(255, 214, 10, 0.15);
   }
 
   .gpt-close {
     appearance: none;
-    border: 1px solid var(--lg-border-subtle);
-    background: var(--lg-card);
+    border: 0;
+    background: var(--lg-well);
     color: var(--lg-muted);
-    width: 32px;
-    height: 32px;
+    width: 30px;
+    height: 30px;
     border-radius: 999px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
     flex-shrink: 0;
-    box-shadow: inset 0 1px 0.5px var(--lg-specular-top);
     transition: background 0.18s ease, color 0.18s ease, transform 0.16s ease;
   }
   .gpt-close:hover {
-    background: var(--lg-hover);
+    background: var(--lg-card-hover);
     color: var(--lg-text);
   }
   .gpt-close:active {
     transform: scale(0.9);
   }
 
-  /* Sliding Liquid Glass Tab Bar */
+  /* Pill-Shaped Sliding Liquid Glass Tab Bar */
   .gpt-tabs {
     position: relative;
     z-index: 1;
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 0;
-    margin: 0 16px 4px;
-    padding: 4px;
-    border-radius: 15px;
+    margin: 0 16px 2px;
+    padding: 3px;
+    border-radius: 999px;
     background: var(--lg-well);
-    border: 1px solid var(--lg-border-subtle);
+    border: none;
     flex-shrink: 0;
   }
   .gpt-tab-indicator {
     position: absolute;
-    top: 4px;
-    left: 4px;
-    bottom: 4px;
-    width: calc((100% - 8px) / 3);
-    border-radius: 11px;
+    top: 3px;
+    left: 3px;
+    bottom: 3px;
+    width: calc((100% - 6px) / 3);
+    border-radius: 999px;
     background: var(--lg-lens-bg);
-    border: 1px solid var(--lg-lens-border);
+    border: none;
     box-shadow: var(--lg-lens-shadow);
     transform: translateX(calc(var(--tab-index, 0) * 100%));
     transition: transform 0.34s cubic-bezier(0.22, 1.12, 0.36, 1);
@@ -248,12 +241,13 @@ export const DRAWER_CSS = `
     border: 0;
     background: transparent;
     color: var(--lg-muted);
-    padding: 8px 6px;
-    border-radius: 11px;
+    padding: 7px 6px;
+    border-radius: 999px;
     font: inherit;
     font-size: 13px;
     font-weight: 600;
     letter-spacing: -0.01em;
+    white-space: nowrap;
     cursor: pointer;
     transition: color 0.2s ease;
   }
@@ -272,30 +266,30 @@ export const DRAWER_CSS = `
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: thin;
-    scrollbar-color: var(--lg-border) transparent;
+    scrollbar-color: var(--lg-hairline) transparent;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 12px;
   }
   .gpt-body::-webkit-scrollbar {
-    width: 6px;
+    width: 5px;
   }
   .gpt-body::-webkit-scrollbar-track {
     background: transparent;
   }
   .gpt-body::-webkit-scrollbar-thumb {
-    background: var(--lg-border);
+    background: var(--lg-hairline);
     border-radius: 999px;
   }
 
   .gpt-panel {
     display: none;
     flex-direction: column;
-    gap: 14px;
+    gap: 13px;
   }
   .gpt-panel.active {
     display: flex;
-    animation: gpt-panel-in 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    animation: gpt-panel-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   /* Floating Liquid Glass Toast */
@@ -308,11 +302,11 @@ export const DRAWER_CSS = `
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    background: var(--lg-sheen), var(--lg-surface-elevated);
-    backdrop-filter: blur(28px) saturate(200%);
-    -webkit-backdrop-filter: blur(28px) saturate(200%);
+    background: var(--lg-top-sheen), var(--lg-surface-elevated);
+    backdrop-filter: blur(32px) saturate(200%);
+    -webkit-backdrop-filter: blur(32px) saturate(200%);
     color: var(--lg-text);
-    border: 1px solid var(--lg-border);
+    border: none;
     padding: 10px 18px;
     border-radius: 999px;
     font-size: 13px;
@@ -343,11 +337,9 @@ export const DRAWER_CSS = `
     transform: translateX(-50%) translateY(0) scale(1);
   }
   .gpt-toast.warn {
-    border-color: rgba(251, 191, 36, 0.56);
     color: var(--lg-warn);
   }
   .gpt-toast.error {
-    border-color: rgba(251, 113, 133, 0.62);
     color: var(--lg-err);
   }
 `;

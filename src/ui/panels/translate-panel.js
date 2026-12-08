@@ -32,6 +32,7 @@ export function createTranslatePanel(ctx) {
   const uiPrimaryBtn = document.createElement('button');
   uiPrimaryBtn.type = 'button';
   uiPrimaryBtn.className = 'gpt-btn primary';
+  uiPrimaryBtn.style.flex = '1.35';
   const primaryLabel = document.createTextNode('Translate Page');
   uiPrimaryBtn.append(createSvgIcon('sparkle', 15), primaryLabel);
   uiPrimaryBtn.addEventListener('click', () => {
@@ -42,6 +43,7 @@ export function createTranslatePanel(ctx) {
   const uiRetranslateBtn = document.createElement('button');
   uiRetranslateBtn.type = 'button';
   uiRetranslateBtn.className = 'gpt-btn';
+  uiRetranslateBtn.style.flex = '0.9';
   uiRetranslateBtn.append(createSvgIcon('refresh', 14), document.createTextNode('Re-translate'));
   uiRetranslateBtn.addEventListener('click', () => {
     onCloseDrawer();
@@ -53,6 +55,8 @@ export function createTranslatePanel(ctx) {
   // 2. Language & View Group
   const langRow = document.createElement('div');
   langRow.className = 'gpt-group-row';
+  const langInline = document.createElement('div');
+  langInline.className = 'gpt-inline-field';
   const langLabel = document.createElement('div');
   langLabel.className = 'gpt-field-label';
   langLabel.textContent = 'Target Language';
@@ -88,7 +92,8 @@ export function createTranslatePanel(ctx) {
       onRefreshState();
     }
   });
-  langRow.append(langLabel, wrapSelect(uiLangSelect), uiCustomLang);
+  langInline.append(langLabel, wrapSelect(uiLangSelect));
+  langRow.append(langInline, uiCustomLang);
 
   const modeRow = document.createElement('div');
   modeRow.className = 'gpt-group-row';
@@ -97,7 +102,7 @@ export function createTranslatePanel(ctx) {
   modeLabel.textContent = 'Display Mode';
   const modeCtrl = createSegmentedControl(
     [
-      ['replace', 'Replace In-Place'],
+      ['replace', 'Replace'],
       ['bilingual', 'Bilingual'],
     ],
     (val) => {
@@ -121,9 +126,9 @@ export function createTranslatePanel(ctx) {
   presetLabel.textContent = 'Model Strategy';
   const presetCtrl = createSegmentedControl(
     [
-      ['balanced', 'Balanced (500 RPD)'],
-      ['quality', 'Quality Cascade'],
-      ['custom', 'Custom Chain'],
+      ['balanced', 'Balanced'],
+      ['quality', 'Quality'],
+      ['custom', 'Custom'],
     ],
     (val) => {
       configStore.save({ modelPreset: val });
@@ -230,7 +235,11 @@ export function createTranslatePanel(ctx) {
     presetCtrl.setActive(cfg.modelPreset);
     styleCtrl.setActive(cfg.style);
 
-    uiPresetHint.textContent = configStore.getActiveModelChain().join(' → ');
+    const chain = configStore.getActiveModelChain();
+    const activeMeta = (cfg.knownModels || []).find((m) => m.id === chain[0]);
+    const rpdHint = activeMeta && activeMeta.defaultRpd ? ` · ${activeMeta.defaultRpd}/day` : '';
+    uiPresetHint.textContent =
+      chain.length === 1 ? `Active: ${chain[0]}${rpdHint}` : `Chain: ${chain.join(' → ')}`;
     uiCustomPrompt.value = cfg.customPrompt || '';
 
     const host = location.hostname;
