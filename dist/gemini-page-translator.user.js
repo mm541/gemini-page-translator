@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.1.3
+// @version      1.1.4
 // @description  Whole-page structure-preserving translator powered by Gemini (3.5 Flash-Lite, 3.8 Flash, 4 Hydrogen) with multi-key round-robin, model waterfall, and Edge Android mobile UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -2968,7 +2968,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 6px;
+    padding: 5px;
     border-radius: 999px;
     background: rgba(15, 23, 42, 0.88);
     backdrop-filter: blur(12px);
@@ -2979,13 +2979,60 @@
     touch-action: none;
     user-select: none;
     opacity: 0.82;
-    transition: opacity 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+    transition: opacity 0.22s ease, left 0.2s ease, right 0.2s ease, border-radius 0.2s ease, padding 0.2s ease, border-color 0.2s ease;
+  }
+  .gpt-pill.docked {
+    opacity: 0.48;
+  }
+  .gpt-pill.docked.side-right {
+    right: 0;
+    border-radius: 14px 0 0 14px;
+    border-right: 0;
+    padding: 6px 5px 6px 7px;
+  }
+  .gpt-pill.docked.side-left {
+    left: 0;
+    border-radius: 0 14px 14px 0;
+    border-left: 0;
+    padding: 6px 7px 6px 5px;
+  }
+  .gpt-pill.docked.translating {
+    opacity: 0.88;
+    border-color: rgba(56, 189, 248, 0.55);
+  }
+  .gpt-pill.docked.scrolling {
+    opacity: 0.18;
+  }
+  .gpt-pill.docked .gpt-pill-btn {
+    flex-direction: column;
+    gap: 3px;
+    padding: 4px 2px;
+    min-height: 36px;
+    min-width: 18px;
+  }
+  .gpt-pill.docked .gpt-pill-label,
+  .gpt-pill.docked .gpt-pill-gear {
+    display: none;
+  }
+  .gpt-pill.expanded {
+    opacity: 1;
+    border-radius: 999px;
+    padding: 5px;
+    border-color: rgba(56, 189, 248, 0.6);
+  }
+  .gpt-pill.expanded .gpt-pill-glyph {
+    display: none;
   }
   .gpt-pill:hover, .gpt-pill.active {
-    opacity: 1;
     border-color: rgba(56, 189, 248, 0.65);
   }
   .gpt-pill.hidden { display: none; }
+  .gpt-pill-glyph {
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    color: #e2e8f0;
+  }
   .gpt-pill-btn {
     appearance: none;
     border: 0;
@@ -3339,6 +3386,9 @@
       this.toastTimer = null;
       this.activeTab = "translate";
       this.progress = { completed: 0, total: 0, state: "idle" };
+      this.isExpanded = false;
+      this.autoDockTimer = null;
+      this.scrollFadeTimer = null;
     }
     mount() {
       if (this.host) return;
@@ -3384,15 +3434,19 @@
     }
     _buildDOM() {
       this.pill = document.createElement("div");
-      this.pill.className = "gpt-pill";
+      this.pill.className = "gpt-pill docked side-right";
       this.pillActionBtn = document.createElement("button");
       this.pillActionBtn.type = "button";
       this.pillActionBtn.className = "gpt-pill-btn";
       this.pillDot = document.createElement("span");
       this.pillDot.className = "gpt-dot";
+      this.pillGlyph = document.createElement("span");
+      this.pillGlyph.className = "gpt-pill-glyph";
+      this.pillGlyph.textContent = "文";
       this.pillLabel = document.createElement("span");
+      this.pillLabel.className = "gpt-pill-label";
       this.pillLabel.textContent = "Translate";
-      this.pillActionBtn.append(this.pillDot, this.pillLabel);
+      this.pillActionBtn.append(this.pillDot, this.pillGlyph, this.pillLabel);
       this.pillGearBtn = document.createElement("button");
       this.pillGearBtn.type = "button";
       this.pillGearBtn.className = "gpt-pill-gear";
@@ -3449,6 +3503,37 @@
       });
       this.switchTab("translate");
     }
+    _scheduleAutoDock(delayMs = 4500) {
+      if (this.autoDockTimer) {
+        clearTimeout(this.autoDockTimer);
+        this.autoDockTimer = null;
+      }
+      if (delayMs > 0) {
+        this.autoDockTimer = setTimeout(() => {
+          this.autoDockTimer = null;
+          this.dockPill();
+        }, delayMs);
+      }
+    }
+    expandPill(autoDockMs = 4500) {
+      if (!this.pill) return;
+      this.isExpanded = true;
+      this.pill.classList.remove("docked", "scrolling");
+      this.pill.classList.add("expanded");
+      this._positionPill();
+      this._scheduleAutoDock(autoDockMs);
+    }
+    dockPill() {
+      if (this.autoDockTimer) {
+        clearTimeout(this.autoDockTimer);
+        this.autoDockTimer = null;
+      }
+      this.isExpanded = false;
+      if (!this.pill) return;
+      this.pill.classList.remove("expanded");
+      this.pill.classList.add("docked");
+      this._positionPill();
+    }
     _bindPillInteractions() {
       let dragging = false;
       let moved = false;
@@ -3474,6 +3559,10 @@
         if (!moved) {
           if (Math.hypot(dx, dy) < 8) return;
           moved = true;
+          if (this.autoDockTimer) {
+            clearTimeout(this.autoDockTimer);
+            this.autoDockTimer = null;
+          }
           try {
             if (typeof this.pill.setPointerCapture === "function") {
               this.pill.setPointerCapture(e.pointerId);
@@ -3483,12 +3572,17 @@
         }
         const vh = window.visualViewport && window.visualViewport.height || window.innerHeight || 800;
         const nextTop = Math.max(16, Math.min(vh - 64, startTopPx + dy));
+        const offset = this.isExpanded ? "10px" : "0px";
         this.pill.style.top = `${nextTop}px`;
         if (e.clientX < window.innerWidth / 2) {
-          this.pill.style.left = "12px";
+          this.pill.classList.add("side-left");
+          this.pill.classList.remove("side-right");
+          this.pill.style.left = offset;
           this.pill.style.right = "auto";
         } else {
-          this.pill.style.right = "12px";
+          this.pill.classList.add("side-right");
+          this.pill.classList.remove("side-left");
+          this.pill.style.right = offset;
           this.pill.style.left = "auto";
         }
       });
@@ -3511,16 +3605,34 @@
           const topPct = Math.round(rect.top / vh * 100);
           this.configStore.save({ pillSide: side, pillTopPct: topPct });
           this._positionPill();
+          if (this.isExpanded) {
+            this._scheduleAutoDock(4500);
+          }
         }
       };
       this.pill.addEventListener("pointerup", finishDrag);
       this.pill.addEventListener("pointercancel", finishDrag);
+      this.pill.addEventListener("pointerenter", (e) => {
+        if (e.pointerType === "mouse") {
+          this.expandPill(0);
+        }
+      });
+      this.pill.addEventListener("pointerleave", (e) => {
+        if (e.pointerType === "mouse" && this.isExpanded) {
+          this._scheduleAutoDock(650);
+        }
+      });
       this.pillActionBtn.addEventListener("click", (e) => {
         if (Date.now() < suppressClickUntil) {
           e.preventDefault();
           return;
         }
+        if (!this.isExpanded) {
+          this.expandPill(4500);
+          return;
+        }
         this.translator.toggle();
+        this._scheduleAutoDock(3500);
       });
       this.pillGearBtn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -3528,20 +3640,50 @@
           e.preventDefault();
           return;
         }
+        this.dockPill();
         this.openDrawer();
       });
+      document.addEventListener(
+        "pointerdown",
+        (e) => {
+          if (!this.isExpanded) return;
+          const path = typeof e.composedPath === "function" ? e.composedPath() : [];
+          if (!path.includes(this.pill) && e.target !== this.host) {
+            this.dockPill();
+          }
+        },
+        { passive: true }
+      );
+      window.addEventListener(
+        "scroll",
+        () => {
+          if (!this.pill || this.isExpanded) return;
+          this.pill.classList.add("scrolling");
+          if (this.scrollFadeTimer) clearTimeout(this.scrollFadeTimer);
+          this.scrollFadeTimer = setTimeout(() => {
+            this.scrollFadeTimer = null;
+            if (this.pill) this.pill.classList.remove("scrolling");
+          }, 650);
+        },
+        { passive: true }
+      );
     }
     _positionPill() {
       if (!this.pill) return;
       const cfg = this.configStore.get();
       const vh = window.visualViewport && window.visualViewport.height || window.innerHeight || 800;
       const topPx = Math.max(16, Math.min(vh - 64, Math.round(cfg.pillTopPct / 100 * vh)));
+      const offset = this.isExpanded ? "10px" : "0px";
       this.pill.style.top = `${topPx}px`;
       if (cfg.pillSide === "left") {
-        this.pill.style.left = "12px";
+        this.pill.classList.add("side-left");
+        this.pill.classList.remove("side-right");
+        this.pill.style.left = offset;
         this.pill.style.right = "auto";
       } else {
-        this.pill.style.right = "12px";
+        this.pill.classList.add("side-right");
+        this.pill.classList.remove("side-left");
+        this.pill.style.right = offset;
         this.pill.style.left = "auto";
       }
     }
@@ -3979,6 +4121,7 @@
       if (!this.pill) return;
       const { completed, total, state } = progress;
       this.pillDot.className = `gpt-dot ${state}`;
+      this.pill.classList.toggle("translating", state === "translating");
       this.pill.classList.toggle("active", state === "translating" || state === "translated");
       if (state === "translating") {
         this.pillLabel.textContent = total > 0 ? `Translating ${completed}/${total}` : "Scanning...";

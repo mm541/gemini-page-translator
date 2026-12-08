@@ -1126,9 +1126,8 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     assert.equal(msgEl.textContent, 'Hello');
   });
 
-  it('mounts Shadow DOM pill, handles tap click vs drag pointer capture, and opens drawer', (t) => {
-    const { api, dom, window } = loadUserscriptInJsdom();
-    t.after(() => dom.window.close());
+  it('mounts docked edge-tab pill, expands on tap/hover, auto-tucks, fades on scroll, and drags cleanly', (t) => {
+    const { api, dom, window, document } = loadUserscriptInJsdom();
 
     const cfgStore = new api.ConfigStore();
     const quotaStore = new api.QuotaStore();
@@ -1146,6 +1145,11 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
 
     const ui = new api.TranslatorUI(cfgStore, quotaStore, cache, client, fakeTranslator);
     ui.mount();
+    t.after(() => {
+      ui.dockPill();
+      if (ui.scrollFadeTimer) clearTimeout(ui.scrollFadeTimer);
+      dom.window.close();
+    });
 
     const captureCalls = [];
     const activeCaptures = new Set();
@@ -1163,24 +1167,57 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
       return ev;
     };
 
-    // 1) Normal tap: pointerdown/pointerup inside threshold must NOT capture pointer; click bubbles to button
+    // 0) Starts docked flush to right edge
+    assert.equal(ui.isExpanded, false);
+    assert.equal(ui.pill.classList.contains('docked'), true);
+    assert.equal(ui.pill.style.right, '0px');
+
+    // Scroll event while docked adds .scrolling fade class
+    window.dispatchEvent(new window.Event('scroll'));
+    assert.equal(ui.pill.classList.contains('scrolling'), true);
+
+    // 1) First touch tap expands pill without toggling translation
     ui.pillActionBtn.dispatchEvent(
-      makePointerEvent('pointerdown', { pointerType: 'touch', button: 0, pointerId: 1, clientX: 350, clientY: 220 })
+      makePointerEvent('pointerdown', { pointerType: 'touch', button: 0, pointerId: 1, clientX: 390, clientY: 220 })
     );
     ui.pillActionBtn.dispatchEvent(
-      makePointerEvent('pointerup', { pointerType: 'touch', button: 0, pointerId: 1, clientX: 351, clientY: 221 })
+      makePointerEvent('pointerup', { pointerType: 'touch', button: 0, pointerId: 1, clientX: 391, clientY: 221 })
     );
     assert.equal(captureCalls.length, 0);
 
     ui.pillActionBtn.click();
+    assert.equal(ui.isExpanded, true);
+    assert.equal(ui.pill.classList.contains('expanded'), true);
+    assert.equal(ui.pill.classList.contains('scrolling'), false);
+    assert.equal(ui.pill.style.right, '10px');
+    assert.equal(toggleCount, 0);
+
+    // 2) Second tap on expanded pill triggers translator.toggle()
+    ui.pillActionBtn.click();
     assert.equal(toggleCount, 1);
 
+    // 3) Tapping outside on document body tucks pill back immediately
+    document.body.dispatchEvent(
+      makePointerEvent('pointerdown', { pointerType: 'touch', button: 0, pointerId: 3, clientX: 50, clientY: 50 })
+    );
+    assert.equal(ui.isExpanded, false);
+    assert.equal(ui.pill.classList.contains('docked'), true);
+    assert.equal(ui.pill.style.right, '0px');
+
+    // 4) Desktop mouse hover expands pill immediately so 1 click triggers toggle()
+    ui.pill.dispatchEvent(makePointerEvent('pointerenter', { pointerType: 'mouse' }));
+    assert.equal(ui.isExpanded, true);
+    ui.pillActionBtn.click();
+    assert.equal(toggleCount, 2);
+
+    // 5) Clicking gear opens drawer and tucks pill back
     ui.pillGearBtn.click();
     assert.equal(ui.backdrop.classList.contains('open'), true);
+    assert.equal(ui.isExpanded, false);
     ui.closeDrawer();
     assert.equal(ui.backdrop.classList.contains('open'), false);
 
-    // 2) Drag (>= 8px): captures pointer on move, updates config, suppresses trailing click
+    // 6) Drag (>= 8px): captures pointer on move, moves to left edge, suppresses trailing click
     ui.pillActionBtn.dispatchEvent(
       makePointerEvent('pointerdown', { pointerType: 'touch', button: 0, pointerId: 2, clientX: 350, clientY: 220 })
     );
@@ -1192,7 +1229,7 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
       makePointerEvent('pointerup', { pointerType: 'touch', pointerId: 2, clientX: 30, clientY: 160 })
     );
     ui.pillActionBtn.click();
-    assert.equal(toggleCount, 1);
+    assert.equal(toggleCount, 2);
   });
 
   it('runs full bootstrap() mounting #gpt-root-host open Shadow DOM UI on documentElement', async (t) => {
@@ -1204,7 +1241,10 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
         onRegisterMenu: (label) => commands.push(label),
       }
     );
-    t.after(() => dom.window.close());
+    t.after(() => {
+      document.body.dispatchEvent(new dom.window.Event('pointerdown', { bubbles: true }));
+      dom.window.close();
+    });
 
     if (document.readyState === 'loading') {
       await new Promise((resolve) => {
@@ -1215,11 +1255,15 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     const host = document.getElementById('gpt-root-host');
     assert.ok(host, '#gpt-root-host should be mounted');
     assert.ok(host.shadowRoot, 'Open shadowRoot should exist');
-    assert.ok(host.shadowRoot.querySelector('.gpt-pill'));
+    const pill = host.shadowRoot.querySelector('.gpt-pill');
+    assert.ok(pill);
+    assert.equal(pill.classList.contains('docked'), true);
     assert.ok(host.shadowRoot.querySelector('.gpt-drawer'));
     assert.equal(commands.length, 3);
 
-    // Clicking gear opens drawer
+    // First tap expands pill, then clicking gear opens drawer
+    host.shadowRoot.querySelector('.gpt-pill-btn').click();
+    assert.equal(pill.classList.contains('expanded'), true);
     host.shadowRoot.querySelector('.gpt-pill-gear').click();
     assert.equal(host.shadowRoot.querySelector('.gpt-backdrop').classList.contains('open'), true);
   });

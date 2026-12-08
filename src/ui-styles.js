@@ -20,7 +20,7 @@ export const UI_CSS = `
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 6px;
+    padding: 5px;
     border-radius: 999px;
     background: rgba(15, 23, 42, 0.88);
     backdrop-filter: blur(12px);
@@ -31,13 +31,60 @@ export const UI_CSS = `
     touch-action: none;
     user-select: none;
     opacity: 0.82;
-    transition: opacity 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+    transition: opacity 0.22s ease, left 0.2s ease, right 0.2s ease, border-radius 0.2s ease, padding 0.2s ease, border-color 0.2s ease;
+  }
+  .gpt-pill.docked {
+    opacity: 0.48;
+  }
+  .gpt-pill.docked.side-right {
+    right: 0;
+    border-radius: 14px 0 0 14px;
+    border-right: 0;
+    padding: 6px 5px 6px 7px;
+  }
+  .gpt-pill.docked.side-left {
+    left: 0;
+    border-radius: 0 14px 14px 0;
+    border-left: 0;
+    padding: 6px 7px 6px 5px;
+  }
+  .gpt-pill.docked.translating {
+    opacity: 0.88;
+    border-color: rgba(56, 189, 248, 0.55);
+  }
+  .gpt-pill.docked.scrolling {
+    opacity: 0.18;
+  }
+  .gpt-pill.docked .gpt-pill-btn {
+    flex-direction: column;
+    gap: 3px;
+    padding: 4px 2px;
+    min-height: 36px;
+    min-width: 18px;
+  }
+  .gpt-pill.docked .gpt-pill-label,
+  .gpt-pill.docked .gpt-pill-gear {
+    display: none;
+  }
+  .gpt-pill.expanded {
+    opacity: 1;
+    border-radius: 999px;
+    padding: 5px;
+    border-color: rgba(56, 189, 248, 0.6);
+  }
+  .gpt-pill.expanded .gpt-pill-glyph {
+    display: none;
   }
   .gpt-pill:hover, .gpt-pill.active {
-    opacity: 1;
     border-color: rgba(56, 189, 248, 0.65);
   }
   .gpt-pill.hidden { display: none; }
+  .gpt-pill-glyph {
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    color: #e2e8f0;
+  }
   .gpt-pill-btn {
     appearance: none;
     border: 0;
