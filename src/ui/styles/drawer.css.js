@@ -64,17 +64,6 @@ export const DRAWER_CSS = `
     transition: none;
   }
 
-  /* Subtle Neutral Pointer Glint */
-  .gpt-ambient {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    z-index: 0;
-    overflow: hidden;
-    border-radius: inherit;
-    background: radial-gradient(240px circle at var(--glint-x, 50%) var(--glint-y, 8%), var(--lg-glint), transparent 70%);
-  }
-
   .gpt-grabber-wrap {
     position: relative;
     z-index: 1;

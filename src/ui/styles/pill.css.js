@@ -41,20 +41,6 @@ export const PILL_CSS = `
     pointer-events: none;
     z-index: 2;
   }
-  .gpt-pill::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background: radial-gradient(110px circle at var(--glint-x, 50%) var(--glint-y, 50%), var(--lg-glint), transparent 70%);
-    opacity: 0;
-    transition: opacity 0.22s ease;
-    pointer-events: none;
-    z-index: 0;
-  }
-  .gpt-pill:hover::after {
-    opacity: 1;
-  }
 
   .gpt-pill.docked {
     opacity: 0.72;

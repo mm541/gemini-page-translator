@@ -1314,8 +1314,9 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     assert.equal(sr.querySelector('.gpt-pill-gear').textContent, '');
     assert.equal(sr.querySelector('.gpt-close').textContent, '');
 
-    // Ambient caustic layer, hero action card & grouped glass sections exist
-    assert.ok(sr.querySelector('.gpt-ambient'), 'Ambient caustic layer should render');
+    // No cursor glint, hero action card & grouped glass sections exist
+    assert.equal(UI_CSS.includes('--glint-x'), false);
+    assert.equal(sr.querySelector('.gpt-ambient'), null);
     assert.ok(sr.querySelector('.gpt-hero-card'), 'Hero card should render');
     assert.equal(sr.querySelector('.gpt-hero-title').textContent, 'Ready to translate');
     assert.match(sr.querySelector('.gpt-hero-sub').textContent, /→ English/);

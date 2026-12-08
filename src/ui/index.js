@@ -113,10 +113,6 @@ export class TranslatorUI {
     this.drawer = document.createElement('div');
     this.drawer.className = 'gpt-drawer';
 
-    const ambient = document.createElement('div');
-    ambient.className = 'gpt-ambient';
-    ambient.setAttribute('aria-hidden', 'true');
-
     const grabberWrap = document.createElement('div');
     grabberWrap.className = 'gpt-grabber-wrap';
     const grabber = document.createElement('div');
@@ -207,7 +203,7 @@ export class TranslatorUI {
     };
     this.bodyEl.append(translatePanel.el, keysPanel.el, advancedPanel.el);
 
-    this.drawer.append(ambient, grabberWrap, header, this.tabsEl, this.bodyEl);
+    this.drawer.append(grabberWrap, header, this.tabsEl, this.bodyEl);
     this.backdrop.appendChild(this.drawer);
 
     this.toastEl = document.createElement('div');
@@ -227,15 +223,6 @@ export class TranslatorUI {
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && this.backdrop && this.backdrop.classList.contains('open')) {
         this.closeDrawer();
-      }
-    });
-
-    this.drawer.addEventListener('pointermove', (e) => {
-      if (e.pointerType !== 'mouse') return;
-      const rect = this.drawer.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        this.drawer.style.setProperty('--glint-x', `${Math.round(e.clientX - rect.left)}px`);
-        this.drawer.style.setProperty('--glint-y', `${Math.round(e.clientY - rect.top)}px`);
       }
     });
 

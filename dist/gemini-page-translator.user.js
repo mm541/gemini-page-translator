@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.1.7
+// @version      1.1.8
 // @description  Whole-page structure-preserving translator powered by Gemini (3.5 Flash-Lite, 3.8 Flash, 4 Hydrogen) with multi-key round-robin, model waterfall, and Edge Android mobile UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -2965,7 +2965,6 @@
     --lg-lens-shadow: 0 2px 10px rgba(0, 0, 0, 0.22), inset 0 0.5px 0 rgba(255, 255, 255, 0.28);
     --lg-top-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0) 28%);
     --lg-specular-top: rgba(255, 255, 255, 0.20);
-    --lg-glint: rgba(255, 255, 255, 0.08);
     --lg-text: rgba(255, 255, 255, 0.95);
     --lg-muted: rgba(235, 240, 252, 0.58);
     --lg-accent: #0A84FF;
@@ -3004,7 +3003,6 @@
       --lg-lens-shadow: 0 2px 8px rgba(15, 23, 42, 0.09), 0 0.5px 1px rgba(15, 23, 42, 0.06);
       --lg-top-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0) 26%);
       --lg-specular-top: rgba(255, 255, 255, 0.85);
-      --lg-glint: rgba(255, 255, 255, 0.30);
       --lg-text: rgba(15, 23, 42, 0.94);
       --lg-muted: rgba(15, 23, 42, 0.54);
       --lg-accent: #007AFF;
@@ -3085,20 +3083,6 @@
     mask-composite: exclude;
     pointer-events: none;
     z-index: 2;
-  }
-  .gpt-pill::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background: radial-gradient(110px circle at var(--glint-x, 50%) var(--glint-y, 50%), var(--lg-glint), transparent 70%);
-    opacity: 0;
-    transition: opacity 0.22s ease;
-    pointer-events: none;
-    z-index: 0;
-  }
-  .gpt-pill:hover::after {
-    opacity: 1;
   }
 
   .gpt-pill.docked {
@@ -3333,17 +3317,6 @@
   }
   .gpt-drawer.dragging {
     transition: none;
-  }
-
-  /* Subtle Neutral Pointer Glint */
-  .gpt-ambient {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    z-index: 0;
-    overflow: hidden;
-    border-radius: inherit;
-    background: radial-gradient(240px circle at var(--glint-x, 50%) var(--glint-y, 8%), var(--lg-glint), transparent 70%);
   }
 
   .gpt-grabber-wrap {
@@ -4521,13 +4494,6 @@
         startTopPx = this.el.getBoundingClientRect().top;
       });
       this.el.addEventListener("pointermove", (e) => {
-        if (e.pointerType === "mouse") {
-          const rect = this.el.getBoundingClientRect();
-          if (rect.width > 0 && rect.height > 0) {
-            this.el.style.setProperty("--glint-x", `${Math.round(e.clientX - rect.left)}px`);
-            this.el.style.setProperty("--glint-y", `${Math.round(e.clientY - rect.top)}px`);
-          }
-        }
         if (!dragging || e.pointerId !== activePointerId) return;
         const dx = e.clientX - startX;
         const dy = e.clientY - startY;
@@ -5449,9 +5415,6 @@
       this.backdrop.className = "gpt-backdrop";
       this.drawer = document.createElement("div");
       this.drawer.className = "gpt-drawer";
-      const ambient = document.createElement("div");
-      ambient.className = "gpt-ambient";
-      ambient.setAttribute("aria-hidden", "true");
       const grabberWrap = document.createElement("div");
       grabberWrap.className = "gpt-grabber-wrap";
       const grabber = document.createElement("div");
@@ -5527,7 +5490,7 @@
         advanced: advancedPanel
       };
       this.bodyEl.append(translatePanel.el, keysPanel.el, advancedPanel.el);
-      this.drawer.append(ambient, grabberWrap, header, this.tabsEl, this.bodyEl);
+      this.drawer.append(grabberWrap, header, this.tabsEl, this.bodyEl);
       this.backdrop.appendChild(this.drawer);
       this.toastEl = document.createElement("div");
       this.toastEl.className = "gpt-toast";
@@ -5542,14 +5505,6 @@
       document.addEventListener("keydown", (e) => {
         if (e.key === "Escape" && this.backdrop && this.backdrop.classList.contains("open")) {
           this.closeDrawer();
-        }
-      });
-      this.drawer.addEventListener("pointermove", (e) => {
-        if (e.pointerType !== "mouse") return;
-        const rect = this.drawer.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-          this.drawer.style.setProperty("--glint-x", `${Math.round(e.clientX - rect.left)}px`);
-          this.drawer.style.setProperty("--glint-y", `${Math.round(e.clientY - rect.top)}px`);
         }
       });
       let sheetDragging = false;

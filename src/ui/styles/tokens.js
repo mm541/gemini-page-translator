@@ -17,7 +17,6 @@ export const TOKENS_CSS = `
     --lg-lens-shadow: 0 2px 10px rgba(0, 0, 0, 0.22), inset 0 0.5px 0 rgba(255, 255, 255, 0.28);
     --lg-top-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0) 28%);
     --lg-specular-top: rgba(255, 255, 255, 0.20);
-    --lg-glint: rgba(255, 255, 255, 0.08);
     --lg-text: rgba(255, 255, 255, 0.95);
     --lg-muted: rgba(235, 240, 252, 0.58);
     --lg-accent: #0A84FF;
@@ -56,7 +55,6 @@ export const TOKENS_CSS = `
       --lg-lens-shadow: 0 2px 8px rgba(15, 23, 42, 0.09), 0 0.5px 1px rgba(15, 23, 42, 0.06);
       --lg-top-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0) 26%);
       --lg-specular-top: rgba(255, 255, 255, 0.85);
-      --lg-glint: rgba(255, 255, 255, 0.30);
       --lg-text: rgba(15, 23, 42, 0.94);
       --lg-muted: rgba(15, 23, 42, 0.54);
       --lg-accent: #007AFF;

@@ -173,14 +173,6 @@ export class PillController {
     });
 
     this.el.addEventListener('pointermove', (e) => {
-      if (e.pointerType === 'mouse') {
-        const rect = this.el.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-          this.el.style.setProperty('--glint-x', `${Math.round(e.clientX - rect.left)}px`);
-          this.el.style.setProperty('--glint-y', `${Math.round(e.clientY - rect.top)}px`);
-        }
-      }
-
       if (!dragging || e.pointerId !== activePointerId) return;
       const dx = e.clientX - startX;
       const dy = e.clientY - startY;
