@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.2.1
+// @version      1.2.2
 // @description  Whole-page structure-preserving translator powered by Gemini (3.5 Flash-Lite, 3.8 Flash, 4 Hydrogen) with multi-key round-robin, model waterfall, and Edge Android mobile UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -790,13 +790,79 @@
     }
     return 62e3;
   }
-  function gmRequestPromise(opts) {
-    return new Promise((resolve, reject) => {
-      if (typeof GM_xmlhttpRequest !== "function") {
-        reject(new Error("GM_xmlhttpRequest is unavailable."));
-        return;
+  async function fetchRequestPromise(opts) {
+    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    let timedOut = false;
+    let aborted = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      if (ctrl) ctrl.abort();
+    }, opts.timeout || 6e4);
+    const onExternalAbort = () => {
+      aborted = true;
+      if (ctrl) ctrl.abort();
+    };
+    if (opts.signal) {
+      if (opts.signal.aborted) {
+        clearTimeout(timer);
+        const e = new Error("Aborted");
+        e.isAbort = true;
+        throw e;
       }
+      opts.signal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+    try {
+      const res = await fetch(opts.url, {
+        method: opts.method || "POST",
+        headers: opts.headers || {},
+        body: opts.data,
+        signal: ctrl ? ctrl.signal : void 0,
+        mode: "cors",
+        credentials: "omit"
+      });
+      const responseText = await res.text();
+      const retryAfter = res.headers && typeof res.headers.get === "function" ? res.headers.get("retry-after") : null;
+      const responseHeaders = retryAfter ? `retry-after: ${retryAfter}` : "";
+      return { status: res.status, responseText, responseHeaders };
+    } catch (err) {
+      if (aborted || opts.signal && opts.signal.aborted) {
+        const e2 = new Error("Aborted");
+        e2.isAbort = true;
+        throw e2;
+      }
+      if (timedOut) {
+        const e2 = new Error("Request timed out");
+        e2.isTimeout = true;
+        throw e2;
+      }
+      const e = new Error(err && err.message || "Network error");
+      e.isNetwork = true;
+      throw e;
+    } finally {
+      clearTimeout(timer);
+      if (opts.signal) {
+        opts.signal.removeEventListener("abort", onExternalAbort);
+      }
+    }
+  }
+  function gmRequestPromise(opts) {
+    const canFetchFallback = opts && opts.allowFetchFallback !== false && typeof fetch === "function" && /^https:\/\/generativelanguage\.googleapis\.com\//.test(String(opts.url || ""));
+    if (typeof GM_xmlhttpRequest !== "function") {
+      if (canFetchFallback) {
+        return fetchRequestPromise(opts);
+      }
+      return Promise.reject(new Error("GM_xmlhttpRequest is unavailable."));
+    }
+    return new Promise((resolve, reject) => {
       let aborted = false;
+      const tryFallbackOrReject = (err) => {
+        if (aborted) return;
+        if (canFetchFallback) {
+          fetchRequestPromise(opts).then(resolve, reject);
+          return;
+        }
+        reject(err);
+      };
       const req = GM_xmlhttpRequest({
         method: opts.method || "POST",
         url: opts.url,
@@ -808,16 +874,14 @@
           resolve(res);
         },
         onerror: (err) => {
-          if (aborted) return;
           const e = new Error(err && err.error || "Network error");
           e.isNetwork = true;
-          reject(e);
+          tryFallbackOrReject(e);
         },
         ontimeout: () => {
-          if (aborted) return;
           const e = new Error("Request timed out");
           e.isTimeout = true;
-          reject(e);
+          tryFallbackOrReject(e);
         }
       });
       if (opts.signal) {
@@ -2625,6 +2689,8 @@
       this.blockTranslations = /* @__PURE__ */ new WeakMap();
       this.textOriginals = /* @__PURE__ */ new WeakMap();
       this.textTranslations = /* @__PURE__ */ new WeakMap();
+      this.textRawTranslations = /* @__PURE__ */ new WeakMap();
+      this.textBilingualNodes = /* @__PURE__ */ new WeakMap();
       this.attrOriginals = /* @__PURE__ */ new WeakMap();
       this.attrTranslations = /* @__PURE__ */ new WeakMap();
       this.trackedBlocks = /* @__PURE__ */ new Set();
@@ -2720,6 +2786,8 @@
       this.processedAttrKeys = /* @__PURE__ */ new WeakMap();
       this.blockTranslations = /* @__PURE__ */ new WeakMap();
       this.textTranslations = /* @__PURE__ */ new WeakMap();
+      this.textRawTranslations = /* @__PURE__ */ new WeakMap();
+      this.textBilingualNodes = /* @__PURE__ */ new WeakMap();
       this.attrTranslations = /* @__PURE__ */ new WeakMap();
       this.translatedDocTitle = null;
       this.unitByKey.clear();
@@ -2743,11 +2811,61 @@
       this.inQueueKeys.clear();
       this.showOriginal();
     }
+    _removeTextBilingualSpan(textNode) {
+      const existing = this.textBilingualNodes.get(textNode);
+      if (existing) {
+        if (existing.parentNode) {
+          existing.parentNode.removeChild(existing);
+        }
+        this.textBilingualNodes.delete(textNode);
+      }
+    }
+    _createTextBilingualSpan(textNode, translatedText) {
+      let useInline = false;
+      let cur = textNode.parentElement;
+      for (let depth = 0; depth < 2 && cur; depth++) {
+        const tag = (cur.tagName || "").toUpperCase();
+        const cls = typeof cur.className === "string" ? cur.className : "";
+        if (tag === "BUTTON" || tag === "A" || tag === "OPTION" || tag === "SUMMARY" || /\b(badge|chip|tag|mark|btn|pill)\b/i.test(cls)) {
+          useInline = true;
+          break;
+        }
+        cur = cur.parentElement;
+      }
+      const span = document.createElement("span");
+      span.setAttribute("data-gpt-bilingual", "1");
+      span.setAttribute(
+        "style",
+        useInline ? "display:inline-block;margin-left:0.4em;padding-left:0.4em;border-left:2px solid rgba(110,168,255,0.75);opacity:0.88;font-size:0.92em;font-weight:normal;overflow-wrap:anywhere;" : "display:block;margin-top:0.35em;padding:0.1em 0 0.1em 0.6em;border-left:2.5px solid rgba(110,168,255,0.75);opacity:0.88;font-size:0.94em;line-height:1.55;font-weight:normal;overflow-wrap:anywhere;word-break:break-word;"
+      );
+      span.textContent = translatedText;
+      return span;
+    }
+    _applyTextNodeMode(node, mode) {
+      this._removeTextBilingualSpan(node);
+      if (mode === "bilingual") {
+        if (this.textOriginals.has(node)) {
+          node.nodeValue = this.textOriginals.get(node);
+        }
+        const rawTrans = this.textRawTranslations.get(node);
+        if (typeof rawTrans === "string" && node.parentNode) {
+          const span = this._createTextBilingualSpan(node, rawTrans.trim() || rawTrans);
+          node.parentNode.insertBefore(span, node.nextSibling);
+          this.textBilingualNodes.set(node, span);
+        }
+      } else if (this.textTranslations.has(node)) {
+        node.nodeValue = this.textTranslations.get(node);
+      }
+    }
     showOriginal() {
       this._teardownObservers();
       this.isApplyingDomUpdate += 1;
       try {
-        for (const el of this.trackedBlocks) {
+        for (const el of Array.from(this.trackedBlocks)) {
+          if (!el.isConnected) {
+            this.trackedBlocks.delete(el);
+            continue;
+          }
           const bilingualNodes = [];
           for (let c = el.firstChild; c; c = c.nextSibling) {
             if (c.nodeType === 1 && c.getAttribute && c.getAttribute("data-gpt-bilingual") === "1") {
@@ -2760,11 +2878,17 @@
             restoreElementSnapshot(el, snap);
           }
         }
-        for (const node of this.trackedTextNodes) {
+        for (const node of Array.from(this.trackedTextNodes)) {
+          this._removeTextBilingualSpan(node);
+          if (!node.isConnected) {
+            this.trackedTextNodes.delete(node);
+            continue;
+          }
           if (this.textOriginals.has(node)) {
             node.nodeValue = this.textOriginals.get(node);
           }
         }
+        this.trackedAttrItems = this.trackedAttrItems.filter(({ el }) => el && el.isConnected);
         for (const { el, attr } of this.trackedAttrItems) {
           const map = this.attrOriginals.get(el);
           if (map && map.has(attr)) {
@@ -2786,7 +2910,11 @@
       const cfg = this.configStore.get();
       this.isApplyingDomUpdate += 1;
       try {
-        for (const el of this.trackedBlocks) {
+        for (const el of Array.from(this.trackedBlocks)) {
+          if (!el.isConnected) {
+            this.trackedBlocks.delete(el);
+            continue;
+          }
           const list = this.blockTranslations.get(el);
           if (Array.isArray(list)) {
             for (const info of list) {
@@ -2800,11 +2928,15 @@
             }
           }
         }
-        for (const node of this.trackedTextNodes) {
-          if (this.textTranslations.has(node)) {
-            node.nodeValue = this.textTranslations.get(node);
+        for (const node of Array.from(this.trackedTextNodes)) {
+          if (!node.isConnected) {
+            this._removeTextBilingualSpan(node);
+            this.trackedTextNodes.delete(node);
+            continue;
           }
+          this._applyTextNodeMode(node, cfg.displayMode);
         }
+        this.trackedAttrItems = this.trackedAttrItems.filter(({ el }) => el && el.isConnected);
         for (const { el, attr } of this.trackedAttrItems) {
           const map = this.attrTranslations.get(el);
           if (map && map.has(attr)) {
@@ -3355,8 +3487,9 @@
           }
           const finalText = `${unit.leadWs || ""}${translated}${unit.trailWs || ""}`;
           this.textTranslations.set(unit.node, finalText);
+          this.textRawTranslations.set(unit.node, translated);
           this.trackedTextNodes.add(unit.node);
-          unit.node.nodeValue = finalText;
+          this._applyTextNodeMode(unit.node, cfg.displayMode);
           return true;
         }
         if (unit.kind === "attr") {
@@ -4933,11 +5066,13 @@
       let moved = false;
       let activePointerId = null;
       let suppressClickUntil = 0;
+      let lastInsidePointerDown = 0;
       let startX = 0;
       let startY = 0;
       let startTopPx = 0;
       this.el.addEventListener("pointerdown", (e) => {
         if (e.pointerType === "mouse" && e.button !== 0) return;
+        lastInsidePointerDown = Date.now();
         dragging = true;
         moved = false;
         activePointerId = e.pointerId;
@@ -4983,6 +5118,7 @@
         }
       });
       const finishDrag = (e) => {
+        lastInsidePointerDown = 0;
         if (!dragging || e.pointerId !== activePointerId) return;
         dragging = false;
         activePointerId = null;
@@ -5019,6 +5155,7 @@
         }
       });
       this.actionBtn.addEventListener("click", (e) => {
+        lastInsidePointerDown = 0;
         if (Date.now() < suppressClickUntil) {
           e.preventDefault();
           return;
@@ -5031,6 +5168,7 @@
         this._scheduleAutoDock(3500);
       });
       this.gearBtn.addEventListener("click", (e) => {
+        lastInsidePointerDown = 0;
         e.stopPropagation();
         if (Date.now() < suppressClickUntil) {
           e.preventDefault();
@@ -5043,6 +5181,7 @@
         "pointerdown",
         (e) => {
           if (!this.isExpanded) return;
+          if (Date.now() - lastInsidePointerDown < 150) return;
           const path = typeof e.composedPath === "function" ? e.composedPath() : [];
           const hostEl = this.el.getRootNode && this.el.getRootNode().host;
           if (!path.includes(this.el) && (!hostEl || e.target !== hostEl)) {
@@ -5832,7 +5971,13 @@
       }
       const rootTarget = document.documentElement || document.body;
       if (!rootTarget) return;
-      this.host = document.createElement("gpt-translator-host");
+      try {
+        this.host = document.createElement("gpt-translator-host");
+        this.shadow = this.host.attachShadow({ mode: "open" });
+      } catch (_) {
+        this.host = document.createElement("div");
+        this.shadow = this.host.attachShadow({ mode: "open" });
+      }
       this.host.id = "gpt-root-host";
       this.host.style.setProperty("position", "fixed", "important");
       this.host.style.setProperty("top", "0", "important");
@@ -5844,34 +5989,32 @@
       this.host.style.setProperty("display", "block", "important");
       this.host.style.setProperty("visibility", "visible", "important");
       this.host.style.setProperty("opacity", "1", "important");
-      this.shadow = this.host.attachShadow({ mode: "open" });
-      let appliedSheet = false;
-      const SheetCtor = document.defaultView && document.defaultView.CSSStyleSheet || (typeof CSSStyleSheet === "function" ? CSSStyleSheet : null);
-      try {
-        if (SheetCtor && "adoptedStyleSheets" in this.shadow) {
-          const sheet = new SheetCtor();
-          sheet.replaceSync(UI_CSS);
-          this.shadow.adoptedStyleSheets = [sheet];
-          appliedSheet = true;
-        }
-      } catch (_) {
-        appliedSheet = false;
-      }
+      const styleEl = document.createElement("style");
+      styleEl.setAttribute("data-gpt-style", "1");
+      styleEl.textContent = UI_CSS;
+      this.shadow.appendChild(styleEl);
       this._buildDOM();
       rootTarget.appendChild(this.host);
-      let cssApplied = appliedSheet;
-      if (cssApplied) {
+      let cssApplied = true;
+      try {
+        const ready = window.getComputedStyle(this.host).getPropertyValue("--gpt-css-ready").trim();
+        if (ready && ready !== "1") cssApplied = false;
+        else if (!ready && styleEl.sheet === null && "adoptedStyleSheets" in this.shadow) {
+          cssApplied = false;
+        }
+      } catch (_) {
+        cssApplied = true;
+      }
+      if (!cssApplied) {
+        const SheetCtor = document.defaultView && document.defaultView.CSSStyleSheet || (typeof CSSStyleSheet === "function" ? CSSStyleSheet : null);
         try {
-          const ready = window.getComputedStyle(this.host).getPropertyValue("--gpt-css-ready").trim();
-          if (ready !== "1") cssApplied = false;
+          if (SheetCtor && "adoptedStyleSheets" in this.shadow) {
+            const sheet = new SheetCtor();
+            sheet.replaceSync(UI_CSS);
+            this.shadow.adoptedStyleSheets = [sheet];
+          }
         } catch (_) {
         }
-      }
-      if (!cssApplied && !this.shadow.querySelector("style[data-gpt-style]")) {
-        const styleEl = document.createElement("style");
-        styleEl.setAttribute("data-gpt-style", "1");
-        styleEl.textContent = UI_CSS;
-        this.shadow.prepend(styleEl);
       }
       this._syncViewportVars();
       this._bindHostResilience();

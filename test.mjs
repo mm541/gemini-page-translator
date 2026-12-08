@@ -1486,16 +1486,18 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     assert.ok(segSpan);
     assert.equal(segSpan.nextSibling.tagName, 'BR');
 
-    // Original plain text lines translated cleanly
-    assert.equal(chapterEl.firstChild.nodeValue, 'EN:第一行');
-    assert.equal(chapterEl.lastChild.nodeValue, 'EN:第三行');
+    // Original plain text lines keep original text & get bilingual sibling spans cleanly
+    assert.equal(chapterEl.firstChild.nodeValue, '第一行');
+    assert.equal(chapterEl.firstChild.nextSibling.getAttribute('data-gpt-bilingual'), '1');
+    assert.equal(chapterEl.firstChild.nextSibling.textContent, 'EN:第一行');
 
-    // showOriginal() removes bilingual spans & restores plain text, showTranslated() restores segments
+    // showOriginal() removes all bilingual spans (block + text) & restores plain text, showTranslated() restores both
     translator.showOriginal();
     assert.equal(chapterEl.querySelector('[data-gpt-bilingual="1"]'), null);
     assert.equal(chapterEl.firstChild.nodeValue, '第一行');
     translator.showTranslated();
     assert.ok(chapterEl.querySelector('[data-gpt-bilingual="1"][data-gpt-bilingual-seg="0"]'));
+    assert.equal(chapterEl.firstChild.nextSibling.getAttribute('data-gpt-bilingual'), '1');
 
     // 4. Forgiving parsePlaceholderTokens (<2 />, crossed tags, unclosed inline tag) & strict opaque rejection
     translator.showOriginal();
@@ -1645,5 +1647,122 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     // Viewport vars sync on visualViewport/resize
     window.dispatchEvent(new window.Event('resize'));
     assert.ok(ui.host.style.getPropertyValue('--gpt-vvh'));
+  });
+
+  it('supports plain-text bilingual toggle, sandbox tap guard, and fetch() fallback on GM_xmlhttpRequest error', async (t) => {
+    const { api, dom, window, document, setRequestHandler } = loadUserscriptInJsdom(
+      '<!doctype html><html><body><p id="plain">Bonjour monde</p><button id="btn">Envoyer</button></body></html>'
+    );
+
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({ apiKeys: api.parseApiKeys('K1: key1'), displayMode: 'bilingual', enableCache: false });
+    const quotaStore = new api.QuotaStore();
+    const cache = new api.TranslationCache(() => 100);
+    const sched = new api.KeyModelScheduler(cfgStore, quotaStore);
+    const client = new api.GeminiClient(cfgStore, quotaStore, sched);
+
+    let translatedResolve;
+    const translatedPromise = new Promise((r) => {
+      translatedResolve = r;
+    });
+    const translator = new api.DomTranslator(cfgStore, cache, client, {
+      onStateChange: (st) => {
+        if (st === 'translated') translatedResolve();
+      },
+    });
+
+    setRequestHandler((opts) => {
+      const items = JSON.parse(JSON.parse(opts.data).contents[0].parts[0].text).items;
+      const translations = items.map((it) => ({
+        id: it.id,
+        text: it.text === 'Bonjour monde' ? 'Hello world' : 'Submit',
+      }));
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({
+          candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ translations }) }] } }],
+        }),
+      });
+      return { abort() {} };
+    });
+
+    translator.start();
+    await translatedPromise;
+
+    const p = document.getElementById('plain');
+    const btn = document.getElementById('btn');
+    assert.equal(p.firstChild.nodeValue, 'Bonjour monde');
+    const pBi = p.querySelector('[data-gpt-bilingual="1"]');
+    assert.ok(pBi);
+    assert.equal(pBi.textContent, 'Hello world');
+    assert.match(pBi.getAttribute('style'), /display:block/);
+
+    const btnBi = btn.querySelector('[data-gpt-bilingual="1"]');
+    assert.ok(btnBi);
+    assert.equal(btnBi.textContent, 'Submit');
+    assert.match(btnBi.getAttribute('style'), /display:inline-block/);
+
+    // Toggle to replace mode via showOriginal -> showTranslated
+    cfgStore.save({ displayMode: 'replace' });
+    translator.showOriginal();
+    assert.equal(p.querySelector('[data-gpt-bilingual="1"]'), null);
+    translator.showTranslated();
+    assert.equal(p.querySelector('[data-gpt-bilingual="1"]'), null);
+    assert.equal(p.textContent, 'Hello world');
+    assert.equal(btn.textContent, 'Submit');
+
+    // Sandbox tap guard: pointerdown inside pill followed immediately by mismatched document pointerdown keeps pill expanded
+    const ui = new api.TranslatorUI(cfgStore, quotaStore, cache, client, translator);
+    ui.mount();
+    t.after(() => {
+      if (ui.hostObserver) ui.hostObserver.disconnect();
+      ui.dockPill();
+      if (ui.scrollFadeTimer) clearTimeout(ui.scrollFadeTimer);
+      dom.window.close();
+    });
+
+    ui.expandPill(0);
+    assert.equal(ui.isExpanded, true);
+    const pdInside = new window.Event('pointerdown', { bubbles: true, cancelable: true });
+    pdInside.pointerType = 'touch';
+    pdInside.pointerId = 1;
+    ui.pillGearBtn.dispatchEvent(pdInside);
+
+    const pdProxy = new window.Event('pointerdown', { bubbles: false, cancelable: true });
+    pdProxy.pointerType = 'touch';
+    pdProxy.composedPath = () => [];
+    document.dispatchEvent(pdProxy);
+    assert.equal(ui.isExpanded, true, 'Sandbox proxy pointerdown within 150ms must not self-dock pill');
+
+    // GM_xmlhttpRequest onerror automatically falls back to CORS fetch() for Gemini API URLs
+    const { gmRequestPromise } = await import('./src/scheduler.js');
+    const prevGM = globalThis.GM_xmlhttpRequest;
+    const prevFetch = globalThis.fetch;
+    globalThis.GM_xmlhttpRequest = (opts) => {
+      setTimeout(() => opts.onerror && opts.onerror({ error: 'MV3 worker asleep' }), 0);
+      return { abort() {} };
+    };
+    let fetchCalled = 0;
+    globalThis.fetch = async () => {
+      fetchCalled += 1;
+      return {
+        status: 200,
+        headers: { get: () => null },
+        text: async () => '{"ok":true}',
+      };
+    };
+    try {
+      const fbRes = await gmRequestPromise({
+        url: 'https://generativelanguage.googleapis.com/v1beta/models',
+        method: 'GET',
+        headers: {},
+      });
+      assert.equal(fetchCalled, 1);
+      assert.equal(fbRes.status, 200);
+      assert.equal(fbRes.responseText, '{"ok":true}');
+    } finally {
+      globalThis.GM_xmlhttpRequest = prevGM;
+      globalThis.fetch = prevFetch;
+    }
   });
 });

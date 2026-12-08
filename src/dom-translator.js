@@ -26,6 +26,8 @@ export class DomTranslator {
     this.blockTranslations = new WeakMap();
     this.textOriginals = new WeakMap();
     this.textTranslations = new WeakMap();
+    this.textRawTranslations = new WeakMap();
+    this.textBilingualNodes = new WeakMap();
     this.attrOriginals = new WeakMap();
     this.attrTranslations = new WeakMap();
     this.trackedBlocks = new Set();
@@ -133,6 +135,8 @@ export class DomTranslator {
     this.processedAttrKeys = new WeakMap();
     this.blockTranslations = new WeakMap();
     this.textTranslations = new WeakMap();
+    this.textRawTranslations = new WeakMap();
+    this.textBilingualNodes = new WeakMap();
     this.attrTranslations = new WeakMap();
     this.translatedDocTitle = null;
     this.unitByKey.clear();
@@ -158,11 +162,73 @@ export class DomTranslator {
     this.showOriginal();
   }
 
+  _removeTextBilingualSpan(textNode) {
+    const existing = this.textBilingualNodes.get(textNode);
+    if (existing) {
+      if (existing.parentNode) {
+        existing.parentNode.removeChild(existing);
+      }
+      this.textBilingualNodes.delete(textNode);
+    }
+  }
+
+  _createTextBilingualSpan(textNode, translatedText) {
+    let useInline = false;
+    let cur = textNode.parentElement;
+    for (let depth = 0; depth < 2 && cur; depth++) {
+      const tag = (cur.tagName || '').toUpperCase();
+      const cls = typeof cur.className === 'string' ? cur.className : '';
+      if (
+        tag === 'BUTTON' ||
+        tag === 'A' ||
+        tag === 'OPTION' ||
+        tag === 'SUMMARY' ||
+        /\b(badge|chip|tag|mark|btn|pill)\b/i.test(cls)
+      ) {
+        useInline = true;
+        break;
+      }
+      cur = cur.parentElement;
+    }
+
+    const span = document.createElement('span');
+    span.setAttribute('data-gpt-bilingual', '1');
+    span.setAttribute(
+      'style',
+      useInline
+        ? 'display:inline-block;margin-left:0.4em;padding-left:0.4em;border-left:2px solid rgba(110,168,255,0.75);opacity:0.88;font-size:0.92em;font-weight:normal;overflow-wrap:anywhere;'
+        : 'display:block;margin-top:0.35em;padding:0.1em 0 0.1em 0.6em;border-left:2.5px solid rgba(110,168,255,0.75);opacity:0.88;font-size:0.94em;line-height:1.55;font-weight:normal;overflow-wrap:anywhere;word-break:break-word;'
+    );
+    span.textContent = translatedText;
+    return span;
+  }
+
+  _applyTextNodeMode(node, mode) {
+    this._removeTextBilingualSpan(node);
+    if (mode === 'bilingual') {
+      if (this.textOriginals.has(node)) {
+        node.nodeValue = this.textOriginals.get(node);
+      }
+      const rawTrans = this.textRawTranslations.get(node);
+      if (typeof rawTrans === 'string' && node.parentNode) {
+        const span = this._createTextBilingualSpan(node, rawTrans.trim() || rawTrans);
+        node.parentNode.insertBefore(span, node.nextSibling);
+        this.textBilingualNodes.set(node, span);
+      }
+    } else if (this.textTranslations.has(node)) {
+      node.nodeValue = this.textTranslations.get(node);
+    }
+  }
+
   showOriginal() {
     this._teardownObservers();
     this.isApplyingDomUpdate += 1;
     try {
-      for (const el of this.trackedBlocks) {
+      for (const el of Array.from(this.trackedBlocks)) {
+        if (!el.isConnected) {
+          this.trackedBlocks.delete(el);
+          continue;
+        }
         const bilingualNodes = [];
         for (let c = el.firstChild; c; c = c.nextSibling) {
           if (c.nodeType === 1 && c.getAttribute && c.getAttribute('data-gpt-bilingual') === '1') {
@@ -177,12 +243,18 @@ export class DomTranslator {
         }
       }
 
-      for (const node of this.trackedTextNodes) {
+      for (const node of Array.from(this.trackedTextNodes)) {
+        this._removeTextBilingualSpan(node);
+        if (!node.isConnected) {
+          this.trackedTextNodes.delete(node);
+          continue;
+        }
         if (this.textOriginals.has(node)) {
           node.nodeValue = this.textOriginals.get(node);
         }
       }
 
+      this.trackedAttrItems = this.trackedAttrItems.filter(({ el }) => el && el.isConnected);
       for (const { el, attr } of this.trackedAttrItems) {
         const map = this.attrOriginals.get(el);
         if (map && map.has(attr)) {
@@ -207,7 +279,11 @@ export class DomTranslator {
     const cfg = this.configStore.get();
     this.isApplyingDomUpdate += 1;
     try {
-      for (const el of this.trackedBlocks) {
+      for (const el of Array.from(this.trackedBlocks)) {
+        if (!el.isConnected) {
+          this.trackedBlocks.delete(el);
+          continue;
+        }
         const list = this.blockTranslations.get(el);
         if (Array.isArray(list)) {
           for (const info of list) {
@@ -222,12 +298,16 @@ export class DomTranslator {
         }
       }
 
-      for (const node of this.trackedTextNodes) {
-        if (this.textTranslations.has(node)) {
-          node.nodeValue = this.textTranslations.get(node);
+      for (const node of Array.from(this.trackedTextNodes)) {
+        if (!node.isConnected) {
+          this._removeTextBilingualSpan(node);
+          this.trackedTextNodes.delete(node);
+          continue;
         }
+        this._applyTextNodeMode(node, cfg.displayMode);
       }
 
+      this.trackedAttrItems = this.trackedAttrItems.filter(({ el }) => el && el.isConnected);
       for (const { el, attr } of this.trackedAttrItems) {
         const map = this.attrTranslations.get(el);
         if (map && map.has(attr)) {
@@ -873,8 +953,9 @@ export class DomTranslator {
         }
         const finalText = `${unit.leadWs || ''}${translated}${unit.trailWs || ''}`;
         this.textTranslations.set(unit.node, finalText);
+        this.textRawTranslations.set(unit.node, translated);
         this.trackedTextNodes.add(unit.node);
-        unit.node.nodeValue = finalText;
+        this._applyTextNodeMode(unit.node, cfg.displayMode);
         return true;
       }
 

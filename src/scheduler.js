@@ -205,14 +205,89 @@ export function parseRetryDelayMs(errJson, headersStr) {
   return 62000;
 }
 
-export function gmRequestPromise(opts) {
-  return new Promise((resolve, reject) => {
-    if (typeof GM_xmlhttpRequest !== 'function') {
-      reject(new Error('GM_xmlhttpRequest is unavailable.'));
-      return;
-    }
+async function fetchRequestPromise(opts) {
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  let timedOut = false;
+  let aborted = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    if (ctrl) ctrl.abort();
+  }, opts.timeout || 60000);
 
+  const onExternalAbort = () => {
+    aborted = true;
+    if (ctrl) ctrl.abort();
+  };
+  if (opts.signal) {
+    if (opts.signal.aborted) {
+      clearTimeout(timer);
+      const e = new Error('Aborted');
+      e.isAbort = true;
+      throw e;
+    }
+    opts.signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  try {
+    const res = await fetch(opts.url, {
+      method: opts.method || 'POST',
+      headers: opts.headers || {},
+      body: opts.data,
+      signal: ctrl ? ctrl.signal : undefined,
+      mode: 'cors',
+      credentials: 'omit',
+    });
+    const responseText = await res.text();
+    const retryAfter = res.headers && typeof res.headers.get === 'function' ? res.headers.get('retry-after') : null;
+    const responseHeaders = retryAfter ? `retry-after: ${retryAfter}` : '';
+    return { status: res.status, responseText, responseHeaders };
+  } catch (err) {
+    if (aborted || (opts.signal && opts.signal.aborted)) {
+      const e = new Error('Aborted');
+      e.isAbort = true;
+      throw e;
+    }
+    if (timedOut) {
+      const e = new Error('Request timed out');
+      e.isTimeout = true;
+      throw e;
+    }
+    const e = new Error((err && err.message) || 'Network error');
+    e.isNetwork = true;
+    throw e;
+  } finally {
+    clearTimeout(timer);
+    if (opts.signal) {
+      opts.signal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+}
+
+export function gmRequestPromise(opts) {
+  const canFetchFallback =
+    opts &&
+    opts.allowFetchFallback !== false &&
+    typeof fetch === 'function' &&
+    /^https:\/\/generativelanguage\.googleapis\.com\//.test(String(opts.url || ''));
+
+  if (typeof GM_xmlhttpRequest !== 'function') {
+    if (canFetchFallback) {
+      return fetchRequestPromise(opts);
+    }
+    return Promise.reject(new Error('GM_xmlhttpRequest is unavailable.'));
+  }
+
+  return new Promise((resolve, reject) => {
     let aborted = false;
+    const tryFallbackOrReject = (err) => {
+      if (aborted) return;
+      if (canFetchFallback) {
+        fetchRequestPromise(opts).then(resolve, reject);
+        return;
+      }
+      reject(err);
+    };
+
     const req = GM_xmlhttpRequest({
       method: opts.method || 'POST',
       url: opts.url,
@@ -224,16 +299,14 @@ export function gmRequestPromise(opts) {
         resolve(res);
       },
       onerror: (err) => {
-        if (aborted) return;
         const e = new Error((err && err.error) || 'Network error');
         e.isNetwork = true;
-        reject(e);
+        tryFallbackOrReject(e);
       },
       ontimeout: () => {
-        if (aborted) return;
         const e = new Error('Request timed out');
         e.isTimeout = true;
-        reject(e);
+        tryFallbackOrReject(e);
       },
     });
 

@@ -68,7 +68,13 @@ export class TranslatorUI {
     const rootTarget = document.documentElement || document.body;
     if (!rootTarget) return;
 
-    this.host = document.createElement('gpt-translator-host');
+    try {
+      this.host = document.createElement('gpt-translator-host');
+      this.shadow = this.host.attachShadow({ mode: 'open' });
+    } catch (_) {
+      this.host = document.createElement('div');
+      this.shadow = this.host.attachShadow({ mode: 'open' });
+    }
     this.host.id = 'gpt-root-host';
     this.host.style.setProperty('position', 'fixed', 'important');
     this.host.style.setProperty('top', '0', 'important');
@@ -80,40 +86,41 @@ export class TranslatorUI {
     this.host.style.setProperty('display', 'block', 'important');
     this.host.style.setProperty('visibility', 'visible', 'important');
     this.host.style.setProperty('opacity', '1', 'important');
-    this.shadow = this.host.attachShadow({ mode: 'open' });
 
-    let appliedSheet = false;
-    const SheetCtor =
-      (document.defaultView && document.defaultView.CSSStyleSheet) ||
-      (typeof CSSStyleSheet === 'function' ? CSSStyleSheet : null);
-    try {
-      if (SheetCtor && 'adoptedStyleSheets' in this.shadow) {
-        const sheet = new SheetCtor();
-        sheet.replaceSync(UI_CSS);
-        this.shadow.adoptedStyleSheets = [sheet];
-        appliedSheet = true;
-      }
-    } catch (_) {
-      appliedSheet = false;
-    }
+    // Inject <style> directly inside Shadow DOM first (immune to cross-realm adoptedStyleSheets issues on mobile)
+    const styleEl = document.createElement('style');
+    styleEl.setAttribute('data-gpt-style', '1');
+    styleEl.textContent = UI_CSS;
+    this.shadow.appendChild(styleEl);
 
     this._buildDOM();
     rootTarget.appendChild(this.host);
 
-    let cssApplied = appliedSheet;
-    if (cssApplied) {
-      try {
-        const ready = window.getComputedStyle(this.host).getPropertyValue('--gpt-css-ready').trim();
-        if (ready !== '1') cssApplied = false;
-      } catch (_) {
-        // Keep appliedSheet result
+    // Fallback to constructible CSSStyleSheet only if strict style-src CSP blocked <style>
+    let cssApplied = true;
+    try {
+      const ready = window.getComputedStyle(this.host).getPropertyValue('--gpt-css-ready').trim();
+      if (ready && ready !== '1') cssApplied = false;
+      else if (!ready && styleEl.sheet === null && 'adoptedStyleSheets' in this.shadow) {
+        // Note: check adoptedStyleSheets if <style> produced no CSSStyleSheet in real browser
+        cssApplied = false;
       }
+    } catch (_) {
+      cssApplied = true;
     }
-    if (!cssApplied && !this.shadow.querySelector('style[data-gpt-style]')) {
-      const styleEl = document.createElement('style');
-      styleEl.setAttribute('data-gpt-style', '1');
-      styleEl.textContent = UI_CSS;
-      this.shadow.prepend(styleEl);
+    if (!cssApplied) {
+      const SheetCtor =
+        (document.defaultView && document.defaultView.CSSStyleSheet) ||
+        (typeof CSSStyleSheet === 'function' ? CSSStyleSheet : null);
+      try {
+        if (SheetCtor && 'adoptedStyleSheets' in this.shadow) {
+          const sheet = new SheetCtor();
+          sheet.replaceSync(UI_CSS);
+          this.shadow.adoptedStyleSheets = [sheet];
+        }
+      } catch (_) {
+        // Keep <style> element
+      }
     }
 
     this._syncViewportVars();

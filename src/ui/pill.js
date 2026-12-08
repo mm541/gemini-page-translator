@@ -162,12 +162,14 @@ export class PillController {
     let moved = false;
     let activePointerId = null;
     let suppressClickUntil = 0;
+    let lastInsidePointerDown = 0;
     let startX = 0;
     let startY = 0;
     let startTopPx = 0;
 
     this.el.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
+      lastInsidePointerDown = Date.now();
       dragging = true;
       moved = false;
       activePointerId = e.pointerId;
@@ -217,6 +219,7 @@ export class PillController {
     });
 
     const finishDrag = (e) => {
+      lastInsidePointerDown = 0;
       if (!dragging || e.pointerId !== activePointerId) return;
       dragging = false;
       activePointerId = null;
@@ -261,6 +264,7 @@ export class PillController {
     });
 
     this.actionBtn.addEventListener('click', (e) => {
+      lastInsidePointerDown = 0;
       if (Date.now() < suppressClickUntil) {
         e.preventDefault();
         return;
@@ -274,6 +278,7 @@ export class PillController {
     });
 
     this.gearBtn.addEventListener('click', (e) => {
+      lastInsidePointerDown = 0;
       e.stopPropagation();
       if (Date.now() < suppressClickUntil) {
         e.preventDefault();
@@ -287,6 +292,7 @@ export class PillController {
       'pointerdown',
       (e) => {
         if (!this.isExpanded) return;
+        if (Date.now() - lastInsidePointerDown < 150) return;
         const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
         const hostEl = this.el.getRootNode && this.el.getRootNode().host;
         if (!path.includes(this.el) && (!hostEl || e.target !== hostEl)) {
