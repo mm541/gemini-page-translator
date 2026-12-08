@@ -12,6 +12,7 @@ import { shouldSkipText } from './lang-detect.js';
 import {
   buildBatches,
   serializeInlineBlock,
+  serializeBrSegments,
   parsePlaceholderTokens,
   applyInlineBlockTranslation,
   restoreElementSnapshot,
@@ -76,6 +77,7 @@ if (isTestEnv) {
     resolveThinkingConfig,
     buildBatches,
     serializeInlineBlock,
+    serializeBrSegments,
     parsePlaceholderTokens,
     applyInlineBlockTranslation,
     restoreElementSnapshot,

@@ -6,6 +6,7 @@ import {
   isVisibilityHidden,
   hasHiddenAncestor,
   serializeInlineBlock,
+  serializeBrSegments,
   applyInlineBlockTranslation,
   restoreElementSnapshot,
 } from './inline-blocks.js';
@@ -207,15 +208,17 @@ export class DomTranslator {
     this.isApplyingDomUpdate += 1;
     try {
       for (const el of this.trackedBlocks) {
-        const info = this.blockTranslations.get(el);
-        if (info) {
-          applyInlineBlockTranslation(
-            info.unit,
-            info.translated,
-            cfg.displayMode,
-            document,
-            this.blockSnapshots
-          );
+        const list = this.blockTranslations.get(el);
+        if (Array.isArray(list)) {
+          for (const info of list) {
+            applyInlineBlockTranslation(
+              info.unit,
+              info.translated,
+              cfg.displayMode,
+              document,
+              this.blockSnapshots
+            );
+          }
         }
       }
 
@@ -398,6 +401,37 @@ export class DomTranslator {
       if (this.processedBlocks.has(el) || this.claimedBlockDescendants.has(el)) continue;
       if (isVisibilityHidden(el)) continue;
 
+      const segments = serializeBrSegments(el);
+      if (segments !== null) {
+        this.processedBlocks.add(el);
+        for (const seg of segments) {
+          for (const segNode of seg.segmentNodes) {
+            this.claimedBlockDescendants.add(segNode);
+            if (segNode.nodeType === 1) {
+              const markWalker = document.createTreeWalker(segNode, NodeFilter.SHOW_ALL);
+              let desc;
+              while ((desc = markWalker.nextNode())) {
+                this.claimedBlockDescendants.add(desc);
+              }
+            }
+          }
+          if (shouldSkipText(seg.serialized, cfg.targetLang, pageLang, cfg.skipSameLang)) {
+            continue;
+          }
+          const unit = {
+            id: this.nextUnitId++,
+            kind: 'block',
+            element: el,
+            blockUnit: seg,
+            text: seg.serialized,
+            key: `b_${el.tagName}_s${seg.segmentIndex}_${this.nextUnitId}`,
+          };
+          this.totalDiscovered += 1;
+          this._enqueueUnit(unit, false, deferredCacheHits);
+        }
+        continue;
+      }
+
       const serialized = serializeInlineBlock(el);
       if (serialized) {
         if (shouldSkipText(serialized.serialized, cfg.targetLang, pageLang, cfg.skipSameLang)) {
@@ -545,10 +579,23 @@ export class DomTranslator {
     if (unit.kind === 'block' && unit.element) {
       this.processedBlocks.delete(unit.element);
       try {
-        const w = document.createTreeWalker(unit.element, NodeFilter.SHOW_ALL);
-        let desc;
-        while ((desc = w.nextNode())) {
-          this.claimedBlockDescendants.delete(desc);
+        if (unit.blockUnit && unit.blockUnit.isSegment && Array.isArray(unit.blockUnit.segmentNodes)) {
+          for (const segNode of unit.blockUnit.segmentNodes) {
+            this.claimedBlockDescendants.delete(segNode);
+            if (segNode.nodeType === 1) {
+              const w = document.createTreeWalker(segNode, NodeFilter.SHOW_ALL);
+              let desc;
+              while ((desc = w.nextNode())) {
+                this.claimedBlockDescendants.delete(desc);
+              }
+            }
+          }
+        } else {
+          const w = document.createTreeWalker(unit.element, NodeFilter.SHOW_ALL);
+          let desc;
+          while ((desc = w.nextNode())) {
+            this.claimedBlockDescendants.delete(desc);
+          }
         }
       } catch (_) {
         // Ignore
@@ -690,20 +737,23 @@ export class DomTranslator {
       let appliedInBatch = 0;
       for (const group of groupsBatch) {
         const translated = resultMap.get(group.id);
-        if (typeof translated === 'string' && cfg.enableCache) {
-          this.cache.set(cfg.targetLang, cfg.style, group.text, translated);
-        }
+        let appliedInGroup = 0;
         for (const unit of group.units) {
           this.inQueueKeys.delete(unit.key);
           if (typeof translated === 'string') {
             if (this._applyUnitTranslation(unit, translated)) {
               appliedInBatch += 1;
+              appliedInGroup += 1;
               this.appliedUnitsCount += 1;
             }
           } else {
             this._unmarkUnitForRetry(unit);
           }
           this.totalCompleted += 1;
+        }
+        const hasBlockUnit = group.units.some((u) => u.kind === 'block');
+        if (typeof translated === 'string' && cfg.enableCache && (!hasBlockUnit || appliedInGroup > 0)) {
+          this.cache.set(cfg.targetLang, cfg.style, group.text, translated);
         }
       }
 
@@ -769,10 +819,17 @@ export class DomTranslator {
         );
         if (res.ok) {
           this.trackedBlocks.add(unit.element);
-          this.blockTranslations.set(unit.element, {
-            unit: unit.blockUnit,
-            translated,
-          });
+          let list = this.blockTranslations.get(unit.element);
+          if (!list) {
+            list = [];
+            this.blockTranslations.set(unit.element, list);
+          }
+          const idx = list.findIndex((item) => item.unit === unit.blockUnit);
+          if (idx >= 0) {
+            list[idx] = { unit: unit.blockUnit, translated };
+          } else {
+            list.push({ unit: unit.blockUnit, translated });
+          }
           return true;
         }
         if (res.fallback) {

@@ -34,6 +34,7 @@ export class GeminiClient {
       '1. Return JSON matching the requested schema: {"translations":[{"id":<int>,"text":<string>}, ...]}. Return every input id once.',
       '2. Preserve numbered XML-like placeholders EXACTLY as written: <0>...</0>, <1>...</1>, and self-closing <2/>.',
       '   - Keep every opening/closing tag pair and self-closing tag intact. You may reorder <n>...</n> spans inside the sentence for natural target-language grammar.',
+      '   - Never drop self-closing <n/> tags, and do not add spaces inside tag brackets (write <2/>, not <2 />).',
       '   - Keep &lt;, &gt;, and &amp; entity escaping in plain text if present.',
       '3. Keep brand names, code identifiers, URLs, numbers, and symbols accurate. Preserve leading/trailing whitespace if any.',
       '4. If an item is already in the target language or untranslatable, return it unchanged.',

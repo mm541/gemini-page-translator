@@ -22,22 +22,27 @@ export const FOREIGN_LATIN_STOPWORDS = new Set([
   'más', 'qué', 'cómo', 'dónde', 'cuándo', 'quién', 'esta', 'este', 'esto', 'ese',
   'muy', 'también', 'todo', 'todos', 'aos', 'das', 'dos', 'não', 'sim', 'muito',
   'você', 'com', 'sem', 'pelo', 'pela', 'mais', 'isso', 'essa', 'esse',
+  'gusta', 'nada', 'siempre', 'nunca', 'porque', 'tiene', 'tienen', 'hacer', 'puede',
+  'pueden', 'desde', 'hasta', 'aquí', 'ahora', 'ainda', 'pode', 'tem', 'fazer', 'tudo',
   // French
   'le', 'les', 'des', 'une', 'est', 'sont', 'dans', 'pour', 'avec', 'sans', 'sur',
   'sous', 'entre', 'mais', 'ou', 'donc', 'ni', 'car', 'qui', 'que', 'quoi', 'dont',
   'où', 'quand', 'comment', 'pourquoi', 'cette', 'ces', 'ce', 'mon', 'ton', 'son',
   'nous', 'vous', 'ils', 'elles', 'tout', 'tous', 'très', 'plus', 'aussi', 'être',
-  'avoir', 'faire', 'chez',
+  'avoir', 'faire', 'chez', 'pas', 'rien', 'jamais', 'toujours', 'encore', 'bien',
+  'peut', 'fait',
   // German
   'der', 'die', 'das', 'ein', 'eine', 'einen', 'einem', 'einer', 'und', 'oder',
   'aber', 'nicht', 'kein', 'keine', 'ist', 'sind', 'war', 'waren', 'mit', 'für',
   'von', 'zu', 'zur', 'zum', 'auf', 'aus', 'bei', 'nach', 'über', 'unter', 'durch',
   'gegen', 'ohne', 'wie', 'was', 'wer', 'wo', 'wann', 'warum', 'auch', 'noch',
   'nur', 'sehr', 'mehr', 'alle', 'ich', 'du', 'wir', 'ihr', 'sie',
+  'schon', 'immer', 'wieder', 'kann', 'wird', 'hat', 'haben',
   // Italian
   'il', 'lo', 'gli', 'un', 'uno', 'della', 'dello', 'dei', 'degli', 'delle', 'è',
   'sono', 'per', 'con', 'senza', 'su', 'tra', 'fra', 'ma', 'anche', 'come', 'più',
   'che', 'chi', 'dove', 'quando', 'questo', 'questa', 'questi', 'molto', 'tutto',
+  'non', 'quello', 'sempre', 'mai', 'fatto', 'può',
   // Dutch
   'het', 'een', 'van', 'en', 'het', 'zijn', 'voor', 'met', 'zonder', 'op', 'uit',
   'maar', 'ook', 'niet', 'geen', 'dit', 'dat', 'deze', 'die', 'veel', 'alles',
@@ -59,6 +64,10 @@ export const ENGLISH_UI_SHORT_WORDS = new Set([
   'next', 'previous', 'back', 'help', 'about', 'contact', 'privacy', 'terms',
   'download', 'upload', 'share', 'copy', 'more', 'less', 'view', 'all', 'new',
   'read', 'open', 'filter', 'sort', 'reset', 'apply', 'ok', 'yes', 'no',
+]);
+
+export const AMBIGUOUS_SHORT_EN_WORDS = new Set([
+  'a', 'an', 'am', 'as', 'at', 'do', 'in', 'me', 'no', 'on', 'or', 'so', 'to', 'us',
 ]);
 
 export const NON_LATIN_REGEX =
@@ -137,5 +146,8 @@ export function shouldSkipText(text, targetLang = 'English', pageLang = '', skip
     return words.every((w) => ENGLISH_UI_SHORT_WORDS.has(w)) && foreignHits === 0;
   }
 
-  return words.length >= 3 && enRatio >= 0.25;
+  const hasUnambiguousEnglish = words.some(
+    (w) => ENGLISH_COMMON_WORDS.has(w) && !AMBIGUOUS_SHORT_EN_WORDS.has(w)
+  );
+  return words.length >= 3 && enRatio >= 0.25 && (hasUnambiguousEnglish || enRatio >= 0.55);
 }

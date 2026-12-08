@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.1.8
+// @version      1.2.0
 // @description  Whole-page structure-preserving translator powered by Gemini (3.5 Flash-Lite, 3.8 Flash, 4 Hydrogen) with multi-key round-robin, model waterfall, and Edge Android mobile UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -866,6 +866,7 @@
         '1. Return JSON matching the requested schema: {"translations":[{"id":<int>,"text":<string>}, ...]}. Return every input id once.',
         "2. Preserve numbered XML-like placeholders EXACTLY as written: <0>...</0>, <1>...</1>, and self-closing <2/>.",
         "   - Keep every opening/closing tag pair and self-closing tag intact. You may reorder <n>...</n> spans inside the sentence for natural target-language grammar.",
+        "   - Never drop self-closing <n/> tags, and do not add spaces inside tag brackets (write <2/>, not <2 />).",
         "   - Keep &lt;, &gt;, and &amp; entity escaping in plain text if present.",
         "3. Keep brand names, code identifiers, URLs, numbers, and symbols accurate. Preserve leading/trailing whitespace if any.",
         "4. If an item is already in the target language or untranslatable, return it unchanged."
@@ -1452,6 +1453,25 @@
     "isso",
     "essa",
     "esse",
+    "gusta",
+    "nada",
+    "siempre",
+    "nunca",
+    "porque",
+    "tiene",
+    "tienen",
+    "hacer",
+    "puede",
+    "pueden",
+    "desde",
+    "hasta",
+    "aquí",
+    "ahora",
+    "ainda",
+    "pode",
+    "tem",
+    "fazer",
+    "tudo",
     // French
     "le",
     "les",
@@ -1498,6 +1518,14 @@
     "avoir",
     "faire",
     "chez",
+    "pas",
+    "rien",
+    "jamais",
+    "toujours",
+    "encore",
+    "bien",
+    "peut",
+    "fait",
     // German
     "der",
     "die",
@@ -1549,6 +1577,13 @@
     "wir",
     "ihr",
     "sie",
+    "schon",
+    "immer",
+    "wieder",
+    "kann",
+    "wird",
+    "hat",
+    "haben",
     // Italian
     "il",
     "lo",
@@ -1581,6 +1616,12 @@
     "questi",
     "molto",
     "tutto",
+    "non",
+    "quello",
+    "sempre",
+    "mai",
+    "fatto",
+    "può",
     // Dutch
     "het",
     "een",
@@ -1713,6 +1754,22 @@
     "yes",
     "no"
   ]);
+  var AMBIGUOUS_SHORT_EN_WORDS = /* @__PURE__ */ new Set([
+    "a",
+    "an",
+    "am",
+    "as",
+    "at",
+    "do",
+    "in",
+    "me",
+    "no",
+    "on",
+    "or",
+    "so",
+    "to",
+    "us"
+  ]);
   var NON_LATIN_REGEX = /[\u0370-\u03FF\u0400-\u052F\u0590-\u06FF\u0900-\u0DFF\u0E00-\u0E7F\u1100-\u11FF\u3040-\u30FF\u3130-\u318F\u3400-\u9FFF\uAC00-\uD7AF]/;
   var LATIN_DIACRITIC_REGEX = /[\u00C0-\u024F\u1E00-\u1EFF]/g;
   function shouldSkipText(text, targetLang = "English", pageLang = "", skipSameLang = true) {
@@ -1765,7 +1822,10 @@
     if (words.length <= 2) {
       return words.every((w) => ENGLISH_UI_SHORT_WORDS.has(w)) && foreignHits === 0;
     }
-    return words.length >= 3 && enRatio >= 0.25;
+    const hasUnambiguousEnglish = words.some(
+      (w) => ENGLISH_COMMON_WORDS.has(w) && !AMBIGUOUS_SHORT_EN_WORDS.has(w)
+    );
+    return words.length >= 3 && enRatio >= 0.25 && (hasUnambiguousEnglish || enRatio >= 0.55);
   }
 
   // src/inline-blocks.js
@@ -1793,7 +1853,9 @@
     "HEAD",
     "META",
     "LINK",
-    "BASE"
+    "BASE",
+    "RT",
+    "RP"
   ]);
   var PROSE_BLOCK_TAGS = /* @__PURE__ */ new Set([
     "P",
@@ -1817,9 +1879,11 @@
   var INLINE_TAGS = /* @__PURE__ */ new Set([
     "A",
     "ABBR",
+    "ACRONYM",
     "B",
     "BDI",
     "BDO",
+    "BIG",
     "BR",
     "CITE",
     "CODE",
@@ -1827,21 +1891,31 @@
     "DEL",
     "DFN",
     "EM",
+    "FONT",
     "I",
     "IMG",
     "INS",
     "KBD",
     "MARK",
+    "METER",
+    "NOBR",
+    "OUTPUT",
+    "PROGRESS",
     "Q",
+    "RP",
+    "RT",
+    "RUBY",
     "S",
     "SAMP",
     "SMALL",
     "SPAN",
+    "STRIKE",
     "STRONG",
     "SUB",
     "SUP",
     "SVG",
     "TIME",
+    "TT",
     "U",
     "VAR",
     "WBR"
@@ -1855,7 +1929,9 @@
     "SAMP",
     "VAR",
     "MATH",
-    "WBR"
+    "WBR",
+    "RT",
+    "RP"
   ]);
   var BLOCK_LEVEL_TAGS = /* @__PURE__ */ new Set([
     "ADDRESS",
@@ -1891,6 +1967,16 @@
     "SECTION",
     "TABLE",
     "UL"
+  ]);
+  var COMPUTED_BLOCK_DISPLAYS = /* @__PURE__ */ new Set([
+    "block",
+    "flex",
+    "grid",
+    "table",
+    "table-row",
+    "table-cell",
+    "list-item",
+    "flow-root"
   ]);
   function isExcludedElement(el) {
     if (!el || el.nodeType !== 1) return false;
@@ -1943,6 +2029,18 @@
     }
     return false;
   }
+  function isComputedBlockDisplay(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.style && COMPUTED_BLOCK_DISPLAYS.has(el.style.display)) return true;
+    try {
+      if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+        const disp = window.getComputedStyle(el).display;
+        if (COMPUTED_BLOCK_DISPLAYS.has(disp)) return true;
+      }
+    } catch (_) {
+    }
+    return false;
+  }
   function hasTranslatableTextContent(el) {
     if (!el) return false;
     const stack = [el];
@@ -1951,18 +2049,65 @@
       for (let c = cur.firstChild; c; c = c.nextSibling) {
         if (c.nodeType === 3) {
           if (c.nodeValue && c.nodeValue.trim()) return true;
-        } else if (c.nodeType === 1 && !OPAQUE_INLINE_TAGS.has(c.tagName)) {
+        } else if (c.nodeType === 1 && !OPAQUE_INLINE_TAGS.has(c.tagName) && !isExcludedElement(c)) {
           stack.push(c);
         }
       }
     }
     return false;
   }
-  function serializeInlineBlock(el) {
-    if (!el || el.nodeType !== 1 || isExcludedElement(el)) return null;
+  function countTranslatableTextNodes(el) {
+    let count = 0;
+    const stack = [el];
+    while (stack.length > 0) {
+      const cur = stack.pop();
+      for (let c = cur.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) {
+          if (c.nodeValue && c.nodeValue.trim()) {
+            count += 1;
+            if (count >= 2) return count;
+          }
+        } else if (c.nodeType === 1 && !OPAQUE_INLINE_TAGS.has(c.tagName) && !isExcludedElement(c) && !isDisplayNone(c)) {
+          stack.push(c);
+        }
+      }
+    }
+    return count;
+  }
+  function validateInlineSubtree(roots) {
+    let hasInlineChild = false;
+    let brCount = 0;
+    const stack = [];
+    for (const r of roots) {
+      if (r.nodeType === 1) {
+        if (r.getAttribute && r.getAttribute("data-gpt-bilingual") === "1") continue;
+        stack.push(r);
+      }
+    }
+    while (stack.length > 0) {
+      const node = stack.pop();
+      if (node.getAttribute && node.getAttribute("data-gpt-bilingual") === "1") continue;
+      if (!INLINE_TAGS.has(node.tagName)) {
+        return { valid: false, hasInlineChild: false, brCount };
+      }
+      if (node.tagName !== "BR" && !OPAQUE_INLINE_TAGS.has(node.tagName) && isComputedBlockDisplay(node)) {
+        return { valid: false, hasInlineChild: false, brCount };
+      }
+      hasInlineChild = true;
+      if (node.tagName === "BR") brCount += 1;
+      if (!OPAQUE_INLINE_TAGS.has(node.tagName)) {
+        for (let c = node.firstChild; c; c = c.nextSibling) {
+          if (c.nodeType === 1) stack.push(c);
+        }
+      }
+    }
+    return { valid: true, hasInlineChild, brCount };
+  }
+  function qualifiesAsBlockContainer(el) {
+    if (!el || el.nodeType !== 1 || isExcludedElement(el)) return false;
     const tag = el.tagName;
-    let qualifies = PROSE_BLOCK_TAGS.has(tag);
-    if (!qualifies && tag === "DIV") {
+    if (PROSE_BLOCK_TAGS.has(tag)) return true;
+    if (tag === "DIV") {
       let hasDirectText = false;
       let hasBlockChild = false;
       for (let c = el.firstChild; c; c = c.nextSibling) {
@@ -1973,71 +2118,125 @@
           break;
         }
       }
-      qualifies = hasDirectText && !hasBlockChild;
+      if (hasBlockChild) return false;
+      return hasDirectText || countTranslatableTextNodes(el) >= 2;
     }
-    if (!qualifies) return null;
-    let hasInlineChild = false;
-    let hasForbiddenBlockDescendant = false;
-    const inspectStack = [];
-    for (let c = el.firstChild; c; c = c.nextSibling) {
-      if (c.nodeType === 1) inspectStack.push(c);
-    }
-    while (inspectStack.length > 0) {
-      const node = inspectStack.pop();
-      if (node.getAttribute && node.getAttribute("data-gpt-bilingual") === "1") continue;
-      if (INLINE_TAGS.has(node.tagName)) {
-        hasInlineChild = true;
-      } else {
-        hasForbiddenBlockDescendant = true;
-        break;
-      }
-      if (!OPAQUE_INLINE_TAGS.has(node.tagName)) {
-        for (let c = node.firstChild; c; c = c.nextSibling) {
-          if (c.nodeType === 1) inspectStack.push(c);
-        }
-      }
-    }
-    if (!hasInlineChild || hasForbiddenBlockDescendant) return null;
+    return false;
+  }
+  function serializeChildList(nodes) {
     const nodeMap = /* @__PURE__ */ new Map();
     let nextId = 0;
-    function walk(parent, depth) {
+    function walkChildren(nodeList, depth) {
       let out = "";
-      for (let c = parent.firstChild; c; c = c.nextSibling) {
+      for (const c of nodeList) {
         if (c.nodeType === 3) {
           out += escapeXmlText(c.nodeValue || "");
         } else if (c.nodeType === 1) {
           if (c.getAttribute && c.getAttribute("data-gpt-bilingual") === "1") continue;
           const id = nextId++;
-          const isOpaque = OPAQUE_INLINE_TAGS.has(c.tagName) || isExcludedElement(c) || depth >= 4 || !hasTranslatableTextContent(c);
+          const isOpaque = OPAQUE_INLINE_TAGS.has(c.tagName) || isExcludedElement(c) || isDisplayNone(c) || depth >= 4 || !hasTranslatableTextContent(c);
           if (isOpaque) {
             nodeMap.set(id, { type: "opaque", node: c });
             out += `<${id}/>`;
           } else {
             nodeMap.set(id, { type: "inline", node: c });
-            const inner = walk(c, depth + 1);
+            const inner = walkChildren(Array.from(c.childNodes), depth + 1);
             out += `<${id}>${inner}</${id}>`;
           }
         }
       }
       return out;
     }
-    const serialized = walk(el, 0);
+    const serialized = walkChildren(nodes, 0);
     if (nodeMap.size === 0 || !serialized.trim()) return null;
     const match = serialized.match(/^(\s*)([\s\S]*?)(\s*)$/);
     return {
-      element: el,
       serialized: match ? match[2] : serialized,
       leadWs: match ? match[1] : "",
       trailWs: match ? match[3] : "",
       nodeMap
     };
   }
+  function serializeBrSegments(el) {
+    if (!qualifiesAsBlockContainer(el)) return null;
+    const children = [];
+    let directBrCount = 0;
+    for (let c = el.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType === 1 && c.getAttribute && c.getAttribute("data-gpt-bilingual") === "1") continue;
+      children.push(c);
+      if (c.nodeType === 1 && c.tagName === "BR") directBrCount += 1;
+    }
+    if (directBrCount < 2) return null;
+    const subtreeCheck = validateInlineSubtree(children);
+    if (!subtreeCheck.valid) return null;
+    const rawSegments = [];
+    let current = [];
+    for (const child of children) {
+      if (child.nodeType === 1 && child.tagName === "BR") {
+        if (current.some((n) => n.nodeType === 3 && n.nodeValue.trim() || n.nodeType === 1)) {
+          rawSegments.push({ nodes: current, anchorNode: child });
+        }
+        current = [];
+      } else {
+        current.push(child);
+      }
+    }
+    if (current.some((n) => n.nodeType === 3 && n.nodeValue.trim() || n.nodeType === 1)) {
+      rawSegments.push({ nodes: current, anchorNode: null });
+    }
+    const units = [];
+    let segIdx = 0;
+    for (const seg of rawSegments) {
+      const hasInlineEl = seg.nodes.some((n) => n.nodeType === 1);
+      if (!hasInlineEl) continue;
+      const res = serializeChildList(seg.nodes);
+      if (!res) continue;
+      units.push({
+        element: el,
+        isSegment: true,
+        segmentIndex: segIdx++,
+        segmentNodes: seg.nodes,
+        anchorNode: seg.anchorNode,
+        serialized: res.serialized,
+        leadWs: res.leadWs,
+        trailWs: res.trailWs,
+        nodeMap: res.nodeMap
+      });
+    }
+    return units;
+  }
+  function serializeInlineBlock(el) {
+    if (!qualifiesAsBlockContainer(el)) return null;
+    const children = [];
+    let directBrCount = 0;
+    for (let c = el.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType === 1 && c.getAttribute && c.getAttribute("data-gpt-bilingual") === "1") continue;
+      children.push(c);
+      if (c.nodeType === 1 && c.tagName === "BR") directBrCount += 1;
+    }
+    if (directBrCount >= 2) return null;
+    const subtreeCheck = validateInlineSubtree(children);
+    if (!subtreeCheck.valid || !subtreeCheck.hasInlineChild) return null;
+    const res = serializeChildList(children);
+    if (!res) return null;
+    if (subtreeCheck.brCount >= 4 && res.serialized.length > 1200) {
+      return null;
+    }
+    return {
+      element: el,
+      isSegment: false,
+      serialized: res.serialized,
+      leadWs: res.leadWs,
+      trailWs: res.trailWs,
+      nodeMap: res.nodeMap
+    };
+  }
   function parsePlaceholderTokens(text, nodeMap) {
     if (typeof text !== "string") return null;
     const rootChildren = [];
-    const stack = [{ id: null, children: rootChildren }];
+    const stack = [{ id: null, type: "root", children: rootChildren }];
     const seenOpaque = /* @__PURE__ */ new Set();
-    const tokenRe = /<(\/?)(\d+)(\/?)>/g;
+    const tokenRe = /<(\/?)\s*(\d+)\s*(\/?)>/g;
     let lastIndex = 0;
     let match;
     while ((match = tokenRe.exec(text)) !== null) {
@@ -2064,22 +2263,43 @@
         }
       } else if (isClosing) {
         const top = stack[stack.length - 1];
-        if (top.id !== id) return null;
-        if (top.type === "opaque") {
-          if (top.children.length > 0 || seenOpaque.has(id)) return null;
-          seenOpaque.add(id);
-        }
-        stack.pop();
-      } else {
-        if (meta.type === "opaque") {
-          const node = { type: "opaque", id, children: [] };
-          stack[stack.length - 1].children.push(node);
-          stack.push(node);
+        if (top.id === id) {
+          if (top.type === "opaque") {
+            if (top.children.length > 0 || seenOpaque.has(id)) return null;
+            seenOpaque.add(id);
+          }
+          stack.pop();
         } else {
-          const node = { type: "inline", id, children: [] };
-          stack[stack.length - 1].children.push(node);
-          stack.push(node);
+          let matchIdx = -1;
+          for (let i = stack.length - 2; i >= 1; i--) {
+            if (stack[i].id === id) {
+              matchIdx = i;
+              break;
+            }
+          }
+          if (matchIdx === -1 || stack[matchIdx].type !== "inline") {
+            return null;
+          }
+          const intervening = [];
+          for (let i = stack.length - 1; i > matchIdx; i--) {
+            if (stack[i].type !== "inline") return null;
+            intervening.unshift(stack[i].id);
+          }
+          stack.length = matchIdx;
+          for (const reopenedId of intervening) {
+            const reopenedNode = { type: "inline", id: reopenedId, children: [] };
+            stack[stack.length - 1].children.push(reopenedNode);
+            stack.push(reopenedNode);
+          }
         }
+      } else {
+        const node = {
+          type: meta.type === "opaque" ? "opaque" : "inline",
+          id,
+          children: []
+        };
+        stack[stack.length - 1].children.push(node);
+        stack.push(node);
       }
     }
     if (lastIndex < text.length) {
@@ -2088,7 +2308,10 @@
         value: unescapeXmlText(text.slice(lastIndex))
       });
     }
-    if (stack.length !== 1) return null;
+    while (stack.length > 1) {
+      const top = stack.pop();
+      if (top.type !== "inline") return null;
+    }
     for (const [id, meta] of nodeMap.entries()) {
       if (meta.type === "opaque" && !seenOpaque.has(id)) {
         return null;
@@ -2138,6 +2361,75 @@
       if (c.nodeType === 1) stripIdsRecursively(c);
     }
   }
+  function coalesceTokens(tokens, leadWs = "", trailWs = "") {
+    const out = [];
+    for (const tok of tokens) {
+      if (tok.type === "text") {
+        if (out.length > 0 && out[out.length - 1].type === "text") {
+          out[out.length - 1] = { type: "text", value: out[out.length - 1].value + tok.value };
+        } else {
+          out.push({ type: "text", value: tok.value });
+        }
+      } else {
+        out.push(tok);
+      }
+    }
+    if (leadWs) {
+      if (out.length > 0 && out[0].type === "text") {
+        out[0] = { type: "text", value: leadWs + out[0].value };
+      } else {
+        out.unshift({ type: "text", value: leadWs });
+      }
+    }
+    if (trailWs) {
+      if (out.length > 0 && out[out.length - 1].type === "text") {
+        out[out.length - 1] = { type: "text", value: out[out.length - 1].value + trailWs };
+      } else {
+        out.push({ type: "text", value: trailWs });
+      }
+    }
+    return out;
+  }
+  function tryApplyInPlace(rootChildrenNodes, tokens, nodeMap, leadWs, trailWs) {
+    const textUpdates = [];
+    const seenInlineIds = /* @__PURE__ */ new Set();
+    function matchLevel(domNodes, levelTokens, lWs, tWs) {
+      const merged = coalesceTokens(levelTokens, lWs, tWs);
+      const filteredDom = [];
+      for (const n of domNodes) {
+        if (n.nodeType === 1 && n.getAttribute && n.getAttribute("data-gpt-bilingual") === "1") {
+          continue;
+        }
+        filteredDom.push(n);
+      }
+      if (filteredDom.length !== merged.length) return false;
+      for (let i = 0; i < merged.length; i++) {
+        const tok = merged[i];
+        const domNode = filteredDom[i];
+        if (tok.type === "text") {
+          if (domNode.nodeType !== 3) return false;
+          textUpdates.push({ node: domNode, value: tok.value });
+        } else if (tok.type === "opaque") {
+          if (domNode.nodeType !== 1 || domNode !== nodeMap.get(tok.id).node) return false;
+        } else if (tok.type === "inline") {
+          if (domNode.nodeType !== 1 || domNode !== nodeMap.get(tok.id).node) return false;
+          if (seenInlineIds.has(tok.id)) return false;
+          seenInlineIds.add(tok.id);
+          if (!matchLevel(Array.from(domNode.childNodes), tok.children, "", "")) {
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+    if (!matchLevel(rootChildrenNodes, tokens, leadWs, trailWs)) {
+      return false;
+    }
+    for (const { node, value } of textUpdates) {
+      node.nodeValue = value;
+    }
+    return true;
+  }
   function applyInlineBlockTranslation(blockUnit, translatedText, mode, doc = document, snapshotStore = null) {
     const el = blockUnit.element;
     const parsed = parsePlaceholderTokens(translatedText, blockUnit.nodeMap);
@@ -2145,15 +2437,21 @@
       return { ok: false, fallback: true };
     }
     if (mode === "bilingual") {
+      const segAttr = blockUnit.isSegment ? String(blockUnit.segmentIndex) : null;
       const existing = [];
       for (let c = el.firstChild; c; c = c.nextSibling) {
         if (c.nodeType === 1 && c.getAttribute && c.getAttribute("data-gpt-bilingual") === "1") {
-          existing.push(c);
+          if (segAttr === null || c.getAttribute("data-gpt-bilingual-seg") === segAttr) {
+            existing.push(c);
+          }
         }
       }
       for (const old of existing) el.removeChild(old);
       const span = doc.createElement("span");
       span.setAttribute("data-gpt-bilingual", "1");
+      if (segAttr !== null) {
+        span.setAttribute("data-gpt-bilingual-seg", segAttr);
+      }
       span.setAttribute(
         "style",
         "display:block;margin-top:0.4em;padding:0.12em 0 0.12em 0.65em;border-left:2.5px solid rgba(110,168,255,0.75);opacity:0.88;font-size:0.94em;line-height:1.55;font-weight:normal;"
@@ -2177,12 +2475,22 @@
         }
       };
       renderClone(parsed, span);
-      el.appendChild(span);
+      if (blockUnit.isSegment) {
+        const anchor = blockUnit.anchorNode && blockUnit.anchorNode.parentNode === el ? blockUnit.anchorNode : null;
+        el.insertBefore(span, anchor);
+      } else {
+        el.appendChild(span);
+      }
       return { ok: true, fallback: false };
     }
     if (snapshotStore && !snapshotStore.has(el)) {
       snapshotStore.set(el, snapshotElementTree(el));
     }
+    const currentNodes = blockUnit.isSegment ? blockUnit.activeNodes && blockUnit.activeNodes.every((n) => n.parentNode === el) ? blockUnit.activeNodes : blockUnit.segmentNodes.filter((n) => n.parentNode === el) : Array.from(el.childNodes);
+    if (tryApplyInPlace(currentNodes, parsed, blockUnit.nodeMap, blockUnit.leadWs, blockUnit.trailWs)) {
+      return { ok: true, fallback: false };
+    }
+    const usedInlineIds = /* @__PURE__ */ new Set();
     const buildNodeTree = (tokens, parent) => {
       for (const tok of tokens) {
         if (tok.type === "text") {
@@ -2191,18 +2499,37 @@
           parent.appendChild(blockUnit.nodeMap.get(tok.id).node);
         } else if (tok.type === "inline") {
           const orig = blockUnit.nodeMap.get(tok.id).node;
-          while (orig.firstChild) orig.removeChild(orig.firstChild);
-          buildNodeTree(tok.children, orig);
-          parent.appendChild(orig);
+          let targetEl;
+          if (!usedInlineIds.has(tok.id)) {
+            usedInlineIds.add(tok.id);
+            while (orig.firstChild) orig.removeChild(orig.firstChild);
+            targetEl = orig;
+          } else {
+            targetEl = orig.cloneNode(false);
+            stripIdsRecursively(targetEl);
+          }
+          buildNodeTree(tok.children, targetEl);
+          parent.appendChild(targetEl);
         }
       }
     };
-    while (el.firstChild) {
-      el.removeChild(el.firstChild);
+    const frag = doc.createDocumentFragment();
+    if (blockUnit.leadWs) frag.appendChild(doc.createTextNode(blockUnit.leadWs));
+    buildNodeTree(parsed, frag);
+    if (blockUnit.trailWs) frag.appendChild(doc.createTextNode(blockUnit.trailWs));
+    if (blockUnit.isSegment) {
+      const anchor = blockUnit.anchorNode && blockUnit.anchorNode.parentNode === el ? blockUnit.anchorNode : null;
+      for (const oldNode of currentNodes) {
+        if (oldNode.parentNode === el) el.removeChild(oldNode);
+      }
+      blockUnit.activeNodes = Array.from(frag.childNodes);
+      el.insertBefore(frag, anchor);
+    } else {
+      while (el.firstChild) {
+        el.removeChild(el.firstChild);
+      }
+      el.appendChild(frag);
     }
-    if (blockUnit.leadWs) el.appendChild(doc.createTextNode(blockUnit.leadWs));
-    buildNodeTree(parsed, el);
-    if (blockUnit.trailWs) el.appendChild(doc.createTextNode(blockUnit.trailWs));
     return { ok: true, fallback: false };
   }
   function buildBatches(units, maxChars = 4e4, maxItems = 400) {
@@ -2400,15 +2727,17 @@
       this.isApplyingDomUpdate += 1;
       try {
         for (const el of this.trackedBlocks) {
-          const info = this.blockTranslations.get(el);
-          if (info) {
-            applyInlineBlockTranslation(
-              info.unit,
-              info.translated,
-              cfg.displayMode,
-              document,
-              this.blockSnapshots
-            );
+          const list = this.blockTranslations.get(el);
+          if (Array.isArray(list)) {
+            for (const info of list) {
+              applyInlineBlockTranslation(
+                info.unit,
+                info.translated,
+                cfg.displayMode,
+                document,
+                this.blockSnapshots
+              );
+            }
           }
         }
         for (const node of this.trackedTextNodes) {
@@ -2549,6 +2878,36 @@
       for (const el of candidateElements) {
         if (this.processedBlocks.has(el) || this.claimedBlockDescendants.has(el)) continue;
         if (isVisibilityHidden(el)) continue;
+        const segments = serializeBrSegments(el);
+        if (segments !== null) {
+          this.processedBlocks.add(el);
+          for (const seg of segments) {
+            for (const segNode of seg.segmentNodes) {
+              this.claimedBlockDescendants.add(segNode);
+              if (segNode.nodeType === 1) {
+                const markWalker = document.createTreeWalker(segNode, NodeFilter.SHOW_ALL);
+                let desc;
+                while (desc = markWalker.nextNode()) {
+                  this.claimedBlockDescendants.add(desc);
+                }
+              }
+            }
+            if (shouldSkipText(seg.serialized, cfg.targetLang, pageLang, cfg.skipSameLang)) {
+              continue;
+            }
+            const unit = {
+              id: this.nextUnitId++,
+              kind: "block",
+              element: el,
+              blockUnit: seg,
+              text: seg.serialized,
+              key: `b_${el.tagName}_s${seg.segmentIndex}_${this.nextUnitId}`
+            };
+            this.totalDiscovered += 1;
+            this._enqueueUnit(unit, false, deferredCacheHits);
+          }
+          continue;
+        }
         const serialized = serializeInlineBlock(el);
         if (serialized) {
           if (shouldSkipText(serialized.serialized, cfg.targetLang, pageLang, cfg.skipSameLang)) {
@@ -2672,10 +3031,23 @@
       if (unit.kind === "block" && unit.element) {
         this.processedBlocks.delete(unit.element);
         try {
-          const w = document.createTreeWalker(unit.element, NodeFilter.SHOW_ALL);
-          let desc;
-          while (desc = w.nextNode()) {
-            this.claimedBlockDescendants.delete(desc);
+          if (unit.blockUnit && unit.blockUnit.isSegment && Array.isArray(unit.blockUnit.segmentNodes)) {
+            for (const segNode of unit.blockUnit.segmentNodes) {
+              this.claimedBlockDescendants.delete(segNode);
+              if (segNode.nodeType === 1) {
+                const w = document.createTreeWalker(segNode, NodeFilter.SHOW_ALL);
+                let desc;
+                while (desc = w.nextNode()) {
+                  this.claimedBlockDescendants.delete(desc);
+                }
+              }
+            }
+          } else {
+            const w = document.createTreeWalker(unit.element, NodeFilter.SHOW_ALL);
+            let desc;
+            while (desc = w.nextNode()) {
+              this.claimedBlockDescendants.delete(desc);
+            }
           }
         } catch (_) {
         }
@@ -2794,20 +3166,23 @@
         let appliedInBatch = 0;
         for (const group of groupsBatch) {
           const translated = resultMap.get(group.id);
-          if (typeof translated === "string" && cfg.enableCache) {
-            this.cache.set(cfg.targetLang, cfg.style, group.text, translated);
-          }
+          let appliedInGroup = 0;
           for (const unit of group.units) {
             this.inQueueKeys.delete(unit.key);
             if (typeof translated === "string") {
               if (this._applyUnitTranslation(unit, translated)) {
                 appliedInBatch += 1;
+                appliedInGroup += 1;
                 this.appliedUnitsCount += 1;
               }
             } else {
               this._unmarkUnitForRetry(unit);
             }
             this.totalCompleted += 1;
+          }
+          const hasBlockUnit = group.units.some((u) => u.kind === "block");
+          if (typeof translated === "string" && cfg.enableCache && (!hasBlockUnit || appliedInGroup > 0)) {
+            this.cache.set(cfg.targetLang, cfg.style, group.text, translated);
           }
         }
         if (appliedInBatch === 0 && groupsBatch.length > 0 && resultMap.size === 0) {
@@ -2868,10 +3243,17 @@
           );
           if (res.ok) {
             this.trackedBlocks.add(unit.element);
-            this.blockTranslations.set(unit.element, {
-              unit: unit.blockUnit,
-              translated
-            });
+            let list = this.blockTranslations.get(unit.element);
+            if (!list) {
+              list = [];
+              this.blockTranslations.set(unit.element, list);
+            }
+            const idx = list.findIndex((item) => item.unit === unit.blockUnit);
+            if (idx >= 0) {
+              list[idx] = { unit: unit.blockUnit, translated };
+            } else {
+              list.push({ unit: unit.blockUnit, translated });
+            }
             return true;
           }
           if (res.fallback) {
@@ -5706,6 +6088,7 @@
       resolveThinkingConfig,
       buildBatches,
       serializeInlineBlock,
+      serializeBrSegments,
       parsePlaceholderTokens,
       applyInlineBlockTranslation,
       restoreElementSnapshot,

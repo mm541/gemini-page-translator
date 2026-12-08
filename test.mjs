@@ -108,6 +108,7 @@ describe('ESM source modules', () => {
       './src/lang-detect.js': ['shouldSkipText', 'ENGLISH_COMMON_WORDS', 'FOREIGN_LATIN_STOPWORDS'],
       './src/inline-blocks.js': [
         'serializeInlineBlock',
+        'serializeBrSegments',
         'parsePlaceholderTokens',
         'applyInlineBlockTranslation',
         'restoreElementSnapshot',
@@ -1397,5 +1398,181 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
       makePointerEvent('pointerup', { pointerType: 'touch', pointerId: 9, clientY: 190 })
     );
     assert.equal(ui.backdrop.classList.contains('open'), false);
+  });
+
+  it('hardens DIV qualification, computed block rejection, ruby/font inline tags, <br> segmentation, crossed/split tags, in-place text preservation, lang-detect, and cache safety', async (t) => {
+    const { api, dom, document, setRequestHandler } = loadUserscriptInJsdom(`
+      <!doctype html>
+      <html>
+        <head><title>Hardening</title></head>
+        <body>
+          <div id="div-sentence"><span>彼は</span><a href="/tokyo">東京</a><span>に行きました</span></div>
+          <div id="nav-blocks"><a style="display:block" href="/1">ホームへ</a><a style="display:block" href="/2">設定へ</a></div>
+          <p id="ruby-p">彼は<ruby>東京<rt>とうきょう</rt></ruby>と<font color="red">京都</font>へ行った</p>
+          <div id="chapter">第一行<br><br>第二行 <b>太字</b><br><br>第三行</div>
+          <p id="inplace-p">Bonjour <a href="/x" id="orig-link">le monde</a> ici</p>
+        </body>
+      </html>
+    `);
+    t.after(() => dom.window.close());
+
+    // 1. DIV without direct text node qualifies when >= 2 inline text nodes, while display:block children do not merge
+    const divSentence = document.getElementById('div-sentence');
+    const divUnit = api.serializeInlineBlock(divSentence);
+    assert.ok(divUnit, 'Inline-wrapped DIV sentence should serialize as 1 block');
+    assert.equal(divUnit.serialized, '<0>彼は</0><1>東京</1><2>に行きました</2>');
+
+    const navBlocks = document.getElementById('nav-blocks');
+    assert.equal(api.serializeInlineBlock(navBlocks), null, 'Computed block-display children must not merge');
+
+    // 2. Ruby + <rt> opaque + <font> inline
+    const rubyP = document.getElementById('ruby-p');
+    const rubyUnit = api.serializeInlineBlock(rubyP);
+    assert.ok(rubyUnit);
+    assert.equal(rubyUnit.serialized, '彼は<0>東京<1/></0>と<2>京都</2>へ行った');
+
+    // 3. Multi-<br> container segments cleanly & round-trips bilingual + replace + showOriginal/showTranslated
+    const chapterEl = document.getElementById('chapter');
+    assert.equal(api.serializeInlineBlock(chapterEl), null, 'Multi-<br> container defers to serializeBrSegments');
+    const segs = api.serializeBrSegments(chapterEl);
+    assert.equal(segs.length, 1);
+    assert.equal(segs[0].serialized, '第二行 <0>太字</0>');
+
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({ apiKeys: api.parseApiKeys('K1: key1'), enableCache: true, displayMode: 'bilingual' });
+    const quotaStore = new api.QuotaStore();
+    const cache = new api.TranslationCache(() => 100);
+    const sched = new api.KeyModelScheduler(cfgStore, quotaStore);
+    const client = new api.GeminiClient(cfgStore, quotaStore, sched);
+
+    let doneResolve;
+    const donePromise = new Promise((r) => {
+      doneResolve = r;
+    });
+    const translator = new api.DomTranslator(cfgStore, cache, client, {
+      onStateChange: (st) => {
+        if (st === 'translated') doneResolve();
+      },
+    });
+
+    setRequestHandler((opts) => {
+      const items = JSON.parse(JSON.parse(opts.data).contents[0].parts[0].text).items;
+      const translations = items.map((it) => {
+        // Inject space inside tag (<1 />) and duplicate/split inline tag <0> to exercise hardening
+        if (it.text.includes('<1/>')) {
+          return { id: it.id, text: 'He went to <0>Tokyo<1 /></0> and <2>Kyoto</2>' };
+        }
+        return { id: it.id, text: `EN:${it.text}` };
+      });
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({
+          candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ translations }) }] } }],
+        }),
+      });
+      return { abort() {} };
+    });
+
+    translator.start();
+    await donePromise;
+
+    // Ruby block preserved <rt> furigana untouched and inserted bilingual span
+    assert.ok(rubyP.querySelector('rt').textContent === 'とうきょう');
+    assert.ok(rubyP.querySelector('[data-gpt-bilingual="1"]').textContent.includes('Kyoto'));
+
+    // Chapter <br> segment bilingual span placed directly before following <br>, not at end of #chapter
+    const segSpan = chapterEl.querySelector('[data-gpt-bilingual="1"][data-gpt-bilingual-seg="0"]');
+    assert.ok(segSpan);
+    assert.equal(segSpan.nextSibling.tagName, 'BR');
+
+    // Original plain text lines translated cleanly
+    assert.equal(chapterEl.firstChild.nodeValue, 'EN:第一行');
+    assert.equal(chapterEl.lastChild.nodeValue, 'EN:第三行');
+
+    // showOriginal() removes bilingual spans & restores plain text, showTranslated() restores segments
+    translator.showOriginal();
+    assert.equal(chapterEl.querySelector('[data-gpt-bilingual="1"]'), null);
+    assert.equal(chapterEl.firstChild.nodeValue, '第一行');
+    translator.showTranslated();
+    assert.ok(chapterEl.querySelector('[data-gpt-bilingual="1"][data-gpt-bilingual-seg="0"]'));
+
+    // 4. Forgiving parsePlaceholderTokens (<2 />, crossed tags, unclosed inline tag) & strict opaque rejection
+    translator.showOriginal();
+    const inplaceP = document.getElementById('inplace-p');
+    const inplaceUnit = api.serializeInlineBlock(inplaceP);
+    const origLink = document.getElementById('orig-link');
+    const origFirstTextNode = inplaceP.firstChild;
+
+    // 5. Unchanged structure applies in-place without replacing Text node instances
+    const inPlaceRes = api.applyInlineBlockTranslation(
+      inplaceUnit,
+      'Hello <0>world</0> here',
+      'replace',
+      document,
+      new WeakMap()
+    );
+    assert.equal(inPlaceRes.ok, true);
+    assert.equal(inplaceP.firstChild, origFirstTextNode, 'Text node instance should be reused in-place');
+    assert.equal(inplaceP.textContent, 'Hello world here');
+
+    // 6. Split/duplicate inline tags preserve both halves cleanly
+    const splitSnapshots = new WeakMap();
+    const splitRes = api.applyInlineBlockTranslation(
+      inplaceUnit,
+      '<0>Hello</0> everyone <0>here</0>',
+      'replace',
+      document,
+      splitSnapshots
+    );
+    assert.equal(splitRes.ok, true);
+    assert.equal(inplaceP.contains(origLink), true);
+    assert.equal(inplaceP.textContent, 'Hello everyone here');
+    api.restoreElementSnapshot(inplaceP, splitSnapshots.get(inplaceP));
+    assert.equal(inplaceP.textContent, 'Hello world here');
+
+    // Crossed inline tags & unclosed inline tags auto-repair on a 2-inline block
+    const crossNodeMap = new Map([
+      [0, { type: 'inline', node: origLink }],
+      [1, { type: 'inline', node: document.createElement('b') }],
+    ]);
+    const crossed = api.parsePlaceholderTokens('<0>a <1>b</0> c</1>', crossNodeMap);
+    assert.ok(Array.isArray(crossed));
+    const unclosed = api.parsePlaceholderTokens('Hi <0>there', crossNodeMap);
+    assert.ok(Array.isArray(unclosed));
+
+    // Opaque tag cannot be auto-closed if non-empty/missing
+    const badOpaque = api.parsePlaceholderTokens('He went <0>Tokyo</0> <2>Kyoto</2>', rubyUnit.nodeMap);
+    assert.equal(badOpaque, null);
+
+    // 7. Ambiguous Spanish/Portuguese phrases must not be skipped as English
+    assert.equal(api.shouldSkipText('No me gusta nada', 'English', '', true), false);
+    assert.equal(api.shouldSkipText('Do que a gente', 'English', '', true), false);
+
+    // 8. Malformed block response via _dispatchBatch does not poison cache
+    cfgStore.save({ style: 'concise', enableCache: true });
+    cache.clear();
+    setRequestHandler((opts) => {
+      const items = JSON.parse(JSON.parse(opts.data).contents[0].parts[0].text).items;
+      const translations = items.map((it) => ({ id: it.id, text: 'Broken <99/>' }));
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({
+          candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ translations }) }] } }],
+        }),
+      });
+      return { abort() {} };
+    });
+    const badTranslator = new api.DomTranslator(cfgStore, cache, client);
+    badTranslator.state = 'translating';
+    const dummyBlock = {
+      id: 99,
+      kind: 'block',
+      element: rubyP,
+      blockUnit: rubyUnit,
+      text: rubyUnit.serialized,
+      key: 'bad_cache_test',
+    };
+    await badTranslator._dispatchBatch([{ id: 99, text: rubyUnit.serialized, units: [dummyBlock] }]);
+    assert.equal(cache.get('English', 'concise', rubyUnit.serialized), null);
   });
 });
