@@ -158,6 +158,7 @@ describe('Metadata, Config, Quota & Cache', () => {
     assert.match(code, /@grant\s+GM_deleteValue/);
     assert.match(code, /@grant\s+GM_registerMenuCommand/);
     assert.match(code, /@connect\s+generativelanguage\.googleapis\.com/);
+    assert.match(code, /@run-at\s+document-end/);
     assert.match(code, /@noframes/);
     assert.match(code, /@match\s+\*:\/\/\*\/\*/);
     assert.match(
@@ -1574,5 +1575,75 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     };
     await badTranslator._dispatchBatch([{ id: 99, text: rubyUnit.serialized, units: [dummyBlock] }]);
     assert.equal(cache.get('English', 'concise', rubyUnit.serialized), null);
+  });
+
+  it('excludes lowercase math/svg & KaTeX/MathJax/code trees, isolates flex/grid rows, and hardens cross-device mounting', async (t) => {
+    const { UI_CSS } = await import('./src/ui/styles/index.js');
+    assert.match(UI_CSS, /--gpt-css-ready:\s*1/);
+    assert.match(UI_CSS, /100dvh/);
+
+    const { api, dom, window, document } = loadUserscriptInJsdom(`
+      <!doctype html>
+      <html>
+        <head><style>.flex-opt { display: flex; }</style></head>
+        <body>
+          <div class="pp-nav-dropdown">
+            <a href="/a">模擬試験</a>
+            <a href="/b">トピック別</a>
+          </div>
+          <ul>
+            <li class="flex-opt"><span class="pp-opt-mark">A</span><span class="pp-opt-text">正しい出力は9です</span></li>
+          </ul>
+          <span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>x</mi><mo>≥</mo><mn>10</mn></mrow><annotation>(j=9!) \\wedge (i \\geq 10)</annotation></semantics></math></span></span>
+          <mjx-container><math><mtext>合計</mtext></math></mjx-container>
+          <pre><code class="hljs">int a = 6;</code></pre>
+          <p id="prose">次の文は翻訳されるべきです</p>
+        </body>
+      </html>
+    `);
+
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({ apiKeys: api.parseApiKeys('K1: key1'), targetLang: 'English', skipSameLang: true });
+    const quotaStore = new api.QuotaStore();
+    const cache = new api.TranslationCache(() => 100);
+    const sched = new api.KeyModelScheduler(cfgStore, quotaStore);
+    const client = new api.GeminiClient(cfgStore, quotaStore, sched);
+    const translator = new api.DomTranslator(cfgStore, cache, client);
+
+    translator._scanRoot(document.body);
+    const texts = translator.pendingQueue.map((u) => u.text);
+
+    // 0 math / code / MathJax / KaTeX units extracted
+    assert.equal(texts.some((x) => x.includes('wedge') || x.includes('合計') || x.includes('int a')), false);
+    // Link dropdown & flex row must NOT merge into 1 block unit; child text translates individually
+    assert.equal(texts.some((x) => x.includes('<0>A</0>')), false);
+    assert.equal(texts.some((x) => x.includes('<0>模擬試験</0>')), false);
+    assert.ok(texts.includes('模擬試験'));
+    assert.ok(texts.includes('正しい出力は9です'));
+    assert.ok(texts.includes('次の文は翻訳されるべきです'));
+
+    // Cross-device host resilience, custom tag, and CSS sentinel fallback
+    const ui = new api.TranslatorUI(cfgStore, quotaStore, cache, client, translator);
+    // Simulate cross-realm adoptedStyleSheets silently failing to apply --gpt-css-ready
+    ui.mount();
+    t.after(() => {
+      if (ui.hostObserver) ui.hostObserver.disconnect();
+      ui.dockPill();
+      if (ui.scrollFadeTimer) clearTimeout(ui.scrollFadeTimer);
+      dom.window.close();
+    });
+
+    assert.equal(ui.host.tagName.toLowerCase(), 'gpt-translator-host');
+    assert.ok(ui.shadow.querySelector('style[data-gpt-style="1"]'), 'Fallback style tag must ensure styles load');
+
+    // Detach host -> ensureMounted restores it cleanly
+    ui.host.remove();
+    assert.equal(ui.host.isConnected, false);
+    ui.ensureMounted();
+    assert.equal(ui.host.isConnected, true);
+
+    // Viewport vars sync on visualViewport/resize
+    window.dispatchEvent(new window.Event('resize'));
+    assert.ok(ui.host.style.getPropertyValue('--gpt-vvh'));
   });
 });

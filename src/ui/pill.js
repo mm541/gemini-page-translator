@@ -98,8 +98,12 @@ export class PillController {
   position() {
     if (!this.el) return;
     const cfg = this.configStore.get();
-    const vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight || 800;
-    const topPx = Math.max(16, Math.min(vh - 64, Math.round((cfg.pillTopPct / 100) * vh)));
+    const vv = window.visualViewport;
+    const vh = (vv && vv.height) || window.innerHeight || 800;
+    const offsetTop = vv && Number.isFinite(vv.offsetTop) ? vv.offsetTop : 0;
+    const maxTop = offsetTop + Math.max(16, vh - 76);
+    const minTop = offsetTop + 16;
+    const topPx = Math.max(minTop, Math.min(maxTop, offsetTop + Math.round((cfg.pillTopPct / 100) * vh)));
     const offset = this.isExpanded ? '10px' : '0px';
     this.el.style.top = `${topPx}px`;
     if (cfg.pillSide === 'left') {
@@ -177,7 +181,8 @@ export class PillController {
       const dx = e.clientX - startX;
       const dy = e.clientY - startY;
       if (!moved) {
-        if (Math.hypot(dx, dy) < 8) return;
+        const dragThreshold = e.pointerType === 'touch' ? 12 : 8;
+        if (Math.hypot(dx, dy) < dragThreshold) return;
         moved = true;
         if (this.autoDockTimer) {
           clearTimeout(this.autoDockTimer);
@@ -192,8 +197,10 @@ export class PillController {
         }
       }
 
-      const vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight || 800;
-      const nextTop = Math.max(16, Math.min(vh - 64, startTopPx + dy));
+      const vv = window.visualViewport;
+      const vh = (vv && vv.height) || window.innerHeight || 800;
+      const offsetTop = vv && Number.isFinite(vv.offsetTop) ? vv.offsetTop : 0;
+      const nextTop = Math.max(offsetTop + 16, Math.min(offsetTop + Math.max(16, vh - 76), startTopPx + dy));
       const offset = this.isExpanded ? '10px' : '0px';
       this.el.style.top = `${nextTop}px`;
       if (e.clientX < window.innerWidth / 2) {

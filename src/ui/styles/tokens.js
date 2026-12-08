@@ -3,6 +3,7 @@ export const TOKENS_CSS = `
     all: initial;
     display: block;
     color-scheme: dark;
+    --gpt-css-ready: 1;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     --lg-surface: rgba(20, 22, 28, 0.50);
     --lg-surface-elevated: rgba(26, 28, 36, 0.62);
@@ -42,9 +43,9 @@ export const TOKENS_CSS = `
   @media (prefers-color-scheme: light) {
     :host {
       color-scheme: light;
-      --lg-surface: rgba(248, 250, 255, 0.58);
-      --lg-surface-elevated: rgba(255, 255, 255, 0.68);
-      --lg-pill-bg: rgba(252, 253, 255, 0.54);
+      --lg-surface: rgba(248, 250, 255, 0.62);
+      --lg-surface-elevated: rgba(255, 255, 255, 0.72);
+      --lg-pill-bg: rgba(244, 246, 252, 0.78);
       --lg-well: rgba(15, 23, 42, 0.065);
       --lg-card: rgba(255, 255, 255, 0.46);
       --lg-card-hover: rgba(255, 255, 255, 0.68);
@@ -64,7 +65,7 @@ export const TOKENS_CSS = `
       --lg-ok: #248A3D;
       --lg-warn: #B25000;
       --lg-err: #D70015;
-      --lg-shadow-pill: 0 10px 28px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+      --lg-shadow-pill: 0 8px 24px rgba(15, 23, 42, 0.16), 0 1px 4px rgba(15, 23, 42, 0.10), 0 0 0 0.5px rgba(15, 23, 42, 0.12);
       --lg-shadow-drawer: 0 24px 60px rgba(15, 23, 42, 0.18), 0 6px 18px rgba(15, 23, 42, 0.08);
       --lg-backdrop: rgba(15, 23, 42, 0.22);
     }

@@ -22,6 +22,7 @@ export class TranslatorUI {
     this.tabsEl = null;
     this.toastEl = null;
     this.toastTimer = null;
+    this.hostObserver = null;
     this.activeTab = 'translate';
     this.progress = { completed: 0, total: 0, state: 'idle' };
 
@@ -60,11 +61,14 @@ export class TranslatorUI {
   }
 
   mount() {
-    if (this.host) return;
+    if (this.host) {
+      this.ensureMounted();
+      return;
+    }
     const rootTarget = document.documentElement || document.body;
     if (!rootTarget) return;
 
-    this.host = document.createElement('div');
+    this.host = document.createElement('gpt-translator-host');
     this.host.id = 'gpt-root-host';
     this.host.style.setProperty('position', 'fixed', 'important');
     this.host.style.setProperty('top', '0', 'important');
@@ -79,9 +83,12 @@ export class TranslatorUI {
     this.shadow = this.host.attachShadow({ mode: 'open' });
 
     let appliedSheet = false;
+    const SheetCtor =
+      (document.defaultView && document.defaultView.CSSStyleSheet) ||
+      (typeof CSSStyleSheet === 'function' ? CSSStyleSheet : null);
     try {
-      if (typeof CSSStyleSheet === 'function' && 'adoptedStyleSheets' in this.shadow) {
-        const sheet = new CSSStyleSheet();
+      if (SheetCtor && 'adoptedStyleSheets' in this.shadow) {
+        const sheet = new SheetCtor();
         sheet.replaceSync(UI_CSS);
         this.shadow.adoptedStyleSheets = [sheet];
         appliedSheet = true;
@@ -89,18 +96,67 @@ export class TranslatorUI {
     } catch (_) {
       appliedSheet = false;
     }
-    if (!appliedSheet) {
-      const styleEl = document.createElement('style');
-      styleEl.textContent = UI_CSS;
-      this.shadow.appendChild(styleEl);
-    }
 
     this._buildDOM();
     rootTarget.appendChild(this.host);
-    this._registerMenuCommands();
 
+    let cssApplied = appliedSheet;
+    if (cssApplied) {
+      try {
+        const ready = window.getComputedStyle(this.host).getPropertyValue('--gpt-css-ready').trim();
+        if (ready !== '1') cssApplied = false;
+      } catch (_) {
+        // Keep appliedSheet result
+      }
+    }
+    if (!cssApplied && !this.shadow.querySelector('style[data-gpt-style]')) {
+      const styleEl = document.createElement('style');
+      styleEl.setAttribute('data-gpt-style', '1');
+      styleEl.textContent = UI_CSS;
+      this.shadow.prepend(styleEl);
+    }
+
+    this._syncViewportVars();
+    this._bindHostResilience();
+    this._registerMenuCommands();
+  }
+
+  ensureMounted() {
+    if (!this.host) {
+      this.mount();
+      return;
+    }
+    const rootTarget = document.documentElement || document.body;
+    if (rootTarget && !this.host.isConnected) {
+      rootTarget.appendChild(this.host);
+    }
+    this._syncViewportVars();
+  }
+
+  _syncViewportVars() {
+    if (!this.host) return;
+    const vv = window.visualViewport;
+    const vh = (vv && vv.height) || window.innerHeight || 800;
+    this.host.style.setProperty('--gpt-vvh', `${Math.round(vh)}px`);
+    this.pillCtrl.position();
+  }
+
+  _bindHostResilience() {
+    const onViewportChange = () => this._syncViewportVars();
     if (window.visualViewport) {
-      window.visualViewport.addEventListener('resize', () => this.pillCtrl.position());
+      window.visualViewport.addEventListener('resize', onViewportChange);
+      window.visualViewport.addEventListener('scroll', onViewportChange);
+    }
+    window.addEventListener('resize', onViewportChange, { passive: true });
+    window.addEventListener('orientationchange', onViewportChange, { passive: true });
+
+    if (!this.hostObserver && typeof MutationObserver === 'function' && document.documentElement) {
+      this.hostObserver = new MutationObserver(() => {
+        if (this.host && !this.host.isConnected) {
+          this.ensureMounted();
+        }
+      });
+      this.hostObserver.observe(document.documentElement, { childList: true });
     }
   }
 

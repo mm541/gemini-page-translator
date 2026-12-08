@@ -24,6 +24,7 @@ import { TranslatorUI } from './ui/index.js';
 export function bootstrap() {
   if (window.top !== window.self) return;
   if (!document.documentElement) return;
+  if (document.getElementById('gpt-root-host')) return;
 
   const configStore = new ConfigStore();
   const quotaStore = new QuotaStore();
@@ -59,6 +60,13 @@ export function bootstrap() {
 
   ui = new TranslatorUI(configStore, quotaStore, cache, client, translator);
   ui.mount();
+
+  window.addEventListener('pageshow', () => {
+    if (ui) {
+      ui.ensureMounted();
+      ui._positionPill();
+    }
+  });
 
   const cfg = configStore.get();
   if (cfg.autoTranslateHosts.includes(location.hostname) && cfg.apiKeys.length > 0) {

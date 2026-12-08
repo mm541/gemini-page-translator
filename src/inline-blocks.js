@@ -5,6 +5,7 @@ export const SKIP_TAGS = new Set([
   'CODE', 'PRE', 'KBD', 'SAMP', 'VAR', 'SVG', 'MATH', 'CANVAS', 'AUDIO',
   'VIDEO', 'IFRAME', 'OBJECT', 'EMBED', 'HEAD', 'META', 'LINK', 'BASE',
   'RT', 'RP',
+  'MJX-CONTAINER', 'MJX-ASSISTIVE-MML', 'MJX-MATH', 'ANNOTATION', 'MTEXT',
 ]);
 
 export const PROSE_BLOCK_TAGS = new Set([
@@ -22,6 +23,7 @@ export const INLINE_TAGS = new Set([
 
 export const OPAQUE_INLINE_TAGS = new Set([
   'BR', 'IMG', 'SVG', 'CODE', 'KBD', 'SAMP', 'VAR', 'MATH', 'WBR', 'RT', 'RP',
+  'MJX-CONTAINER', 'MJX-ASSISTIVE-MML', 'MJX-MATH', 'ANNOTATION', 'MTEXT',
 ]);
 
 export const BLOCK_LEVEL_TAGS = new Set([
@@ -35,13 +37,30 @@ const COMPUTED_BLOCK_DISPLAYS = new Set([
   'block', 'flex', 'grid', 'table', 'table-row', 'table-cell', 'list-item', 'flow-root',
 ]);
 
+const FLEX_GRID_DISPLAYS = new Set(['flex', 'inline-flex', 'grid', 'inline-grid']);
+
+export const EXCLUDED_CLASSES = new Set([
+  'notranslate', 'katex', 'katex-display', 'katex-mathml', 'katex-html',
+  'MathJax', 'MathJax_Display', 'MathJax_Preview', 'mjx-container',
+  'math-tex', 'tex2jax_ignore', 'hljs', 'prism-code', 'CodeMirror',
+  'cm-editor', 'monaco-editor', 'ace_editor',
+]);
+
+export function tagUpper(el) {
+  return el && el.tagName ? String(el.tagName).toUpperCase() : '';
+}
+
 export function isExcludedElement(el) {
   if (!el || el.nodeType !== 1) return false;
-  if (SKIP_TAGS.has(el.tagName)) return true;
+  if (SKIP_TAGS.has(tagUpper(el))) return true;
   if (el.id === 'gpt-root-host') return true;
   if (el.getAttribute && el.getAttribute('data-gpt-bilingual') === '1') return true;
   if (el.getAttribute && el.getAttribute('translate') === 'no') return true;
-  if (el.classList && el.classList.contains('notranslate')) return true;
+  if (el.classList) {
+    for (const cls of EXCLUDED_CLASSES) {
+      if (el.classList.contains(cls)) return true;
+    }
+  }
   const ce = el.getAttribute ? el.getAttribute('contenteditable') : null;
   if (ce === '' || ce === 'true' || ce === 'plaintext-only') return true;
   return false;
@@ -107,6 +126,20 @@ export function isComputedBlockDisplay(el) {
   return false;
 }
 
+export function isFlexOrGridContainer(el) {
+  if (!el || el.nodeType !== 1) return false;
+  if (el.style && FLEX_GRID_DISPLAYS.has(el.style.display)) return true;
+  try {
+    if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+      const disp = window.getComputedStyle(el).display;
+      if (FLEX_GRID_DISPLAYS.has(disp)) return true;
+    }
+  } catch (_) {
+    // Ignore
+  }
+  return false;
+}
+
 export function hasTranslatableTextContent(el) {
   if (!el) return false;
   const stack = [el];
@@ -117,7 +150,7 @@ export function hasTranslatableTextContent(el) {
         if (c.nodeValue && c.nodeValue.trim()) return true;
       } else if (
         c.nodeType === 1 &&
-        !OPAQUE_INLINE_TAGS.has(c.tagName) &&
+        !OPAQUE_INLINE_TAGS.has(tagUpper(c)) &&
         !isExcludedElement(c)
       ) {
         stack.push(c);
@@ -140,7 +173,7 @@ function countTranslatableTextNodes(el) {
         }
       } else if (
         c.nodeType === 1 &&
-        !OPAQUE_INLINE_TAGS.has(c.tagName) &&
+        !OPAQUE_INLINE_TAGS.has(tagUpper(c)) &&
         !isExcludedElement(c) &&
         !isDisplayNone(c)
       ) {
@@ -165,16 +198,17 @@ function validateInlineSubtree(roots) {
   while (stack.length > 0) {
     const node = stack.pop();
     if (node.getAttribute && node.getAttribute('data-gpt-bilingual') === '1') continue;
-    if (!INLINE_TAGS.has(node.tagName)) {
+    const nodeTag = tagUpper(node);
+    if (!INLINE_TAGS.has(nodeTag)) {
       return { valid: false, hasInlineChild: false, brCount };
     }
-    if (node.tagName !== 'BR' && !OPAQUE_INLINE_TAGS.has(node.tagName) && isComputedBlockDisplay(node)) {
+    if (nodeTag !== 'BR' && !OPAQUE_INLINE_TAGS.has(nodeTag) && isComputedBlockDisplay(node)) {
       return { valid: false, hasInlineChild: false, brCount };
     }
     hasInlineChild = true;
-    if (node.tagName === 'BR') brCount += 1;
+    if (nodeTag === 'BR') brCount += 1;
 
-    if (!OPAQUE_INLINE_TAGS.has(node.tagName)) {
+    if (!OPAQUE_INLINE_TAGS.has(nodeTag)) {
       for (let c = node.firstChild; c; c = c.nextSibling) {
         if (c.nodeType === 1) stack.push(c);
       }
@@ -186,21 +220,30 @@ function validateInlineSubtree(roots) {
 
 function qualifiesAsBlockContainer(el) {
   if (!el || el.nodeType !== 1 || isExcludedElement(el)) return false;
-  const tag = el.tagName;
+  if (isFlexOrGridContainer(el)) return false;
+  const tag = tagUpper(el);
   if (PROSE_BLOCK_TAGS.has(tag)) return true;
 
   if (tag === 'DIV') {
     let hasDirectText = false;
     let hasBlockChild = false;
+    let linkChildCount = 0;
+    let nonLinkElemChildCount = 0;
     for (let c = el.firstChild; c; c = c.nextSibling) {
       if (c.nodeType === 3 && c.nodeValue && c.nodeValue.trim()) {
         hasDirectText = true;
-      } else if (c.nodeType === 1 && BLOCK_LEVEL_TAGS.has(c.tagName)) {
-        hasBlockChild = true;
-        break;
+      } else if (c.nodeType === 1) {
+        const cTag = tagUpper(c);
+        if (BLOCK_LEVEL_TAGS.has(cTag)) {
+          hasBlockChild = true;
+          break;
+        }
+        if (cTag === 'A') linkChildCount += 1;
+        else nonLinkElemChildCount += 1;
       }
     }
     if (hasBlockChild) return false;
+    if (!hasDirectText && linkChildCount >= 2 && nonLinkElemChildCount === 0) return false;
     return hasDirectText || countTranslatableTextNodes(el) >= 2;
   }
 
@@ -221,7 +264,7 @@ function serializeChildList(nodes) {
 
         const id = nextId++;
         const isOpaque =
-          OPAQUE_INLINE_TAGS.has(c.tagName) ||
+          OPAQUE_INLINE_TAGS.has(tagUpper(c)) ||
           isExcludedElement(c) ||
           isDisplayNone(c) ||
           depth >= 4 ||
@@ -260,7 +303,7 @@ export function serializeBrSegments(el) {
   for (let c = el.firstChild; c; c = c.nextSibling) {
     if (c.nodeType === 1 && c.getAttribute && c.getAttribute('data-gpt-bilingual') === '1') continue;
     children.push(c);
-    if (c.nodeType === 1 && c.tagName === 'BR') directBrCount += 1;
+    if (c.nodeType === 1 && tagUpper(c) === 'BR') directBrCount += 1;
   }
   if (directBrCount < 2) return null;
 
@@ -271,7 +314,7 @@ export function serializeBrSegments(el) {
   const rawSegments = [];
   let current = [];
   for (const child of children) {
-    if (child.nodeType === 1 && child.tagName === 'BR') {
+    if (child.nodeType === 1 && tagUpper(child) === 'BR') {
       if (current.some((n) => (n.nodeType === 3 && n.nodeValue.trim()) || n.nodeType === 1)) {
         rawSegments.push({ nodes: current, anchorNode: child });
       }
@@ -317,7 +360,7 @@ export function serializeInlineBlock(el) {
   for (let c = el.firstChild; c; c = c.nextSibling) {
     if (c.nodeType === 1 && c.getAttribute && c.getAttribute('data-gpt-bilingual') === '1') continue;
     children.push(c);
-    if (c.nodeType === 1 && c.tagName === 'BR') directBrCount += 1;
+    if (c.nodeType === 1 && tagUpper(c) === 'BR') directBrCount += 1;
   }
 
   // Defer multi-<br> containers to serializeBrSegments
@@ -592,7 +635,7 @@ export function applyInlineBlockTranslation(blockUnit, translatedText, mode, doc
     }
     span.setAttribute(
       'style',
-      'display:block;margin-top:0.4em;padding:0.12em 0 0.12em 0.65em;border-left:2.5px solid rgba(110,168,255,0.75);opacity:0.88;font-size:0.94em;line-height:1.55;font-weight:normal;'
+      'display:block;margin-top:0.4em;padding:0.12em 0 0.12em 0.65em;border-left:2.5px solid rgba(110,168,255,0.75);opacity:0.88;font-size:0.94em;line-height:1.55;font-weight:normal;overflow-wrap:anywhere;word-break:break-word;'
     );
 
     const renderClone = (tokens, parent) => {

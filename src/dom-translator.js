@@ -376,7 +376,8 @@ export class DomTranslator {
         if (isDisplayNone(el)) {
           return NodeFilter.FILTER_REJECT;
         }
-        const isFormTextControl = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA';
+        const tag = (el.tagName || '').toUpperCase();
+        const isFormTextControl = tag === 'INPUT' || tag === 'TEXTAREA';
         if (!isFormTextControl && isExcludedElement(el)) {
           return NodeFilter.FILTER_REJECT;
         }
@@ -509,7 +510,7 @@ export class DomTranslator {
 
         const attrsToCheck = [...attrNames];
         if (
-          el.tagName === 'INPUT' &&
+          (el.tagName || '').toUpperCase() === 'INPUT' &&
           (el.type === 'button' || el.type === 'submit' || el.type === 'reset')
         ) {
           attrsToCheck.push('value');

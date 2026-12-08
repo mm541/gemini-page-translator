@@ -37,6 +37,7 @@ export class GeminiClient {
       '   - Never drop self-closing <n/> tags, and do not add spaces inside tag brackets (write <2/>, not <2 />).',
       '   - Keep &lt;, &gt;, and &amp; entity escaping in plain text if present.',
       '3. Keep brand names, code identifiers, URLs, numbers, and symbols accurate. Preserve leading/trailing whitespace if any.',
+      '   - Preserve any LaTeX or math expressions verbatim (e.g. [latex]...[/latex], $$...$$, $...$, \\(...\\)).',
       '4. If an item is already in the target language or untranslatable, return it unchanged.',
     ];
     if (customPrompt && customPrompt.trim()) {

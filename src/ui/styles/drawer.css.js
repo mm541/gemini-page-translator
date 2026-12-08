@@ -3,6 +3,8 @@ export const DRAWER_CSS = `
   .gpt-backdrop {
     position: fixed;
     inset: 0;
+    height: 100vh;
+    height: 100dvh;
     z-index: 2;
     background: var(--lg-backdrop);
     backdrop-filter: blur(10px) saturate(140%);
@@ -27,6 +29,7 @@ export const DRAWER_CSS = `
     width: 100%;
     max-width: 460px;
     max-height: 86vh;
+    max-height: min(86dvh, calc(var(--gpt-vvh, 100vh) - 24px));
     background: var(--lg-top-sheen), var(--lg-surface);
     backdrop-filter: blur(44px) saturate(210%);
     -webkit-backdrop-filter: blur(44px) saturate(210%);
@@ -89,7 +92,8 @@ export const DRAWER_CSS = `
     }
     .gpt-drawer {
       max-width: 100%;
-      max-height: 89vh;
+      max-height: 88vh;
+      max-height: min(88dvh, calc(var(--gpt-vvh, 100vh) - 16px));
       border-radius: 30px 30px 0 0;
       padding-bottom: env(safe-area-inset-bottom, 0px);
       transform: translateY(40px);

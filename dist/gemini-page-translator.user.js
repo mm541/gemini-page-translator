@@ -1,13 +1,13 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.2.0
+// @version      1.2.1
 // @description  Whole-page structure-preserving translator powered by Gemini (3.5 Flash-Lite, 3.8 Flash, 4 Hydrogen) with multi-key round-robin, model waterfall, and Edge Android mobile UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
 // @exclude      *://aistudio.google.com/*
 // @exclude      *://accounts.google.com/*
-// @run-at       document-idle
+// @run-at       document-end
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -869,6 +869,7 @@
         "   - Never drop self-closing <n/> tags, and do not add spaces inside tag brackets (write <2/>, not <2 />).",
         "   - Keep &lt;, &gt;, and &amp; entity escaping in plain text if present.",
         "3. Keep brand names, code identifiers, URLs, numbers, and symbols accurate. Preserve leading/trailing whitespace if any.",
+        "   - Preserve any LaTeX or math expressions verbatim (e.g. [latex]...[/latex], $$...$$, $...$, \\(...\\)).",
         "4. If an item is already in the target language or untranslatable, return it unchanged."
       ];
       if (customPrompt && customPrompt.trim()) {
@@ -1855,7 +1856,12 @@
     "LINK",
     "BASE",
     "RT",
-    "RP"
+    "RP",
+    "MJX-CONTAINER",
+    "MJX-ASSISTIVE-MML",
+    "MJX-MATH",
+    "ANNOTATION",
+    "MTEXT"
   ]);
   var PROSE_BLOCK_TAGS = /* @__PURE__ */ new Set([
     "P",
@@ -1931,7 +1937,12 @@
     "MATH",
     "WBR",
     "RT",
-    "RP"
+    "RP",
+    "MJX-CONTAINER",
+    "MJX-ASSISTIVE-MML",
+    "MJX-MATH",
+    "ANNOTATION",
+    "MTEXT"
   ]);
   var BLOCK_LEVEL_TAGS = /* @__PURE__ */ new Set([
     "ADDRESS",
@@ -1978,13 +1989,40 @@
     "list-item",
     "flow-root"
   ]);
+  var FLEX_GRID_DISPLAYS = /* @__PURE__ */ new Set(["flex", "inline-flex", "grid", "inline-grid"]);
+  var EXCLUDED_CLASSES = /* @__PURE__ */ new Set([
+    "notranslate",
+    "katex",
+    "katex-display",
+    "katex-mathml",
+    "katex-html",
+    "MathJax",
+    "MathJax_Display",
+    "MathJax_Preview",
+    "mjx-container",
+    "math-tex",
+    "tex2jax_ignore",
+    "hljs",
+    "prism-code",
+    "CodeMirror",
+    "cm-editor",
+    "monaco-editor",
+    "ace_editor"
+  ]);
+  function tagUpper(el) {
+    return el && el.tagName ? String(el.tagName).toUpperCase() : "";
+  }
   function isExcludedElement(el) {
     if (!el || el.nodeType !== 1) return false;
-    if (SKIP_TAGS.has(el.tagName)) return true;
+    if (SKIP_TAGS.has(tagUpper(el))) return true;
     if (el.id === "gpt-root-host") return true;
     if (el.getAttribute && el.getAttribute("data-gpt-bilingual") === "1") return true;
     if (el.getAttribute && el.getAttribute("translate") === "no") return true;
-    if (el.classList && el.classList.contains("notranslate")) return true;
+    if (el.classList) {
+      for (const cls of EXCLUDED_CLASSES) {
+        if (el.classList.contains(cls)) return true;
+      }
+    }
     const ce = el.getAttribute ? el.getAttribute("contenteditable") : null;
     if (ce === "" || ce === "true" || ce === "plaintext-only") return true;
     return false;
@@ -2041,6 +2079,18 @@
     }
     return false;
   }
+  function isFlexOrGridContainer(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.style && FLEX_GRID_DISPLAYS.has(el.style.display)) return true;
+    try {
+      if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+        const disp = window.getComputedStyle(el).display;
+        if (FLEX_GRID_DISPLAYS.has(disp)) return true;
+      }
+    } catch (_) {
+    }
+    return false;
+  }
   function hasTranslatableTextContent(el) {
     if (!el) return false;
     const stack = [el];
@@ -2049,7 +2099,7 @@
       for (let c = cur.firstChild; c; c = c.nextSibling) {
         if (c.nodeType === 3) {
           if (c.nodeValue && c.nodeValue.trim()) return true;
-        } else if (c.nodeType === 1 && !OPAQUE_INLINE_TAGS.has(c.tagName) && !isExcludedElement(c)) {
+        } else if (c.nodeType === 1 && !OPAQUE_INLINE_TAGS.has(tagUpper(c)) && !isExcludedElement(c)) {
           stack.push(c);
         }
       }
@@ -2067,7 +2117,7 @@
             count += 1;
             if (count >= 2) return count;
           }
-        } else if (c.nodeType === 1 && !OPAQUE_INLINE_TAGS.has(c.tagName) && !isExcludedElement(c) && !isDisplayNone(c)) {
+        } else if (c.nodeType === 1 && !OPAQUE_INLINE_TAGS.has(tagUpper(c)) && !isExcludedElement(c) && !isDisplayNone(c)) {
           stack.push(c);
         }
       }
@@ -2087,15 +2137,16 @@
     while (stack.length > 0) {
       const node = stack.pop();
       if (node.getAttribute && node.getAttribute("data-gpt-bilingual") === "1") continue;
-      if (!INLINE_TAGS.has(node.tagName)) {
+      const nodeTag = tagUpper(node);
+      if (!INLINE_TAGS.has(nodeTag)) {
         return { valid: false, hasInlineChild: false, brCount };
       }
-      if (node.tagName !== "BR" && !OPAQUE_INLINE_TAGS.has(node.tagName) && isComputedBlockDisplay(node)) {
+      if (nodeTag !== "BR" && !OPAQUE_INLINE_TAGS.has(nodeTag) && isComputedBlockDisplay(node)) {
         return { valid: false, hasInlineChild: false, brCount };
       }
       hasInlineChild = true;
-      if (node.tagName === "BR") brCount += 1;
-      if (!OPAQUE_INLINE_TAGS.has(node.tagName)) {
+      if (nodeTag === "BR") brCount += 1;
+      if (!OPAQUE_INLINE_TAGS.has(nodeTag)) {
         for (let c = node.firstChild; c; c = c.nextSibling) {
           if (c.nodeType === 1) stack.push(c);
         }
@@ -2105,20 +2156,29 @@
   }
   function qualifiesAsBlockContainer(el) {
     if (!el || el.nodeType !== 1 || isExcludedElement(el)) return false;
-    const tag = el.tagName;
+    if (isFlexOrGridContainer(el)) return false;
+    const tag = tagUpper(el);
     if (PROSE_BLOCK_TAGS.has(tag)) return true;
     if (tag === "DIV") {
       let hasDirectText = false;
       let hasBlockChild = false;
+      let linkChildCount = 0;
+      let nonLinkElemChildCount = 0;
       for (let c = el.firstChild; c; c = c.nextSibling) {
         if (c.nodeType === 3 && c.nodeValue && c.nodeValue.trim()) {
           hasDirectText = true;
-        } else if (c.nodeType === 1 && BLOCK_LEVEL_TAGS.has(c.tagName)) {
-          hasBlockChild = true;
-          break;
+        } else if (c.nodeType === 1) {
+          const cTag = tagUpper(c);
+          if (BLOCK_LEVEL_TAGS.has(cTag)) {
+            hasBlockChild = true;
+            break;
+          }
+          if (cTag === "A") linkChildCount += 1;
+          else nonLinkElemChildCount += 1;
         }
       }
       if (hasBlockChild) return false;
+      if (!hasDirectText && linkChildCount >= 2 && nonLinkElemChildCount === 0) return false;
       return hasDirectText || countTranslatableTextNodes(el) >= 2;
     }
     return false;
@@ -2134,7 +2194,7 @@
         } else if (c.nodeType === 1) {
           if (c.getAttribute && c.getAttribute("data-gpt-bilingual") === "1") continue;
           const id = nextId++;
-          const isOpaque = OPAQUE_INLINE_TAGS.has(c.tagName) || isExcludedElement(c) || isDisplayNone(c) || depth >= 4 || !hasTranslatableTextContent(c);
+          const isOpaque = OPAQUE_INLINE_TAGS.has(tagUpper(c)) || isExcludedElement(c) || isDisplayNone(c) || depth >= 4 || !hasTranslatableTextContent(c);
           if (isOpaque) {
             nodeMap.set(id, { type: "opaque", node: c });
             out += `<${id}/>`;
@@ -2164,7 +2224,7 @@
     for (let c = el.firstChild; c; c = c.nextSibling) {
       if (c.nodeType === 1 && c.getAttribute && c.getAttribute("data-gpt-bilingual") === "1") continue;
       children.push(c);
-      if (c.nodeType === 1 && c.tagName === "BR") directBrCount += 1;
+      if (c.nodeType === 1 && tagUpper(c) === "BR") directBrCount += 1;
     }
     if (directBrCount < 2) return null;
     const subtreeCheck = validateInlineSubtree(children);
@@ -2172,7 +2232,7 @@
     const rawSegments = [];
     let current = [];
     for (const child of children) {
-      if (child.nodeType === 1 && child.tagName === "BR") {
+      if (child.nodeType === 1 && tagUpper(child) === "BR") {
         if (current.some((n) => n.nodeType === 3 && n.nodeValue.trim() || n.nodeType === 1)) {
           rawSegments.push({ nodes: current, anchorNode: child });
         }
@@ -2212,7 +2272,7 @@
     for (let c = el.firstChild; c; c = c.nextSibling) {
       if (c.nodeType === 1 && c.getAttribute && c.getAttribute("data-gpt-bilingual") === "1") continue;
       children.push(c);
-      if (c.nodeType === 1 && c.tagName === "BR") directBrCount += 1;
+      if (c.nodeType === 1 && tagUpper(c) === "BR") directBrCount += 1;
     }
     if (directBrCount >= 2) return null;
     const subtreeCheck = validateInlineSubtree(children);
@@ -2454,7 +2514,7 @@
       }
       span.setAttribute(
         "style",
-        "display:block;margin-top:0.4em;padding:0.12em 0 0.12em 0.65em;border-left:2.5px solid rgba(110,168,255,0.75);opacity:0.88;font-size:0.94em;line-height:1.55;font-weight:normal;"
+        "display:block;margin-top:0.4em;padding:0.12em 0 0.12em 0.65em;border-left:2.5px solid rgba(110,168,255,0.75);opacity:0.88;font-size:0.94em;line-height:1.55;font-weight:normal;overflow-wrap:anywhere;word-break:break-word;"
       );
       const renderClone = (tokens, parent) => {
         for (const tok of tokens) {
@@ -2860,7 +2920,8 @@
           if (isDisplayNone(el)) {
             return NodeFilter.FILTER_REJECT;
           }
-          const isFormTextControl = el.tagName === "INPUT" || el.tagName === "TEXTAREA";
+          const tag = (el.tagName || "").toUpperCase();
+          const isFormTextControl = tag === "INPUT" || tag === "TEXTAREA";
           if (!isFormTextControl && isExcludedElement(el)) {
             return NodeFilter.FILTER_REJECT;
           }
@@ -2972,7 +3033,7 @@
             this.processedAttrKeys.set(el, seenSet);
           }
           const attrsToCheck = [...attrNames];
-          if (el.tagName === "INPUT" && (el.type === "button" || el.type === "submit" || el.type === "reset")) {
+          if ((el.tagName || "").toUpperCase() === "INPUT" && (el.type === "button" || el.type === "submit" || el.type === "reset")) {
             attrsToCheck.push("value");
           }
           for (const attr of attrsToCheck) {
@@ -3333,6 +3394,7 @@
     all: initial;
     display: block;
     color-scheme: dark;
+    --gpt-css-ready: 1;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     --lg-surface: rgba(20, 22, 28, 0.50);
     --lg-surface-elevated: rgba(26, 28, 36, 0.62);
@@ -3372,9 +3434,9 @@
   @media (prefers-color-scheme: light) {
     :host {
       color-scheme: light;
-      --lg-surface: rgba(248, 250, 255, 0.58);
-      --lg-surface-elevated: rgba(255, 255, 255, 0.68);
-      --lg-pill-bg: rgba(252, 253, 255, 0.54);
+      --lg-surface: rgba(248, 250, 255, 0.62);
+      --lg-surface-elevated: rgba(255, 255, 255, 0.72);
+      --lg-pill-bg: rgba(244, 246, 252, 0.78);
       --lg-well: rgba(15, 23, 42, 0.065);
       --lg-card: rgba(255, 255, 255, 0.46);
       --lg-card-hover: rgba(255, 255, 255, 0.68);
@@ -3394,7 +3456,7 @@
       --lg-ok: #248A3D;
       --lg-warn: #B25000;
       --lg-err: #D70015;
-      --lg-shadow-pill: 0 10px 28px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+      --lg-shadow-pill: 0 8px 24px rgba(15, 23, 42, 0.16), 0 1px 4px rgba(15, 23, 42, 0.10), 0 0 0 0.5px rgba(15, 23, 42, 0.12);
       --lg-shadow-drawer: 0 24px 60px rgba(15, 23, 42, 0.18), 0 6px 18px rgba(15, 23, 42, 0.08);
       --lg-backdrop: rgba(15, 23, 42, 0.22);
     }
@@ -3468,12 +3530,12 @@
   }
 
   .gpt-pill.docked {
-    opacity: 0.72;
+    opacity: 0.78;
   }
   .gpt-pill.docked.side-right {
     right: 0;
     border-radius: 14px 0 0 14px;
-    padding: 6px 5px 6px 7px;
+    padding: 6px calc(5px + env(safe-area-inset-right, 0px)) 6px 8px;
   }
   .gpt-pill.docked.side-right::before {
     padding: 1px 0 1px 1px;
@@ -3481,7 +3543,7 @@
   .gpt-pill.docked.side-left {
     left: 0;
     border-radius: 0 14px 14px 0;
-    padding: 6px 7px 6px 5px;
+    padding: 6px 8px 6px calc(5px + env(safe-area-inset-left, 0px));
   }
   .gpt-pill.docked.side-left::before {
     padding: 1px 1px 1px 0;
@@ -3490,14 +3552,14 @@
     opacity: 0.98;
   }
   .gpt-pill.docked.scrolling {
-    opacity: 0.20;
+    opacity: 0.22;
   }
   .gpt-pill.docked .gpt-pill-btn {
     flex-direction: column;
     gap: 4px;
-    padding: 3px 2px;
-    min-height: 34px;
-    min-width: 18px;
+    padding: 4px 2px;
+    min-height: 40px;
+    min-width: 24px;
   }
   .gpt-pill.docked .gpt-pill-label,
   .gpt-pill.docked .gpt-pill-gear {
@@ -3640,6 +3702,8 @@
   .gpt-backdrop {
     position: fixed;
     inset: 0;
+    height: 100vh;
+    height: 100dvh;
     z-index: 2;
     background: var(--lg-backdrop);
     backdrop-filter: blur(10px) saturate(140%);
@@ -3664,6 +3728,7 @@
     width: 100%;
     max-width: 460px;
     max-height: 86vh;
+    max-height: min(86dvh, calc(var(--gpt-vvh, 100vh) - 24px));
     background: var(--lg-top-sheen), var(--lg-surface);
     backdrop-filter: blur(44px) saturate(210%);
     -webkit-backdrop-filter: blur(44px) saturate(210%);
@@ -3726,7 +3791,8 @@
     }
     .gpt-drawer {
       max-width: 100%;
-      max-height: 89vh;
+      max-height: 88vh;
+      max-height: min(88dvh, calc(var(--gpt-vvh, 100vh) - 16px));
       border-radius: 30px 30px 0 0;
       padding-bottom: env(safe-area-inset-bottom, 0px);
       transform: translateY(40px);
@@ -4808,8 +4874,12 @@
     position() {
       if (!this.el) return;
       const cfg = this.configStore.get();
-      const vh = window.visualViewport && window.visualViewport.height || window.innerHeight || 800;
-      const topPx = Math.max(16, Math.min(vh - 64, Math.round(cfg.pillTopPct / 100 * vh)));
+      const vv = window.visualViewport;
+      const vh = vv && vv.height || window.innerHeight || 800;
+      const offsetTop = vv && Number.isFinite(vv.offsetTop) ? vv.offsetTop : 0;
+      const maxTop = offsetTop + Math.max(16, vh - 76);
+      const minTop = offsetTop + 16;
+      const topPx = Math.max(minTop, Math.min(maxTop, offsetTop + Math.round(cfg.pillTopPct / 100 * vh)));
       const offset = this.isExpanded ? "10px" : "0px";
       this.el.style.top = `${topPx}px`;
       if (cfg.pillSide === "left") {
@@ -4880,7 +4950,8 @@
         const dx = e.clientX - startX;
         const dy = e.clientY - startY;
         if (!moved) {
-          if (Math.hypot(dx, dy) < 8) return;
+          const dragThreshold = e.pointerType === "touch" ? 12 : 8;
+          if (Math.hypot(dx, dy) < dragThreshold) return;
           moved = true;
           if (this.autoDockTimer) {
             clearTimeout(this.autoDockTimer);
@@ -4893,8 +4964,10 @@
           } catch (_) {
           }
         }
-        const vh = window.visualViewport && window.visualViewport.height || window.innerHeight || 800;
-        const nextTop = Math.max(16, Math.min(vh - 64, startTopPx + dy));
+        const vv = window.visualViewport;
+        const vh = vv && vv.height || window.innerHeight || 800;
+        const offsetTop = vv && Number.isFinite(vv.offsetTop) ? vv.offsetTop : 0;
+        const nextTop = Math.max(offsetTop + 16, Math.min(offsetTop + Math.max(16, vh - 76), startTopPx + dy));
         const offset = this.isExpanded ? "10px" : "0px";
         this.el.style.top = `${nextTop}px`;
         if (e.clientX < window.innerWidth / 2) {
@@ -5717,6 +5790,7 @@
       this.tabsEl = null;
       this.toastEl = null;
       this.toastTimer = null;
+      this.hostObserver = null;
       this.activeTab = "translate";
       this.progress = { completed: 0, total: 0, state: "idle" };
       this.pillCtrl = new PillController(configStore, {
@@ -5752,10 +5826,13 @@
       this.pillCtrl.scrollFadeTimer = val;
     }
     mount() {
-      if (this.host) return;
+      if (this.host) {
+        this.ensureMounted();
+        return;
+      }
       const rootTarget = document.documentElement || document.body;
       if (!rootTarget) return;
-      this.host = document.createElement("div");
+      this.host = document.createElement("gpt-translator-host");
       this.host.id = "gpt-root-host";
       this.host.style.setProperty("position", "fixed", "important");
       this.host.style.setProperty("top", "0", "important");
@@ -5769,9 +5846,10 @@
       this.host.style.setProperty("opacity", "1", "important");
       this.shadow = this.host.attachShadow({ mode: "open" });
       let appliedSheet = false;
+      const SheetCtor = document.defaultView && document.defaultView.CSSStyleSheet || (typeof CSSStyleSheet === "function" ? CSSStyleSheet : null);
       try {
-        if (typeof CSSStyleSheet === "function" && "adoptedStyleSheets" in this.shadow) {
-          const sheet = new CSSStyleSheet();
+        if (SheetCtor && "adoptedStyleSheets" in this.shadow) {
+          const sheet = new SheetCtor();
           sheet.replaceSync(UI_CSS);
           this.shadow.adoptedStyleSheets = [sheet];
           appliedSheet = true;
@@ -5779,16 +5857,59 @@
       } catch (_) {
         appliedSheet = false;
       }
-      if (!appliedSheet) {
-        const styleEl = document.createElement("style");
-        styleEl.textContent = UI_CSS;
-        this.shadow.appendChild(styleEl);
-      }
       this._buildDOM();
       rootTarget.appendChild(this.host);
+      let cssApplied = appliedSheet;
+      if (cssApplied) {
+        try {
+          const ready = window.getComputedStyle(this.host).getPropertyValue("--gpt-css-ready").trim();
+          if (ready !== "1") cssApplied = false;
+        } catch (_) {
+        }
+      }
+      if (!cssApplied && !this.shadow.querySelector("style[data-gpt-style]")) {
+        const styleEl = document.createElement("style");
+        styleEl.setAttribute("data-gpt-style", "1");
+        styleEl.textContent = UI_CSS;
+        this.shadow.prepend(styleEl);
+      }
+      this._syncViewportVars();
+      this._bindHostResilience();
       this._registerMenuCommands();
+    }
+    ensureMounted() {
+      if (!this.host) {
+        this.mount();
+        return;
+      }
+      const rootTarget = document.documentElement || document.body;
+      if (rootTarget && !this.host.isConnected) {
+        rootTarget.appendChild(this.host);
+      }
+      this._syncViewportVars();
+    }
+    _syncViewportVars() {
+      if (!this.host) return;
+      const vv = window.visualViewport;
+      const vh = vv && vv.height || window.innerHeight || 800;
+      this.host.style.setProperty("--gpt-vvh", `${Math.round(vh)}px`);
+      this.pillCtrl.position();
+    }
+    _bindHostResilience() {
+      const onViewportChange = () => this._syncViewportVars();
       if (window.visualViewport) {
-        window.visualViewport.addEventListener("resize", () => this.pillCtrl.position());
+        window.visualViewport.addEventListener("resize", onViewportChange);
+        window.visualViewport.addEventListener("scroll", onViewportChange);
+      }
+      window.addEventListener("resize", onViewportChange, { passive: true });
+      window.addEventListener("orientationchange", onViewportChange, { passive: true });
+      if (!this.hostObserver && typeof MutationObserver === "function" && document.documentElement) {
+        this.hostObserver = new MutationObserver(() => {
+          if (this.host && !this.host.isConnected) {
+            this.ensureMounted();
+          }
+        });
+        this.hostObserver.observe(document.documentElement, { childList: true });
       }
     }
     _buildDOM() {
@@ -6044,6 +6165,7 @@
   function bootstrap() {
     if (window.top !== window.self) return;
     if (!document.documentElement) return;
+    if (document.getElementById("gpt-root-host")) return;
     const configStore = new ConfigStore();
     const quotaStore = new QuotaStore();
     const cache = new TranslationCache(() => configStore.get().cacheMaxEntries);
@@ -6074,6 +6196,12 @@
     });
     ui = new TranslatorUI(configStore, quotaStore, cache, client, translator);
     ui.mount();
+    window.addEventListener("pageshow", () => {
+      if (ui) {
+        ui.ensureMounted();
+        ui._positionPill();
+      }
+    });
     const cfg = configStore.get();
     if (cfg.autoTranslateHosts.includes(location.hostname) && cfg.apiKeys.length > 0) {
       translator.start();

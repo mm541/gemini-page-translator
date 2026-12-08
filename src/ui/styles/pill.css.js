@@ -43,12 +43,12 @@ export const PILL_CSS = `
   }
 
   .gpt-pill.docked {
-    opacity: 0.72;
+    opacity: 0.78;
   }
   .gpt-pill.docked.side-right {
     right: 0;
     border-radius: 14px 0 0 14px;
-    padding: 6px 5px 6px 7px;
+    padding: 6px calc(5px + env(safe-area-inset-right, 0px)) 6px 8px;
   }
   .gpt-pill.docked.side-right::before {
     padding: 1px 0 1px 1px;
@@ -56,7 +56,7 @@ export const PILL_CSS = `
   .gpt-pill.docked.side-left {
     left: 0;
     border-radius: 0 14px 14px 0;
-    padding: 6px 7px 6px 5px;
+    padding: 6px 8px 6px calc(5px + env(safe-area-inset-left, 0px));
   }
   .gpt-pill.docked.side-left::before {
     padding: 1px 1px 1px 0;
@@ -65,14 +65,14 @@ export const PILL_CSS = `
     opacity: 0.98;
   }
   .gpt-pill.docked.scrolling {
-    opacity: 0.20;
+    opacity: 0.22;
   }
   .gpt-pill.docked .gpt-pill-btn {
     flex-direction: column;
     gap: 4px;
-    padding: 3px 2px;
-    min-height: 34px;
-    min-width: 18px;
+    padding: 4px 2px;
+    min-height: 40px;
+    min-width: 24px;
   }
   .gpt-pill.docked .gpt-pill-label,
   .gpt-pill.docked .gpt-pill-gear {
