@@ -1,0 +1,259 @@
+import { DEFAULT_KNOWN_MODELS } from './constants.js';
+
+export class KeyModelScheduler {
+  constructor(configStore, quotaStore, nowFn = () => Date.now()) {
+    this.configStore = configStore;
+    this.quotaStore = quotaStore;
+    this.nowFn = nowFn;
+    this.inFlightPairs = new Set();
+    this.unavailableModels = new Set(); // session-level 404 / unsupported
+  }
+
+  markModelUnavailable(modelId) {
+    this.unavailableModels.add(modelId);
+  }
+
+  acquireSlot(attemptedPairs = new Set(), rpmWaitPairs = new Set()) {
+    const cfg = this.configStore.get();
+    const keys = cfg.apiKeys;
+    if (!keys || keys.length === 0) {
+      return { error: 'NO_KEYS' };
+    }
+
+    const chain = this.configStore.getActiveModelChain();
+    const ptDate = this.quotaStore.ensureToday();
+    const now = this.nowFn();
+    let minCooldownUntil = Infinity;
+    let hasAvailableModel = false;
+    let hasNonInvalidKey = false;
+    let hasNonRpdExhausted = false;
+
+    for (const modelId of chain) {
+      if (this.unavailableModels.has(modelId)) continue;
+      hasAvailableModel = true;
+
+      const startIdx = this.quotaStore.getRrIndex(modelId) % keys.length;
+
+      // Pass 1: prefer keys not currently inFlight for this model; Pass 2: allow busy healthy keys
+      for (let pass = 0; pass < 2; pass++) {
+        for (let offset = 0; offset < keys.length; offset++) {
+          const idx = (startIdx + offset) % keys.length;
+          const keyObj = keys[idx];
+          const pairKey = this.quotaStore.getPairKey(keyObj.id, modelId);
+
+          const stat = this.quotaStore.getStat(keyObj.id, modelId);
+          if (stat.invalid) continue;
+          hasNonInvalidKey = true;
+
+          if (stat.rpdExhaustedDate === ptDate) continue;
+          hasNonRpdExhausted = true;
+
+          if (stat.rpmCooldownUntil > now) {
+            if (!attemptedPairs.has(pairKey) || rpmWaitPairs.has(pairKey)) {
+              if (stat.rpmCooldownUntil < minCooldownUntil) {
+                minCooldownUntil = stat.rpmCooldownUntil;
+              }
+            }
+            continue;
+          }
+
+          if (attemptedPairs.has(pairKey)) continue;
+
+          if (pass === 0 && this.inFlightPairs.has(pairKey)) {
+            continue;
+          }
+
+          this.quotaStore.setRrIndex(modelId, (idx + 1) % keys.length);
+          this.inFlightPairs.add(pairKey);
+          return { keyObj, modelId, pairKey };
+        }
+      }
+    }
+
+    if (minCooldownUntil < Infinity) {
+      return { waitMs: Math.max(500, minCooldownUntil - now) };
+    }
+    if (!hasAvailableModel) {
+      return { error: 'ALL_UNAVAILABLE' };
+    }
+    if (!hasNonInvalidKey) {
+      return { error: 'ALL_INVALID' };
+    }
+    if (!hasNonRpdExhausted) {
+      return { error: 'ALL_RPD_EXHAUSTED' };
+    }
+    return { error: 'ALL_ATTEMPTED' };
+  }
+
+  releaseSlot(pairKey) {
+    if (pairKey) {
+      this.inFlightPairs.delete(pairKey);
+    }
+  }
+}
+
+export function resolveThinkingConfig(modelId, knownModels = DEFAULT_KNOWN_MODELS, sessionOverrides = {}) {
+  const override = sessionOverrides[modelId];
+  if (override === 'NONE') return null;
+  if (override === 'LOW') return { thinkingLevel: 'LOW' };
+  if (override === 'MINIMAL') return { thinkingLevel: 'MINIMAL' };
+
+  const meta = (knownModels || []).find((m) => m.id === modelId);
+  if (meta && meta.thinkingLevel) {
+    if (meta.thinkingLevel === 'NONE') return null;
+    if (meta.thinkingLevel === 'BUDGET_0') return { thinkingBudget: 0 };
+    return { thinkingLevel: meta.thinkingLevel };
+  }
+
+  const lower = String(modelId || '').toLowerCase();
+  if (lower.includes('flash-lite')) {
+    return { thinkingLevel: 'MINIMAL' };
+  }
+  if (lower.includes('gemini-2.5')) {
+    return { thinkingBudget: 0 };
+  }
+  if (lower.includes('gemini-3') || lower.includes('gemini-4')) {
+    return { thinkingLevel: 'LOW' };
+  }
+  return null;
+}
+
+export const SAFETY_BLOCK_REASONS = new Set([
+  'SAFETY',
+  'PROHIBITED_CONTENT',
+  'BLOCKLIST',
+  'RECITATION',
+]);
+
+export function extractResponseText(data) {
+  const candidate = data && Array.isArray(data.candidates) ? data.candidates[0] : null;
+  const blockReason = data && data.promptFeedback && data.promptFeedback.blockReason;
+  if (!candidate) {
+    if (blockReason) {
+      const e = new Error(`Blocked by Gemini safety filter (${blockReason})`);
+      e.isSafetyBlock = true;
+      throw e;
+    }
+    throw new Error('Gemini returned no candidates.');
+  }
+  const finishReason = candidate.finishReason || '';
+  const parts = candidate.content && Array.isArray(candidate.content.parts)
+    ? candidate.content.parts
+    : [];
+
+  const text = parts
+    .filter((p) => p && !p.thought && typeof p.text === 'string')
+    .map((p) => p.text)
+    .join('');
+
+  const cleaned = text
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  if (!cleaned && SAFETY_BLOCK_REASONS.has(finishReason)) {
+    const e = new Error(`Blocked by Gemini filter (${finishReason})`);
+    e.isSafetyBlock = true;
+    throw e;
+  }
+
+  return { text: cleaned, finishReason };
+}
+
+export function classify429Error(errJson, errMsg) {
+  const details = errJson && errJson.error && Array.isArray(errJson.error.details)
+    ? errJson.error.details
+    : [];
+  let sawRpm = false;
+  for (const d of details) {
+    const violations = d && Array.isArray(d.violations) ? d.violations : [];
+    for (const v of violations) {
+      const desc = `${(v && v.quotaId) || ''} ${(v && v.quotaMetric) || ''}`;
+      if (/PerDay|RequestsPerDay/i.test(desc)) return 'RPD';
+      if (/PerMinute|RequestsPerMinute|TokensPerMinute/i.test(desc)) sawRpm = true;
+    }
+  }
+  if (sawRpm) return 'RPM';
+
+  const msg = String(errMsg || '');
+  if (
+    /RequestsPerDay|PerDay|daily\s+(?:limit|quota)|per\s+day/i.test(msg) &&
+    !/PerMinute|per\s+minute/i.test(msg)
+  ) {
+    return 'RPD';
+  }
+  return 'RPM';
+}
+
+export function parseRetryDelayMs(errJson, headersStr) {
+  // 1. Check Gemini RetryInfo details
+  const details = errJson && errJson.error && Array.isArray(errJson.error.details)
+    ? errJson.error.details
+    : [];
+  for (const d of details) {
+    if (d && typeof d.retryDelay === 'string') {
+      const m = d.retryDelay.match(/^(\d+(?:\.\d+)?)s$/i);
+      if (m) return Math.max(5000, Math.ceil(parseFloat(m[1]) * 1000) + 1000);
+    }
+  }
+  // 2. Check Retry-After header
+  if (typeof headersStr === 'string') {
+    const m = headersStr.match(/retry-after:\s*(\d+)/i);
+    if (m) return Math.max(5000, parseInt(m[1], 10) * 1000 + 1000);
+  }
+  return 62000;
+}
+
+export function gmRequestPromise(opts) {
+  return new Promise((resolve, reject) => {
+    if (typeof GM_xmlhttpRequest !== 'function') {
+      reject(new Error('GM_xmlhttpRequest is unavailable.'));
+      return;
+    }
+
+    let aborted = false;
+    const req = GM_xmlhttpRequest({
+      method: opts.method || 'POST',
+      url: opts.url,
+      headers: opts.headers || {},
+      data: opts.data,
+      timeout: opts.timeout || 60000,
+      onload: (res) => {
+        if (aborted) return;
+        resolve(res);
+      },
+      onerror: (err) => {
+        if (aborted) return;
+        const e = new Error((err && err.error) || 'Network error');
+        e.isNetwork = true;
+        reject(e);
+      },
+      ontimeout: () => {
+        if (aborted) return;
+        const e = new Error('Request timed out');
+        e.isTimeout = true;
+        reject(e);
+      },
+    });
+
+    if (opts.signal) {
+      const onAbort = () => {
+        aborted = true;
+        try {
+          if (req && typeof req.abort === 'function') req.abort();
+        } catch (_) {
+          // Ignore
+        }
+        const e = new Error('Aborted');
+        e.isAbort = true;
+        reject(e);
+      };
+      if (opts.signal.aborted) {
+        onAbort();
+      } else {
+        opts.signal.addEventListener('abort', onAbort, { once: true });
+      }
+    }
+  });
+}

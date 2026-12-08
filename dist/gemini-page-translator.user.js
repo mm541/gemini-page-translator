@@ -1,0 +1,4255 @@
+// ==UserScript==
+// @name         Gemini Page Translator
+// @namespace    https://github.com/mm541/gemini-page-translator
+// @version      1.1.3
+// @description  Whole-page structure-preserving translator powered by Gemini (3.5 Flash-Lite, 3.8 Flash, 4 Hydrogen) with multi-key round-robin, model waterfall, and Edge Android mobile UI.
+// @author       Mohd Moazzam
+// @match        *://*/*
+// @exclude      *://aistudio.google.com/*
+// @exclude      *://accounts.google.com/*
+// @run-at       document-idle
+// @grant        GM_xmlhttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_deleteValue
+// @grant        GM_registerMenuCommand
+// @connect      generativelanguage.googleapis.com
+// @noframes
+// @updateURL    https://raw.githubusercontent.com/mm541/gemini-page-translator/main/dist/gemini-page-translator.user.js
+// @downloadURL  https://raw.githubusercontent.com/mm541/gemini-page-translator/main/dist/gemini-page-translator.user.js
+// ==/UserScript==
+// Auto-generated from gemini-page-translator/src — edit files in src/ and run: npm run build
+
+(() => {
+  // src/constants.js
+  var STORAGE_KEYS = {
+    CONFIG: "gpt_config_v1",
+    QUOTA: "gpt_quota_v1",
+    CACHE: "gpt_cache_v1"
+  };
+  var GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
+  var DEFAULT_KNOWN_MODELS = [
+    {
+      id: "gemini-3.5-flash-lite",
+      name: "Gemini 3.5 Flash-Lite",
+      defaultRpd: 500,
+      thinkingLevel: "MINIMAL"
+    },
+    {
+      id: "gemini-3.8-flash",
+      name: "Gemini 3.8 Flash",
+      defaultRpd: 20,
+      thinkingLevel: "LOW"
+    },
+    {
+      id: "gemini-4-hydrogen",
+      name: "Gemini 4 Hydrogen",
+      defaultRpd: 20,
+      thinkingLevel: "LOW"
+    },
+    {
+      id: "gemini-3.6-flash",
+      name: "Gemini 3.6 Flash",
+      defaultRpd: 20,
+      thinkingLevel: "LOW"
+    }
+  ];
+  var MODEL_PRESETS = {
+    balanced: ["gemini-3.5-flash-lite"],
+    quality: ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
+  };
+  var DEFAULT_CONFIG = {
+    configVersion: 3,
+    apiKeys: [],
+    targetLang: "English",
+    displayMode: "replace",
+    // 'replace' | 'bilingual'
+    modelPreset: "balanced",
+    // 'balanced' | 'quality' | 'custom'
+    customModelChain: ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"],
+    knownModels: DEFAULT_KNOWN_MODELS.map((m) => ({ ...m })),
+    style: "natural",
+    // 'natural' | 'literal' | 'concise'
+    customPrompt: "",
+    batchMaxChars: 24e3,
+    batchMaxItems: 250,
+    concurrency: 1,
+    skipSameLang: true,
+    translateAttributes: false,
+    observeDynamic: false,
+    autoTranslateHosts: [],
+    hiddenPillHosts: [],
+    pillSide: "right",
+    pillTopPct: 72,
+    enableCache: true,
+    cacheMaxEntries: 2e3
+  };
+  var TARGET_LANGUAGES = [
+    "English",
+    "Hindi",
+    "Hinglish",
+    "Urdu",
+    "Spanish",
+    "French",
+    "German",
+    "Japanese",
+    "Chinese (Simplified)",
+    "Chinese (Traditional)",
+    "Korean",
+    "Arabic",
+    "Russian",
+    "Portuguese",
+    "Custom"
+  ];
+
+  // src/utils.js
+  function fnv1a32(str, seed = 2166136261) {
+    let h = seed >>> 0;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h >>> 0;
+  }
+  function hashPair(str) {
+    const h1 = fnv1a32(str, 2166136261).toString(36);
+    const h2 = fnv1a32(str, 2654435761).toString(36);
+    return `${h1}_${h2}`;
+  }
+  function deriveKeyId(key) {
+    return `k_${fnv1a32(key).toString(36)}`;
+  }
+  function maskKey(key) {
+    if (!key || key.length <= 10) return "****";
+    return `${key.slice(0, 6)}...${key.slice(-4)}`;
+  }
+  function parseApiKeys(rawText) {
+    if (typeof rawText !== "string") return [];
+    const lines = rawText.split(/\r?\n/);
+    const seen = /* @__PURE__ */ new Set();
+    const result = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line || line.startsWith("#")) continue;
+      let label = "";
+      let key = line;
+      const pipeIdx = line.indexOf("|");
+      const colonIdx = line.indexOf(":");
+      if (pipeIdx > 0) {
+        label = line.slice(0, pipeIdx).trim();
+        key = line.slice(pipeIdx + 1).trim();
+      } else if (colonIdx > 0) {
+        label = line.slice(0, colonIdx).trim();
+        key = line.slice(colonIdx + 1).trim();
+      }
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      result.push({
+        id: deriveKeyId(key),
+        key,
+        label: label || `Key ${result.length + 1}`
+      });
+    }
+    return result;
+  }
+  function formatApiKeysText(apiKeys) {
+    if (!Array.isArray(apiKeys) || apiKeys.length === 0) return "";
+    return apiKeys.map((item) => item.label ? `${item.label}: ${item.key}` : item.key).join("\n");
+  }
+  function getPacificDateString(date = /* @__PURE__ */ new Date()) {
+    try {
+      const fmt = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Los_Angeles",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      });
+      const parts = fmt.formatToParts(date);
+      const map = {};
+      for (const p of parts) map[p.type] = p.value;
+      if (map.year && map.month && map.day) {
+        return `${map.year}-${map.month}-${map.day}`;
+      }
+      const formatted = fmt.format(date);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(formatted)) return formatted;
+    } catch (_) {
+    }
+    const utcMinus8 = new Date(date.getTime() - 8 * 60 * 60 * 1e3);
+    const y = utcMinus8.getUTCFullYear();
+    const m = String(utcMinus8.getUTCMonth() + 1).padStart(2, "0");
+    const d = String(utcMinus8.getUTCDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+  function escapeXmlText(str) {
+    return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+  function unescapeXmlText(str) {
+    return str.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  }
+  function gmGet(key, fallback) {
+    try {
+      if (typeof GM_getValue === "function") {
+        const val = GM_getValue(key, void 0);
+        return val === void 0 ? fallback : val;
+      }
+    } catch (_) {
+    }
+    return fallback;
+  }
+  function gmSet(key, value) {
+    try {
+      if (typeof GM_setValue === "function") {
+        GM_setValue(key, value);
+      }
+    } catch (_) {
+    }
+  }
+  function gmDelete(key) {
+    try {
+      if (typeof GM_deleteValue === "function") {
+        GM_deleteValue(key);
+      }
+    } catch (_) {
+    }
+  }
+
+  // src/storage.js
+  var ConfigStore = class {
+    constructor() {
+      this.config = this.load();
+    }
+    _normalize(raw) {
+      const hasRaw = Boolean(raw && typeof raw === "object");
+      const rawVer = hasRaw ? Number(raw.configVersion) || 0 : 0;
+      const isV1 = hasRaw && rawVer < 2;
+      const isV2 = hasRaw && rawVer === 2;
+      const merged = {
+        ...DEFAULT_CONFIG,
+        ...hasRaw ? raw : {}
+      };
+      if (isV1) {
+        if (raw.batchMaxChars === void 0 || Number(raw.batchMaxChars) <= 4500) {
+          merged.batchMaxChars = DEFAULT_CONFIG.batchMaxChars;
+        }
+        if (raw.batchMaxItems === void 0 || Number(raw.batchMaxItems) <= 35) {
+          merged.batchMaxItems = DEFAULT_CONFIG.batchMaxItems;
+        }
+        if (raw.concurrency === void 0 || Number(raw.concurrency) === 2) {
+          merged.concurrency = DEFAULT_CONFIG.concurrency;
+        }
+        merged.translateAttributes = false;
+        merged.observeDynamic = false;
+      } else if (isV2) {
+        if (Number(raw.batchMaxChars) === 4e4) {
+          merged.batchMaxChars = DEFAULT_CONFIG.batchMaxChars;
+        }
+        if (Number(raw.batchMaxItems) === 400) {
+          merged.batchMaxItems = DEFAULT_CONFIG.batchMaxItems;
+        }
+      }
+      merged.configVersion = 3;
+      if (!Array.isArray(merged.apiKeys)) merged.apiKeys = [];
+      merged.apiKeys = merged.apiKeys.filter((k) => k && typeof k.key === "string" && k.key.trim()).map((k, idx) => {
+        const cleanKey = k.key.trim();
+        return {
+          id: k.id || deriveKeyId(cleanKey),
+          key: cleanKey,
+          label: k.label && String(k.label).trim() || `Key ${idx + 1}`
+        };
+      });
+      if (!Array.isArray(merged.knownModels) || merged.knownModels.length === 0) {
+        merged.knownModels = DEFAULT_KNOWN_MODELS.map((m) => ({ ...m }));
+      }
+      if (!Array.isArray(merged.customModelChain) || merged.customModelChain.length === 0) {
+        merged.customModelChain = [...DEFAULT_CONFIG.customModelChain];
+      }
+      if (!["replace", "bilingual"].includes(merged.displayMode)) {
+        merged.displayMode = "replace";
+      }
+      if (!["balanced", "quality", "custom"].includes(merged.modelPreset)) {
+        merged.modelPreset = "balanced";
+      }
+      if (!["natural", "literal", "concise"].includes(merged.style)) {
+        merged.style = "natural";
+      }
+      merged.batchMaxChars = Math.max(2e3, Math.min(1e5, Number(merged.batchMaxChars) || 24e3));
+      merged.batchMaxItems = Math.max(20, Math.min(1500, Number(merged.batchMaxItems) || 250));
+      merged.concurrency = Math.max(1, Math.min(4, Number(merged.concurrency) || 1));
+      merged.observeDynamic = Boolean(merged.observeDynamic);
+      merged.translateAttributes = Boolean(merged.translateAttributes);
+      merged.cacheMaxEntries = Math.max(100, Math.min(1e4, Number(merged.cacheMaxEntries) || 2e3));
+      merged.pillTopPct = Math.max(6, Math.min(90, Number(merged.pillTopPct) || 72));
+      merged.pillSide = merged.pillSide === "left" ? "left" : "right";
+      if (!Array.isArray(merged.autoTranslateHosts)) merged.autoTranslateHosts = [];
+      if (!Array.isArray(merged.hiddenPillHosts)) merged.hiddenPillHosts = [];
+      if (!merged.targetLang || typeof merged.targetLang !== "string") {
+        merged.targetLang = "English";
+      }
+      return merged;
+    }
+    load() {
+      const raw = gmGet(STORAGE_KEYS.CONFIG, null);
+      let parsed = raw;
+      if (typeof raw === "string") {
+        try {
+          parsed = JSON.parse(raw);
+        } catch (_) {
+          parsed = null;
+        }
+      }
+      const needsMigration = Boolean(
+        parsed && typeof parsed === "object" && (!parsed.configVersion || Number(parsed.configVersion) < 3)
+      );
+      const normalized = this._normalize(parsed);
+      if (needsMigration) {
+        gmSet(STORAGE_KEYS.CONFIG, normalized);
+      }
+      return normalized;
+    }
+    get() {
+      return this.config;
+    }
+    save(partial) {
+      this.config = this._normalize({ ...this.config, ...partial || {} });
+      gmSet(STORAGE_KEYS.CONFIG, this.config);
+      return this.config;
+    }
+    getActiveModelChain() {
+      if (this.config.modelPreset === "balanced") {
+        return [...MODEL_PRESETS.balanced];
+      }
+      if (this.config.modelPreset === "quality") {
+        return [...MODEL_PRESETS.quality];
+      }
+      return this.config.customModelChain.length > 0 ? [...this.config.customModelChain] : [...MODEL_PRESETS.balanced];
+    }
+    exportJson() {
+      return JSON.stringify(this.config, null, 2);
+    }
+    importJson(jsonText) {
+      const parsed = JSON.parse(jsonText);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("Invalid config JSON object.");
+      }
+      this.config = this._normalize(parsed);
+      gmSet(STORAGE_KEYS.CONFIG, this.config);
+      return this.config;
+    }
+  };
+  var QuotaStore = class {
+    constructor(nowFn = () => Date.now()) {
+      this.nowFn = nowFn;
+      this.state = this._loadAndRollover();
+    }
+    _emptyStat() {
+      return {
+        requestsToday: 0,
+        rpmCooldownUntil: 0,
+        rpdExhaustedDate: null,
+        invalid: false,
+        consecutive429: 0,
+        last429At: 0,
+        lastError: "",
+        lastUsedAt: 0
+      };
+    }
+    _rolloverIfNeeded(state) {
+      const todayPt = getPacificDateString(new Date(this.nowFn()));
+      if (!state || typeof state !== "object" || !state.quotaVersion || Number(state.quotaVersion) < 2) {
+        return { quotaVersion: 2, ptDate: todayPt, rrIndex: {}, stats: {} };
+      }
+      const next = {
+        quotaVersion: 2,
+        ptDate: state.ptDate || todayPt,
+        rrIndex: state.rrIndex && typeof state.rrIndex === "object" ? { ...state.rrIndex } : {},
+        stats: state.stats && typeof state.stats === "object" ? { ...state.stats } : {}
+      };
+      if (next.ptDate !== todayPt) {
+        next.ptDate = todayPt;
+        for (const pairKey of Object.keys(next.stats)) {
+          const entry = next.stats[pairKey] || {};
+          next.stats[pairKey] = {
+            ...this._emptyStat(),
+            invalid: Boolean(entry.invalid),
+            lastError: entry.invalid ? entry.lastError || "" : ""
+          };
+        }
+      }
+      return next;
+    }
+    _loadAndRollover() {
+      const raw = gmGet(STORAGE_KEYS.QUOTA, null);
+      let parsed = raw;
+      if (typeof raw === "string") {
+        try {
+          parsed = JSON.parse(raw);
+        } catch (_) {
+          parsed = null;
+        }
+      }
+      const needsMigration = Boolean(
+        parsed && typeof parsed === "object" && (!parsed.quotaVersion || Number(parsed.quotaVersion) < 2)
+      );
+      const next = this._rolloverIfNeeded(parsed);
+      if (needsMigration) {
+        gmSet(STORAGE_KEYS.QUOTA, next);
+      }
+      return next;
+    }
+    ensureToday() {
+      const todayPt = getPacificDateString(new Date(this.nowFn()));
+      if (this.state.ptDate !== todayPt) {
+        this.state = this._rolloverIfNeeded(this.state);
+        this.save();
+      }
+      return todayPt;
+    }
+    getPairKey(keyId, modelId) {
+      return `${keyId}::${modelId}`;
+    }
+    getStat(keyId, modelId) {
+      this.ensureToday();
+      const pk = this.getPairKey(keyId, modelId);
+      if (!this.state.stats[pk]) {
+        this.state.stats[pk] = this._emptyStat();
+      }
+      return this.state.stats[pk];
+    }
+    getRrIndex(modelId) {
+      this.ensureToday();
+      return Number(this.state.rrIndex[modelId]) || 0;
+    }
+    setRrIndex(modelId, idx) {
+      this.ensureToday();
+      this.state.rrIndex[modelId] = idx;
+    }
+    recordSuccess(keyId, modelId) {
+      const stat = this.getStat(keyId, modelId);
+      stat.requestsToday += 1;
+      stat.consecutive429 = 0;
+      stat.rpmCooldownUntil = 0;
+      stat.lastError = "";
+      stat.lastUsedAt = this.nowFn();
+      this.save();
+    }
+    recordRpmCooldown(keyId, modelId, cooldownMs, errMsg) {
+      const now = this.nowFn();
+      const stat = this.getStat(keyId, modelId);
+      if (now - (stat.last429At || 0) <= 18e4) {
+        stat.consecutive429 = (stat.consecutive429 || 0) + 1;
+      } else {
+        stat.consecutive429 = 1;
+      }
+      stat.last429At = now;
+      stat.rpmCooldownUntil = Math.max(stat.rpmCooldownUntil || 0, now + cooldownMs);
+      stat.lastError = errMsg || "Rate limit (RPM)";
+      stat.lastUsedAt = now;
+      this.save();
+    }
+    recordRpdExhausted(keyId, modelId, errMsg) {
+      const ptDate = this.ensureToday();
+      const stat = this.getStat(keyId, modelId);
+      stat.rpdExhaustedDate = ptDate;
+      stat.rpmCooldownUntil = 0;
+      stat.lastError = errMsg || "Daily quota (RPD) reached";
+      stat.lastUsedAt = this.nowFn();
+      this.save();
+    }
+    recordTransientError(keyId, modelId, cooldownMs, errMsg) {
+      const now = this.nowFn();
+      const stat = this.getStat(keyId, modelId);
+      stat.rpmCooldownUntil = Math.max(stat.rpmCooldownUntil || 0, now + cooldownMs);
+      stat.lastError = errMsg || "Temporary error";
+      stat.lastUsedAt = now;
+      this.save();
+    }
+    markKeyInvalid(keyId, knownModelIds, errMsg) {
+      this.ensureToday();
+      const models = new Set(knownModelIds || []);
+      for (const pk of Object.keys(this.state.stats)) {
+        if (pk.startsWith(`${keyId}::`)) {
+          models.add(pk.slice(keyId.length + 2));
+        }
+      }
+      for (const modelId of models) {
+        const stat = this.getStat(keyId, modelId);
+        stat.invalid = true;
+        stat.lastError = errMsg || "Invalid API key";
+      }
+      this.save();
+    }
+    clearKeyInvalid(keyIds) {
+      this.ensureToday();
+      const activeSet = new Set(keyIds);
+      for (const pk of Object.keys(this.state.stats)) {
+        const sep = pk.indexOf("::");
+        const keyId = sep >= 0 ? pk.slice(0, sep) : pk;
+        if (!activeSet.has(keyId)) {
+          delete this.state.stats[pk];
+        } else {
+          const stat = this.state.stats[pk];
+          stat.invalid = false;
+          stat.rpmCooldownUntil = 0;
+          stat.rpdExhaustedDate = null;
+          stat.consecutive429 = 0;
+          stat.lastError = "";
+        }
+      }
+      gmSet(STORAGE_KEYS.QUOTA, this.state);
+    }
+    resetAll() {
+      const ptDate = getPacificDateString(new Date(this.nowFn()));
+      this.state = { quotaVersion: 2, ptDate, rrIndex: {}, stats: {} };
+      gmSet(STORAGE_KEYS.QUOTA, this.state);
+    }
+    save() {
+      this.ensureToday();
+      const freshRaw = gmGet(STORAGE_KEYS.QUOTA, null);
+      let fresh = freshRaw;
+      if (typeof freshRaw === "string") {
+        try {
+          fresh = JSON.parse(freshRaw);
+        } catch (_) {
+          fresh = null;
+        }
+      }
+      fresh = this._rolloverIfNeeded(fresh);
+      if (fresh.ptDate === this.state.ptDate) {
+        const mergedStats = { ...fresh.stats };
+        for (const pk of Object.keys(this.state.stats)) {
+          const local = this.state.stats[pk];
+          const remote = mergedStats[pk];
+          if (!remote) {
+            mergedStats[pk] = { ...local };
+          } else {
+            mergedStats[pk] = {
+              requestsToday: Math.max(local.requestsToday || 0, remote.requestsToday || 0),
+              rpmCooldownUntil: Math.max(local.rpmCooldownUntil || 0, remote.rpmCooldownUntil || 0),
+              rpdExhaustedDate: local.rpdExhaustedDate === this.state.ptDate || remote.rpdExhaustedDate === this.state.ptDate ? this.state.ptDate : null,
+              invalid: Boolean(local.invalid || remote.invalid),
+              consecutive429: Math.max(local.consecutive429 || 0, remote.consecutive429 || 0),
+              last429At: Math.max(local.last429At || 0, remote.last429At || 0),
+              lastError: local.lastUsedAt >= (remote.lastUsedAt || 0) ? local.lastError : remote.lastError,
+              lastUsedAt: Math.max(local.lastUsedAt || 0, remote.lastUsedAt || 0)
+            };
+          }
+        }
+        this.state.stats = mergedStats;
+      }
+      gmSet(STORAGE_KEYS.QUOTA, this.state);
+    }
+  };
+  var TranslationCache = class {
+    constructor(getMaxEntries) {
+      this.getMaxEntries = typeof getMaxEntries === "function" ? getMaxEntries : () => 2e3;
+      this.map = null;
+      this.dirty = false;
+      this.saveTimer = null;
+    }
+    _ensureLoaded() {
+      if (this.map !== null) return;
+      this.map = /* @__PURE__ */ new Map();
+      const raw = gmGet(STORAGE_KEYS.CACHE, null);
+      let entries = raw;
+      if (typeof raw === "string") {
+        try {
+          entries = JSON.parse(raw);
+        } catch (_) {
+          entries = null;
+        }
+      }
+      if (Array.isArray(entries)) {
+        for (const pair of entries) {
+          if (Array.isArray(pair) && pair.length === 2 && typeof pair[0] === "string" && typeof pair[1] === "string") {
+            this.map.set(pair[0], pair[1]);
+          }
+        }
+      }
+      this._evictIfNeeded();
+    }
+    _makeKey(targetLang, style, sourceText) {
+      return `${targetLang}|${style}|${hashPair(sourceText)}|${sourceText.length}`;
+    }
+    _evictIfNeeded() {
+      const max = Math.max(100, this.getMaxEntries());
+      while (this.map.size > max) {
+        const oldestKey = this.map.keys().next().value;
+        if (oldestKey === void 0) break;
+        this.map.delete(oldestKey);
+      }
+    }
+    get(targetLang, style, sourceText) {
+      this._ensureLoaded();
+      const k = this._makeKey(targetLang, style, sourceText);
+      if (!this.map.has(k)) return null;
+      const val = this.map.get(k);
+      this.map.delete(k);
+      this.map.set(k, val);
+      return val;
+    }
+    set(targetLang, style, sourceText, translatedText) {
+      this._ensureLoaded();
+      const k = this._makeKey(targetLang, style, sourceText);
+      if (this.map.has(k)) {
+        this.map.delete(k);
+      }
+      this.map.set(k, translatedText);
+      this._evictIfNeeded();
+      this._scheduleSave();
+    }
+    _scheduleSave() {
+      this.dirty = true;
+      if (this.saveTimer) return;
+      this.saveTimer = setTimeout(() => {
+        this.saveTimer = null;
+        this.flush();
+      }, 1500);
+    }
+    flush() {
+      if (this.saveTimer) {
+        clearTimeout(this.saveTimer);
+        this.saveTimer = null;
+      }
+      if (!this.dirty || this.map === null) return;
+      this._evictIfNeeded();
+      gmSet(STORAGE_KEYS.CACHE, Array.from(this.map.entries()));
+      this.dirty = false;
+    }
+    size() {
+      this._ensureLoaded();
+      return this.map.size;
+    }
+    clear() {
+      this.map = /* @__PURE__ */ new Map();
+      this.dirty = false;
+      if (this.saveTimer) {
+        clearTimeout(this.saveTimer);
+        this.saveTimer = null;
+      }
+      gmDelete(STORAGE_KEYS.CACHE);
+    }
+  };
+
+  // src/scheduler.js
+  var KeyModelScheduler = class {
+    constructor(configStore, quotaStore, nowFn = () => Date.now()) {
+      this.configStore = configStore;
+      this.quotaStore = quotaStore;
+      this.nowFn = nowFn;
+      this.inFlightPairs = /* @__PURE__ */ new Set();
+      this.unavailableModels = /* @__PURE__ */ new Set();
+    }
+    markModelUnavailable(modelId) {
+      this.unavailableModels.add(modelId);
+    }
+    acquireSlot(attemptedPairs = /* @__PURE__ */ new Set(), rpmWaitPairs = /* @__PURE__ */ new Set()) {
+      const cfg = this.configStore.get();
+      const keys = cfg.apiKeys;
+      if (!keys || keys.length === 0) {
+        return { error: "NO_KEYS" };
+      }
+      const chain = this.configStore.getActiveModelChain();
+      const ptDate = this.quotaStore.ensureToday();
+      const now = this.nowFn();
+      let minCooldownUntil = Infinity;
+      let hasAvailableModel = false;
+      let hasNonInvalidKey = false;
+      let hasNonRpdExhausted = false;
+      for (const modelId of chain) {
+        if (this.unavailableModels.has(modelId)) continue;
+        hasAvailableModel = true;
+        const startIdx = this.quotaStore.getRrIndex(modelId) % keys.length;
+        for (let pass = 0; pass < 2; pass++) {
+          for (let offset = 0; offset < keys.length; offset++) {
+            const idx = (startIdx + offset) % keys.length;
+            const keyObj = keys[idx];
+            const pairKey = this.quotaStore.getPairKey(keyObj.id, modelId);
+            const stat = this.quotaStore.getStat(keyObj.id, modelId);
+            if (stat.invalid) continue;
+            hasNonInvalidKey = true;
+            if (stat.rpdExhaustedDate === ptDate) continue;
+            hasNonRpdExhausted = true;
+            if (stat.rpmCooldownUntil > now) {
+              if (!attemptedPairs.has(pairKey) || rpmWaitPairs.has(pairKey)) {
+                if (stat.rpmCooldownUntil < minCooldownUntil) {
+                  minCooldownUntil = stat.rpmCooldownUntil;
+                }
+              }
+              continue;
+            }
+            if (attemptedPairs.has(pairKey)) continue;
+            if (pass === 0 && this.inFlightPairs.has(pairKey)) {
+              continue;
+            }
+            this.quotaStore.setRrIndex(modelId, (idx + 1) % keys.length);
+            this.inFlightPairs.add(pairKey);
+            return { keyObj, modelId, pairKey };
+          }
+        }
+      }
+      if (minCooldownUntil < Infinity) {
+        return { waitMs: Math.max(500, minCooldownUntil - now) };
+      }
+      if (!hasAvailableModel) {
+        return { error: "ALL_UNAVAILABLE" };
+      }
+      if (!hasNonInvalidKey) {
+        return { error: "ALL_INVALID" };
+      }
+      if (!hasNonRpdExhausted) {
+        return { error: "ALL_RPD_EXHAUSTED" };
+      }
+      return { error: "ALL_ATTEMPTED" };
+    }
+    releaseSlot(pairKey) {
+      if (pairKey) {
+        this.inFlightPairs.delete(pairKey);
+      }
+    }
+  };
+  function resolveThinkingConfig(modelId, knownModels = DEFAULT_KNOWN_MODELS, sessionOverrides = {}) {
+    const override = sessionOverrides[modelId];
+    if (override === "NONE") return null;
+    if (override === "LOW") return { thinkingLevel: "LOW" };
+    if (override === "MINIMAL") return { thinkingLevel: "MINIMAL" };
+    const meta = (knownModels || []).find((m) => m.id === modelId);
+    if (meta && meta.thinkingLevel) {
+      if (meta.thinkingLevel === "NONE") return null;
+      if (meta.thinkingLevel === "BUDGET_0") return { thinkingBudget: 0 };
+      return { thinkingLevel: meta.thinkingLevel };
+    }
+    const lower = String(modelId || "").toLowerCase();
+    if (lower.includes("flash-lite")) {
+      return { thinkingLevel: "MINIMAL" };
+    }
+    if (lower.includes("gemini-2.5")) {
+      return { thinkingBudget: 0 };
+    }
+    if (lower.includes("gemini-3") || lower.includes("gemini-4")) {
+      return { thinkingLevel: "LOW" };
+    }
+    return null;
+  }
+  var SAFETY_BLOCK_REASONS = /* @__PURE__ */ new Set([
+    "SAFETY",
+    "PROHIBITED_CONTENT",
+    "BLOCKLIST",
+    "RECITATION"
+  ]);
+  function extractResponseText(data) {
+    const candidate = data && Array.isArray(data.candidates) ? data.candidates[0] : null;
+    const blockReason = data && data.promptFeedback && data.promptFeedback.blockReason;
+    if (!candidate) {
+      if (blockReason) {
+        const e = new Error(`Blocked by Gemini safety filter (${blockReason})`);
+        e.isSafetyBlock = true;
+        throw e;
+      }
+      throw new Error("Gemini returned no candidates.");
+    }
+    const finishReason = candidate.finishReason || "";
+    const parts = candidate.content && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];
+    const text = parts.filter((p) => p && !p.thought && typeof p.text === "string").map((p) => p.text).join("");
+    const cleaned = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+    if (!cleaned && SAFETY_BLOCK_REASONS.has(finishReason)) {
+      const e = new Error(`Blocked by Gemini filter (${finishReason})`);
+      e.isSafetyBlock = true;
+      throw e;
+    }
+    return { text: cleaned, finishReason };
+  }
+  function classify429Error(errJson, errMsg) {
+    const details = errJson && errJson.error && Array.isArray(errJson.error.details) ? errJson.error.details : [];
+    let sawRpm = false;
+    for (const d of details) {
+      const violations = d && Array.isArray(d.violations) ? d.violations : [];
+      for (const v of violations) {
+        const desc = `${v && v.quotaId || ""} ${v && v.quotaMetric || ""}`;
+        if (/PerDay|RequestsPerDay/i.test(desc)) return "RPD";
+        if (/PerMinute|RequestsPerMinute|TokensPerMinute/i.test(desc)) sawRpm = true;
+      }
+    }
+    if (sawRpm) return "RPM";
+    const msg = String(errMsg || "");
+    if (/RequestsPerDay|PerDay|daily\s+(?:limit|quota)|per\s+day/i.test(msg) && !/PerMinute|per\s+minute/i.test(msg)) {
+      return "RPD";
+    }
+    return "RPM";
+  }
+  function parseRetryDelayMs(errJson, headersStr) {
+    const details = errJson && errJson.error && Array.isArray(errJson.error.details) ? errJson.error.details : [];
+    for (const d of details) {
+      if (d && typeof d.retryDelay === "string") {
+        const m = d.retryDelay.match(/^(\d+(?:\.\d+)?)s$/i);
+        if (m) return Math.max(5e3, Math.ceil(parseFloat(m[1]) * 1e3) + 1e3);
+      }
+    }
+    if (typeof headersStr === "string") {
+      const m = headersStr.match(/retry-after:\s*(\d+)/i);
+      if (m) return Math.max(5e3, parseInt(m[1], 10) * 1e3 + 1e3);
+    }
+    return 62e3;
+  }
+  function gmRequestPromise(opts) {
+    return new Promise((resolve, reject) => {
+      if (typeof GM_xmlhttpRequest !== "function") {
+        reject(new Error("GM_xmlhttpRequest is unavailable."));
+        return;
+      }
+      let aborted = false;
+      const req = GM_xmlhttpRequest({
+        method: opts.method || "POST",
+        url: opts.url,
+        headers: opts.headers || {},
+        data: opts.data,
+        timeout: opts.timeout || 6e4,
+        onload: (res) => {
+          if (aborted) return;
+          resolve(res);
+        },
+        onerror: (err) => {
+          if (aborted) return;
+          const e = new Error(err && err.error || "Network error");
+          e.isNetwork = true;
+          reject(e);
+        },
+        ontimeout: () => {
+          if (aborted) return;
+          const e = new Error("Request timed out");
+          e.isTimeout = true;
+          reject(e);
+        }
+      });
+      if (opts.signal) {
+        const onAbort = () => {
+          aborted = true;
+          try {
+            if (req && typeof req.abort === "function") req.abort();
+          } catch (_) {
+          }
+          const e = new Error("Aborted");
+          e.isAbort = true;
+          reject(e);
+        };
+        if (opts.signal.aborted) {
+          onAbort();
+        } else {
+          opts.signal.addEventListener("abort", onAbort, { once: true });
+        }
+      }
+    });
+  }
+
+  // src/gemini-client.js
+  var GeminiClient = class {
+    constructor(configStore, quotaStore, scheduler, requestFn = gmRequestPromise) {
+      this.configStore = configStore;
+      this.quotaStore = quotaStore;
+      this.scheduler = scheduler;
+      this.requestFn = requestFn;
+      this.thinkingOverrides = {};
+      this.omitMaxOutputTokens = /* @__PURE__ */ new Set();
+      this.omitSafetySettings = /* @__PURE__ */ new Set();
+      this.lastModelUsed = null;
+    }
+    _buildSystemInstruction(targetLang, style, customPrompt) {
+      let styleDesc = "Translate naturally, accurately, and idiomatically into the target language.";
+      if (style === "literal") {
+        styleDesc = "Translate closely and faithfully to the source wording while staying grammatically valid.";
+      } else if (style === "concise") {
+        styleDesc = "Translate concisely and clearly, keeping UI labels and prose tight.";
+      }
+      const lines = [
+        `You are a precise webpage translator. Target language: ${targetLang}.`,
+        styleDesc,
+        "Rules:",
+        '1. Return JSON matching the requested schema: {"translations":[{"id":<int>,"text":<string>}, ...]}. Return every input id once.',
+        "2. Preserve numbered XML-like placeholders EXACTLY as written: <0>...</0>, <1>...</1>, and self-closing <2/>.",
+        "   - Keep every opening/closing tag pair and self-closing tag intact. You may reorder <n>...</n> spans inside the sentence for natural target-language grammar.",
+        "   - Keep &lt;, &gt;, and &amp; entity escaping in plain text if present.",
+        "3. Keep brand names, code identifiers, URLs, numbers, and symbols accurate. Preserve leading/trailing whitespace if any.",
+        "4. If an item is already in the target language or untranslatable, return it unchanged."
+      ];
+      if (customPrompt && customPrompt.trim()) {
+        lines.push(`Additional user instruction: ${customPrompt.trim()}`);
+      }
+      return lines.join("\n");
+    }
+    _buildPayload(items, pageTitle, modelId) {
+      const cfg = this.configStore.get();
+      const generationConfig = {
+        temperature: 0.2,
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: "OBJECT",
+          properties: {
+            translations: {
+              type: "ARRAY",
+              items: {
+                type: "OBJECT",
+                properties: {
+                  id: { type: "INTEGER" },
+                  text: { type: "STRING" }
+                },
+                required: ["id", "text"]
+              }
+            }
+          },
+          required: ["translations"]
+        }
+      };
+      if (!this.omitMaxOutputTokens.has(modelId)) {
+        generationConfig.maxOutputTokens = 6e4;
+      }
+      const thinkingCfg = resolveThinkingConfig(
+        modelId,
+        cfg.knownModels,
+        this.thinkingOverrides
+      );
+      if (thinkingCfg) {
+        generationConfig.thinkingConfig = thinkingCfg;
+      }
+      const body = {
+        systemInstruction: {
+          parts: [
+            {
+              text: this._buildSystemInstruction(cfg.targetLang, cfg.style, cfg.customPrompt)
+            }
+          ]
+        },
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: JSON.stringify({
+                  pageTitle: pageTitle || "",
+                  items: items.map((it) => ({ id: it.id, text: it.text }))
+                })
+              }
+            ]
+          }
+        ],
+        generationConfig
+      };
+      if (!this.omitSafetySettings.has(modelId)) {
+        body.safetySettings = [
+          { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
+          { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
+          { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
+          { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" }
+        ];
+      }
+      return body;
+    }
+    _mapResponseItems(list, origIds) {
+      const count = origIds.length;
+      const mapped = /* @__PURE__ */ new Map();
+      for (const entry of list) {
+        if (!entry || entry.id === void 0 || typeof entry.text !== "string") continue;
+        const idx = Number(entry.id);
+        if (Number.isInteger(idx) && idx >= 0 && idx < count && !mapped.has(origIds[idx])) {
+          mapped.set(origIds[idx], entry.text);
+        }
+      }
+      if (mapped.size < count && list.length > 0) {
+        const oneBased = /* @__PURE__ */ new Map();
+        const allOneBased = list.every((entry) => {
+          const id = entry && Number(entry.id);
+          return Number.isInteger(id) && id >= 1 && id <= count;
+        });
+        if (allOneBased) {
+          for (const entry of list) {
+            if (!entry || typeof entry.text !== "string") continue;
+            const idx = Number(entry.id) - 1;
+            if (!oneBased.has(origIds[idx])) {
+              oneBased.set(origIds[idx], entry.text);
+            }
+          }
+          if (oneBased.size > mapped.size) return oneBased;
+        }
+      }
+      if (mapped.size < Math.ceil(count / 2) && list.length === count) {
+        const positional = /* @__PURE__ */ new Map();
+        for (let idx = 0; idx < count; idx++) {
+          const entry = list[idx];
+          if (entry && typeof entry.text === "string") {
+            positional.set(origIds[idx], entry.text);
+          }
+        }
+        if (positional.size > mapped.size) return positional;
+      }
+      return mapped;
+    }
+    async translateBatch(items, pageTitle, opts = {}) {
+      if (!items || items.length === 0) return /* @__PURE__ */ new Map();
+      const { signal, onModelSwitch, onStatus } = opts;
+      const attemptedPairs = /* @__PURE__ */ new Set();
+      const rpmWaitPairs = /* @__PURE__ */ new Set();
+      const maxAttempts = Math.max(8, (this.configStore.get().apiKeys.length || 1) * 5);
+      let attempts = 0;
+      let rpmWaitCount = 0;
+      let lastFailureReason = "";
+      const origIds = items.map((it) => it.id);
+      const wireItems = items.map((it, idx) => ({ id: idx, text: it.text }));
+      while (attempts < maxAttempts) {
+        if (signal && signal.aborted) {
+          const e = new Error("Aborted");
+          e.isAbort = true;
+          throw e;
+        }
+        const slot = this.scheduler.acquireSlot(attemptedPairs, rpmWaitPairs);
+        if (slot.error) {
+          if (slot.error === "NO_KEYS") {
+            throw new Error("No Gemini API keys configured.");
+          }
+          if (lastFailureReason) {
+            throw new Error(lastFailureReason);
+          }
+          if (slot.error === "ALL_INVALID") {
+            throw new Error("All API keys are marked invalid (401/403). Check or re-save keys in Settings.");
+          }
+          if (slot.error === "ALL_RPD_EXHAUSTED") {
+            throw new Error("All API keys reached daily quota (RPD) — resets midnight PT.");
+          }
+          throw new Error("No available Gemini models/keys. Check Settings → Keys & Models.");
+        }
+        if (slot.waitMs) {
+          if (rpmWaitCount >= 2) {
+            throw new Error(lastFailureReason || "Rate limited (RPM). Please wait a few seconds and try again.");
+          }
+          rpmWaitCount += 1;
+          const wait = Math.min(slot.waitMs, 15e3);
+          if (typeof onStatus === "function") {
+            onStatus(`Rate limited (RPM) — retrying in ${Math.ceil(wait / 1e3)}s...`);
+          }
+          await new Promise((resolve, reject) => {
+            const t = setTimeout(resolve, wait);
+            if (signal) {
+              signal.addEventListener(
+                "abort",
+                () => {
+                  clearTimeout(t);
+                  const e = new Error("Aborted");
+                  e.isAbort = true;
+                  reject(e);
+                },
+                { once: true }
+              );
+            }
+          });
+          for (const pk of rpmWaitPairs) attemptedPairs.delete(pk);
+          rpmWaitPairs.clear();
+          continue;
+        }
+        attempts += 1;
+        const { keyObj, modelId, pairKey } = slot;
+        try {
+          const url = `${GEMINI_API_BASE}/models/${encodeURIComponent(modelId)}:generateContent`;
+          const payload = this._buildPayload(wireItems, pageTitle, modelId);
+          const res = await this.requestFn({
+            method: "POST",
+            url,
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": keyObj.key
+            },
+            data: JSON.stringify(payload),
+            timeout: 12e4,
+            signal
+          });
+          if (res.status >= 200 && res.status < 300) {
+            const data = JSON.parse(res.responseText);
+            const splitAndRetry = async (countSuccess = true) => {
+              if (countSuccess) this.quotaStore.recordSuccess(keyObj.id, modelId);
+              this.scheduler.releaseSlot(pairKey);
+              const mid = Math.ceil(items.length / 2);
+              const leftMap = await this.translateBatch(items.slice(0, mid), pageTitle, opts);
+              const rightMap = await this.translateBatch(items.slice(mid), pageTitle, opts);
+              return new Map([...leftMap, ...rightMap]);
+            };
+            let extracted;
+            try {
+              extracted = extractResponseText(data);
+            } catch (extractErr) {
+              if (extractErr && extractErr.isSafetyBlock) {
+                console.warn("[Gemini Page Translator]", extractErr.message);
+                if (items.length > 1) {
+                  return await splitAndRetry(false);
+                }
+                this.scheduler.releaseSlot(pairKey);
+                return /* @__PURE__ */ new Map();
+              }
+              throw extractErr;
+            }
+            const { text, finishReason } = extracted;
+            if (finishReason === "MAX_TOKENS" && items.length > 1) {
+              return await splitAndRetry(true);
+            }
+            let parsed;
+            try {
+              parsed = JSON.parse(text);
+            } catch (parseErr) {
+              if (items.length > 1) {
+                return await splitAndRetry(true);
+              }
+              throw parseErr;
+            }
+            const list = Array.isArray(parsed && parsed.translations) ? parsed.translations : Array.isArray(parsed) ? parsed : null;
+            if (!list) {
+              if (items.length > 1) {
+                return await splitAndRetry(true);
+              }
+              throw new Error("Unexpected JSON schema in Gemini response.");
+            }
+            const map = this._mapResponseItems(list, origIds);
+            this.quotaStore.recordSuccess(keyObj.id, modelId);
+            if (this.lastModelUsed && this.lastModelUsed !== modelId && typeof onModelSwitch === "function") {
+              onModelSwitch(this.lastModelUsed, modelId);
+            }
+            this.lastModelUsed = modelId;
+            return map;
+          }
+          let errJson = null;
+          try {
+            errJson = JSON.parse(res.responseText || "{}");
+          } catch (_) {
+            errJson = null;
+          }
+          const errMsg = errJson && errJson.error && errJson.error.message || `HTTP ${res.status}`;
+          lastFailureReason = `HTTP ${res.status} (${modelId}): ${errMsg}`;
+          console.error("[Gemini Page Translator]", lastFailureReason);
+          if (res.status === 429) {
+            attemptedPairs.add(pairKey);
+            const kind429 = classify429Error(errJson, errMsg);
+            const meta = (this.configStore.get().knownModels || []).find((m) => m.id === modelId);
+            const expectedRpd = meta && meta.defaultRpd || 20;
+            const stat = this.quotaStore.getStat(keyObj.id, modelId);
+            if (kind429 === "RPD") {
+              this.quotaStore.recordRpdExhausted(keyObj.id, modelId, errMsg);
+            } else {
+              const now = Date.now();
+              const recentSecond429 = (stat.consecutive429 || 0) >= 1 && now - (stat.last429At || 0) <= 18e4;
+              if (recentSecond429 && (stat.requestsToday || 0) >= Math.max(15, expectedRpd - 2)) {
+                this.quotaStore.recordRpdExhausted(keyObj.id, modelId, `${errMsg} (inferred RPD)`);
+              } else {
+                const retryMs = parseRetryDelayMs(errJson, res.responseHeaders || "");
+                rpmWaitPairs.add(pairKey);
+                this.quotaStore.recordRpmCooldown(keyObj.id, modelId, retryMs, errMsg);
+              }
+            }
+            continue;
+          }
+          if (res.status === 400) {
+            if (/API_KEY_INVALID|API key not valid/i.test(errMsg)) {
+              attemptedPairs.add(pairKey);
+              const modelIds = (this.configStore.get().knownModels || []).map((m) => m.id);
+              this.quotaStore.markKeyInvalid(keyObj.id, modelIds, errMsg);
+              continue;
+            }
+            if (/maxOutputTokens|max_output_tokens/i.test(errMsg) && !this.omitMaxOutputTokens.has(modelId)) {
+              this.omitMaxOutputTokens.add(modelId);
+              continue;
+            }
+            if (/safety|HARM_CATEGORY/i.test(errMsg) && !this.omitSafetySettings.has(modelId)) {
+              this.omitSafetySettings.add(modelId);
+              continue;
+            }
+            if (/thinking/i.test(errMsg)) {
+              const current = resolveThinkingConfig(
+                modelId,
+                this.configStore.get().knownModels,
+                this.thinkingOverrides
+              );
+              if (current && current.thinkingLevel === "MINIMAL") {
+                this.thinkingOverrides[modelId] = "LOW";
+                continue;
+              }
+              if (current) {
+                this.thinkingOverrides[modelId] = "NONE";
+                continue;
+              }
+            }
+            attemptedPairs.add(pairKey);
+            this.scheduler.markModelUnavailable(modelId);
+            continue;
+          }
+          if (res.status === 401 || res.status === 403) {
+            attemptedPairs.add(pairKey);
+            const modelIds = (this.configStore.get().knownModels || []).map((m) => m.id);
+            this.quotaStore.markKeyInvalid(keyObj.id, modelIds, errMsg);
+            continue;
+          }
+          if (res.status === 404) {
+            attemptedPairs.add(pairKey);
+            this.scheduler.markModelUnavailable(modelId);
+            continue;
+          }
+          attemptedPairs.add(pairKey);
+          this.quotaStore.recordTransientError(keyObj.id, modelId, 1e4, errMsg);
+        } catch (err) {
+          if (err && err.isAbort) throw err;
+          lastFailureReason = err && err.message || "Request failed";
+          console.error("[Gemini Page Translator]", "Request exception:", err);
+          attemptedPairs.add(pairKey);
+          this.quotaStore.recordTransientError(
+            keyObj.id,
+            modelId,
+            1e4,
+            lastFailureReason
+          );
+        } finally {
+          this.scheduler.releaseSlot(pairKey);
+        }
+      }
+      throw new Error(lastFailureReason || "Failed to translate batch after retrying available keys and models.");
+    }
+    async fetchAvailableModels(apiKey) {
+      const res = await this.requestFn({
+        method: "GET",
+        url: `${GEMINI_API_BASE}/models?pageSize=100`,
+        headers: {
+          "x-goog-api-key": apiKey
+        },
+        timeout: 2e4
+      });
+      if (res.status < 200 || res.status >= 300) {
+        let msg = `HTTP ${res.status}`;
+        try {
+          const parsed = JSON.parse(res.responseText || "{}");
+          if (parsed && parsed.error && parsed.error.message) msg = parsed.error.message;
+        } catch (_) {
+        }
+        throw new Error(msg);
+      }
+      const data = JSON.parse(res.responseText || "{}");
+      const models = Array.isArray(data.models) ? data.models : [];
+      const existingById = new Map(DEFAULT_KNOWN_MODELS.map((m) => [m.id, m]));
+      const filtered = [];
+      for (const m of models) {
+        if (!m || typeof m.name !== "string") continue;
+        const methods = Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
+        if (!methods.includes("generateContent")) continue;
+        if (!m.name.startsWith("models/gemini-")) continue;
+        const id = m.name.slice("models/".length);
+        if (/(embedding|imagen|veo|tts|audio|aqa|robotics|computer-use)/i.test(id)) continue;
+        const known = existingById.get(id);
+        let thinkingLevel = known ? known.thinkingLevel : "LOW";
+        if (!known) {
+          if (id.includes("flash-lite")) thinkingLevel = "MINIMAL";
+          else if (id.includes("gemini-2.5")) thinkingLevel = "BUDGET_0";
+        }
+        filtered.push({
+          id,
+          name: m.displayName || (known ? known.name : id),
+          defaultRpd: known ? known.defaultRpd : id.includes("flash-lite") ? 500 : 20,
+          thinkingLevel
+        });
+      }
+      return filtered;
+    }
+  };
+
+  // src/lang-detect.js
+  var ENGLISH_COMMON_WORDS = /* @__PURE__ */ new Set([
+    "a",
+    "about",
+    "after",
+    "all",
+    "also",
+    "am",
+    "an",
+    "and",
+    "any",
+    "are",
+    "as",
+    "at",
+    "back",
+    "be",
+    "because",
+    "been",
+    "before",
+    "being",
+    "between",
+    "both",
+    "but",
+    "by",
+    "can",
+    "come",
+    "could",
+    "day",
+    "did",
+    "do",
+    "does",
+    "done",
+    "down",
+    "each",
+    "even",
+    "find",
+    "first",
+    "for",
+    "from",
+    "get",
+    "give",
+    "go",
+    "good",
+    "great",
+    "had",
+    "has",
+    "have",
+    "he",
+    "her",
+    "here",
+    "him",
+    "his",
+    "home",
+    "how",
+    "i",
+    "if",
+    "in",
+    "into",
+    "is",
+    "it",
+    "its",
+    "just",
+    "know",
+    "like",
+    "login",
+    "make",
+    "many",
+    "may",
+    "me",
+    "more",
+    "most",
+    "my",
+    "new",
+    "next",
+    "no",
+    "not",
+    "now",
+    "of",
+    "off",
+    "on",
+    "one",
+    "only",
+    "or",
+    "other",
+    "our",
+    "out",
+    "over",
+    "page",
+    "people",
+    "read",
+    "right",
+    "said",
+    "same",
+    "save",
+    "search",
+    "see",
+    "settings",
+    "she",
+    "should",
+    "sign",
+    "since",
+    "so",
+    "some",
+    "still",
+    "such",
+    "take",
+    "than",
+    "that",
+    "the",
+    "their",
+    "them",
+    "then",
+    "there",
+    "these",
+    "they",
+    "this",
+    "those",
+    "through",
+    "time",
+    "to",
+    "too",
+    "two",
+    "under",
+    "up",
+    "us",
+    "use",
+    "very",
+    "want",
+    "was",
+    "way",
+    "we",
+    "well",
+    "were",
+    "what",
+    "when",
+    "where",
+    "which",
+    "while",
+    "who",
+    "why",
+    "will",
+    "with",
+    "work",
+    "would",
+    "year",
+    "you",
+    "your"
+  ]);
+  var FOREIGN_LATIN_STOPWORDS = /* @__PURE__ */ new Set([
+    // Spanish / Portuguese
+    "el",
+    "la",
+    "los",
+    "las",
+    "un",
+    "una",
+    "unos",
+    "unas",
+    "de",
+    "del",
+    "al",
+    "es",
+    "son",
+    "está",
+    "están",
+    "para",
+    "por",
+    "con",
+    "sin",
+    "sobre",
+    "entre",
+    "pero",
+    "como",
+    "más",
+    "qué",
+    "cómo",
+    "dónde",
+    "cuándo",
+    "quién",
+    "esta",
+    "este",
+    "esto",
+    "ese",
+    "muy",
+    "también",
+    "todo",
+    "todos",
+    "aos",
+    "das",
+    "dos",
+    "não",
+    "sim",
+    "muito",
+    "você",
+    "com",
+    "sem",
+    "pelo",
+    "pela",
+    "mais",
+    "isso",
+    "essa",
+    "esse",
+    // French
+    "le",
+    "les",
+    "des",
+    "une",
+    "est",
+    "sont",
+    "dans",
+    "pour",
+    "avec",
+    "sans",
+    "sur",
+    "sous",
+    "entre",
+    "mais",
+    "ou",
+    "donc",
+    "ni",
+    "car",
+    "qui",
+    "que",
+    "quoi",
+    "dont",
+    "où",
+    "quand",
+    "comment",
+    "pourquoi",
+    "cette",
+    "ces",
+    "ce",
+    "mon",
+    "ton",
+    "son",
+    "nous",
+    "vous",
+    "ils",
+    "elles",
+    "tout",
+    "tous",
+    "très",
+    "plus",
+    "aussi",
+    "être",
+    "avoir",
+    "faire",
+    "chez",
+    // German
+    "der",
+    "die",
+    "das",
+    "ein",
+    "eine",
+    "einen",
+    "einem",
+    "einer",
+    "und",
+    "oder",
+    "aber",
+    "nicht",
+    "kein",
+    "keine",
+    "ist",
+    "sind",
+    "war",
+    "waren",
+    "mit",
+    "für",
+    "von",
+    "zu",
+    "zur",
+    "zum",
+    "auf",
+    "aus",
+    "bei",
+    "nach",
+    "über",
+    "unter",
+    "durch",
+    "gegen",
+    "ohne",
+    "wie",
+    "was",
+    "wer",
+    "wo",
+    "wann",
+    "warum",
+    "auch",
+    "noch",
+    "nur",
+    "sehr",
+    "mehr",
+    "alle",
+    "ich",
+    "du",
+    "wir",
+    "ihr",
+    "sie",
+    // Italian
+    "il",
+    "lo",
+    "gli",
+    "un",
+    "uno",
+    "della",
+    "dello",
+    "dei",
+    "degli",
+    "delle",
+    "è",
+    "sono",
+    "per",
+    "con",
+    "senza",
+    "su",
+    "tra",
+    "fra",
+    "ma",
+    "anche",
+    "come",
+    "più",
+    "che",
+    "chi",
+    "dove",
+    "quando",
+    "questo",
+    "questa",
+    "questi",
+    "molto",
+    "tutto",
+    // Dutch
+    "het",
+    "een",
+    "van",
+    "en",
+    "het",
+    "zijn",
+    "voor",
+    "met",
+    "zonder",
+    "op",
+    "uit",
+    "maar",
+    "ook",
+    "niet",
+    "geen",
+    "dit",
+    "dat",
+    "deze",
+    "die",
+    "veel",
+    "alles",
+    // Indonesian / Malay
+    "yang",
+    "dan",
+    "di",
+    "ke",
+    "dari",
+    "untuk",
+    "pada",
+    "dengan",
+    "ini",
+    "itu",
+    "tidak",
+    "ada",
+    "juga",
+    "atau",
+    "adalah",
+    "akan",
+    "sudah",
+    "belum",
+    "bisa",
+    "saya",
+    "kami",
+    "kita",
+    "mereka",
+    "anda",
+    // Turkish
+    "ve",
+    "bir",
+    "bu",
+    "için",
+    "ile",
+    "ama",
+    "fakat",
+    "çok",
+    "daha",
+    "gibi",
+    "olarak",
+    "kadar",
+    "değil",
+    "ben",
+    "sen",
+    "biz",
+    "siz",
+    "onlar",
+    // Swedish / Nordic
+    "och",
+    "att",
+    "det",
+    "som",
+    "på",
+    "är",
+    "för",
+    "med",
+    "av",
+    "till",
+    "om",
+    "inte",
+    "men",
+    "var",
+    "har",
+    "kan",
+    "ska",
+    "från",
+    "eller",
+    "ett"
+  ]);
+  var ENGLISH_UI_SHORT_WORDS = /* @__PURE__ */ new Set([
+    "home",
+    "search",
+    "sign",
+    "in",
+    "login",
+    "logout",
+    "settings",
+    "profile",
+    "account",
+    "menu",
+    "close",
+    "cancel",
+    "save",
+    "edit",
+    "delete",
+    "submit",
+    "next",
+    "previous",
+    "back",
+    "help",
+    "about",
+    "contact",
+    "privacy",
+    "terms",
+    "download",
+    "upload",
+    "share",
+    "copy",
+    "more",
+    "less",
+    "view",
+    "all",
+    "new",
+    "read",
+    "open",
+    "filter",
+    "sort",
+    "reset",
+    "apply",
+    "ok",
+    "yes",
+    "no"
+  ]);
+  var NON_LATIN_REGEX = /[\u0370-\u03FF\u0400-\u052F\u0590-\u06FF\u0900-\u0DFF\u0E00-\u0E7F\u1100-\u11FF\u3040-\u30FF\u3130-\u318F\u3400-\u9FFF\uAC00-\uD7AF]/;
+  var LATIN_DIACRITIC_REGEX = /[\u00C0-\u024F\u1E00-\u1EFF]/g;
+  function shouldSkipText(text, targetLang = "English", pageLang = "", skipSameLang = true) {
+    if (typeof text !== "string") return true;
+    const trimmed = text.trim();
+    if (!trimmed) return true;
+    const plain = trimmed.replace(/<\/?\d+\/?>/g, " ").trim();
+    if (!plain) return true;
+    if (/^[\d\s.,:%+\-–—/\\|•·★☆✓✕×=()[\]{}<>!?@#$^&*~`'"“”‘’]+$/.test(plain)) {
+      return true;
+    }
+    if (/^(https?:\/\/\S+|www\.\S+|[^\s@]+@[^\s@]+\.[^\s@]+|@[A-Za-z0-9_.-]+)$/i.test(plain)) {
+      return true;
+    }
+    if (plain.length === 1 && plain.charCodeAt(0) < 128) {
+      return true;
+    }
+    if (!skipSameLang) return false;
+    const targetLower = String(targetLang || "").trim().toLowerCase();
+    if (targetLower !== "english" && targetLower !== "en") {
+      return false;
+    }
+    if (NON_LATIN_REGEX.test(plain)) {
+      return false;
+    }
+    const diacritics = plain.match(LATIN_DIACRITIC_REGEX);
+    if (diacritics && diacritics.length >= 2) {
+      return false;
+    }
+    if (diacritics && diacritics.length === 1 && plain.length < 40) {
+      return false;
+    }
+    const words = plain.toLowerCase().match(/[a-z]{1,24}/g);
+    if (!words || words.length === 0) return true;
+    let enHits = 0;
+    let foreignHits = 0;
+    for (const w of words) {
+      if (ENGLISH_COMMON_WORDS.has(w)) enHits += 1;
+      if (FOREIGN_LATIN_STOPWORDS.has(w)) foreignHits += 1;
+    }
+    const enRatio = enHits / words.length;
+    const pageLangLower = String(pageLang || "").trim().toLowerCase();
+    const isExplicitNonEnglishPage = Boolean(pageLangLower) && !pageLangLower.startsWith("en");
+    if (foreignHits > 0 && enRatio < 0.6) {
+      return false;
+    }
+    if (isExplicitNonEnglishPage) {
+      return words.length >= 4 && enRatio >= 0.35 && foreignHits === 0;
+    }
+    if (words.length <= 2) {
+      return words.every((w) => ENGLISH_UI_SHORT_WORDS.has(w)) && foreignHits === 0;
+    }
+    return words.length >= 3 && enRatio >= 0.25;
+  }
+
+  // src/inline-blocks.js
+  var SKIP_TAGS = /* @__PURE__ */ new Set([
+    "SCRIPT",
+    "STYLE",
+    "NOSCRIPT",
+    "TEMPLATE",
+    "TEXTAREA",
+    "INPUT",
+    "SELECT",
+    "CODE",
+    "PRE",
+    "KBD",
+    "SAMP",
+    "VAR",
+    "SVG",
+    "MATH",
+    "CANVAS",
+    "AUDIO",
+    "VIDEO",
+    "IFRAME",
+    "OBJECT",
+    "EMBED",
+    "HEAD",
+    "META",
+    "LINK",
+    "BASE"
+  ]);
+  var PROSE_BLOCK_TAGS = /* @__PURE__ */ new Set([
+    "P",
+    "H1",
+    "H2",
+    "H3",
+    "H4",
+    "H5",
+    "H6",
+    "LI",
+    "BLOCKQUOTE",
+    "FIGCAPTION",
+    "DD",
+    "DT",
+    "TD",
+    "TH",
+    "CAPTION",
+    "SUMMARY",
+    "LABEL"
+  ]);
+  var INLINE_TAGS = /* @__PURE__ */ new Set([
+    "A",
+    "ABBR",
+    "B",
+    "BDI",
+    "BDO",
+    "BR",
+    "CITE",
+    "CODE",
+    "DATA",
+    "DEL",
+    "DFN",
+    "EM",
+    "I",
+    "IMG",
+    "INS",
+    "KBD",
+    "MARK",
+    "Q",
+    "S",
+    "SAMP",
+    "SMALL",
+    "SPAN",
+    "STRONG",
+    "SUB",
+    "SUP",
+    "SVG",
+    "TIME",
+    "U",
+    "VAR",
+    "WBR"
+  ]);
+  var OPAQUE_INLINE_TAGS = /* @__PURE__ */ new Set([
+    "BR",
+    "IMG",
+    "SVG",
+    "CODE",
+    "KBD",
+    "SAMP",
+    "VAR",
+    "MATH",
+    "WBR"
+  ]);
+  var BLOCK_LEVEL_TAGS = /* @__PURE__ */ new Set([
+    "ADDRESS",
+    "ARTICLE",
+    "ASIDE",
+    "BLOCKQUOTE",
+    "DD",
+    "DETAILS",
+    "DIALOG",
+    "DIV",
+    "DL",
+    "DT",
+    "FIELDSET",
+    "FIGCAPTION",
+    "FIGURE",
+    "FOOTER",
+    "FORM",
+    "H1",
+    "H2",
+    "H3",
+    "H4",
+    "H5",
+    "H6",
+    "HEADER",
+    "HGROUP",
+    "HR",
+    "LI",
+    "MAIN",
+    "NAV",
+    "OL",
+    "P",
+    "PRE",
+    "SECTION",
+    "TABLE",
+    "UL"
+  ]);
+  function isExcludedElement(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (SKIP_TAGS.has(el.tagName)) return true;
+    if (el.id === "gpt-root-host") return true;
+    if (el.getAttribute && el.getAttribute("data-gpt-bilingual") === "1") return true;
+    if (el.getAttribute && el.getAttribute("translate") === "no") return true;
+    if (el.classList && el.classList.contains("notranslate")) return true;
+    const ce = el.getAttribute ? el.getAttribute("contenteditable") : null;
+    if (ce === "" || ce === "true" || ce === "plaintext-only") return true;
+    return false;
+  }
+  function hasExcludedAncestor(node) {
+    let cur = node && node.nodeType === 1 ? node : node && node.parentElement;
+    while (cur) {
+      if (isExcludedElement(cur)) return true;
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+  function isDisplayNone(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.hidden === true) return true;
+    if (el.getAttribute && el.getAttribute("hidden") !== null) return true;
+    if (el.style && el.style.display === "none") return true;
+    try {
+      if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+        if (window.getComputedStyle(el).display === "none") return true;
+      }
+    } catch (_) {
+    }
+    return false;
+  }
+  function isVisibilityHidden(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.style && el.style.visibility === "hidden") return true;
+    try {
+      if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+        if (window.getComputedStyle(el).visibility === "hidden") return true;
+      }
+    } catch (_) {
+    }
+    return false;
+  }
+  function hasHiddenAncestor(node) {
+    let cur = node && node.nodeType === 1 ? node : node && node.parentElement;
+    while (cur) {
+      if (isDisplayNone(cur)) return true;
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+  function hasTranslatableTextContent(el) {
+    if (!el) return false;
+    const stack = [el];
+    while (stack.length > 0) {
+      const cur = stack.pop();
+      for (let c = cur.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) {
+          if (c.nodeValue && c.nodeValue.trim()) return true;
+        } else if (c.nodeType === 1 && !OPAQUE_INLINE_TAGS.has(c.tagName)) {
+          stack.push(c);
+        }
+      }
+    }
+    return false;
+  }
+  function serializeInlineBlock(el) {
+    if (!el || el.nodeType !== 1 || isExcludedElement(el)) return null;
+    const tag = el.tagName;
+    let qualifies = PROSE_BLOCK_TAGS.has(tag);
+    if (!qualifies && tag === "DIV") {
+      let hasDirectText = false;
+      let hasBlockChild = false;
+      for (let c = el.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3 && c.nodeValue && c.nodeValue.trim()) {
+          hasDirectText = true;
+        } else if (c.nodeType === 1 && BLOCK_LEVEL_TAGS.has(c.tagName)) {
+          hasBlockChild = true;
+          break;
+        }
+      }
+      qualifies = hasDirectText && !hasBlockChild;
+    }
+    if (!qualifies) return null;
+    let hasInlineChild = false;
+    let hasForbiddenBlockDescendant = false;
+    const inspectStack = [];
+    for (let c = el.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType === 1) inspectStack.push(c);
+    }
+    while (inspectStack.length > 0) {
+      const node = inspectStack.pop();
+      if (node.getAttribute && node.getAttribute("data-gpt-bilingual") === "1") continue;
+      if (INLINE_TAGS.has(node.tagName)) {
+        hasInlineChild = true;
+      } else {
+        hasForbiddenBlockDescendant = true;
+        break;
+      }
+      if (!OPAQUE_INLINE_TAGS.has(node.tagName)) {
+        for (let c = node.firstChild; c; c = c.nextSibling) {
+          if (c.nodeType === 1) inspectStack.push(c);
+        }
+      }
+    }
+    if (!hasInlineChild || hasForbiddenBlockDescendant) return null;
+    const nodeMap = /* @__PURE__ */ new Map();
+    let nextId = 0;
+    function walk(parent, depth) {
+      let out = "";
+      for (let c = parent.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) {
+          out += escapeXmlText(c.nodeValue || "");
+        } else if (c.nodeType === 1) {
+          if (c.getAttribute && c.getAttribute("data-gpt-bilingual") === "1") continue;
+          const id = nextId++;
+          const isOpaque = OPAQUE_INLINE_TAGS.has(c.tagName) || isExcludedElement(c) || depth >= 4 || !hasTranslatableTextContent(c);
+          if (isOpaque) {
+            nodeMap.set(id, { type: "opaque", node: c });
+            out += `<${id}/>`;
+          } else {
+            nodeMap.set(id, { type: "inline", node: c });
+            const inner = walk(c, depth + 1);
+            out += `<${id}>${inner}</${id}>`;
+          }
+        }
+      }
+      return out;
+    }
+    const serialized = walk(el, 0);
+    if (nodeMap.size === 0 || !serialized.trim()) return null;
+    const match = serialized.match(/^(\s*)([\s\S]*?)(\s*)$/);
+    return {
+      element: el,
+      serialized: match ? match[2] : serialized,
+      leadWs: match ? match[1] : "",
+      trailWs: match ? match[3] : "",
+      nodeMap
+    };
+  }
+  function parsePlaceholderTokens(text, nodeMap) {
+    if (typeof text !== "string") return null;
+    const rootChildren = [];
+    const stack = [{ id: null, children: rootChildren }];
+    const seenOpaque = /* @__PURE__ */ new Set();
+    const tokenRe = /<(\/?)(\d+)(\/?)>/g;
+    let lastIndex = 0;
+    let match;
+    while ((match = tokenRe.exec(text)) !== null) {
+      if (match.index > lastIndex) {
+        stack[stack.length - 1].children.push({
+          type: "text",
+          value: unescapeXmlText(text.slice(lastIndex, match.index))
+        });
+      }
+      lastIndex = tokenRe.lastIndex;
+      const isClosing = match[1] === "/";
+      const id = Number(match[2]);
+      const isSelfClosing = match[3] === "/";
+      const meta = nodeMap.get(id);
+      if (!meta) return null;
+      if (isClosing && isSelfClosing) return null;
+      if (isSelfClosing) {
+        if (meta.type !== "opaque") {
+          stack[stack.length - 1].children.push({ type: "inline", id, children: [] });
+        } else {
+          if (seenOpaque.has(id)) return null;
+          seenOpaque.add(id);
+          stack[stack.length - 1].children.push({ type: "opaque", id });
+        }
+      } else if (isClosing) {
+        const top = stack[stack.length - 1];
+        if (top.id !== id) return null;
+        if (top.type === "opaque") {
+          if (top.children.length > 0 || seenOpaque.has(id)) return null;
+          seenOpaque.add(id);
+        }
+        stack.pop();
+      } else {
+        if (meta.type === "opaque") {
+          const node = { type: "opaque", id, children: [] };
+          stack[stack.length - 1].children.push(node);
+          stack.push(node);
+        } else {
+          const node = { type: "inline", id, children: [] };
+          stack[stack.length - 1].children.push(node);
+          stack.push(node);
+        }
+      }
+    }
+    if (lastIndex < text.length) {
+      stack[stack.length - 1].children.push({
+        type: "text",
+        value: unescapeXmlText(text.slice(lastIndex))
+      });
+    }
+    if (stack.length !== 1) return null;
+    for (const [id, meta] of nodeMap.entries()) {
+      if (meta.type === "opaque" && !seenOpaque.has(id)) {
+        return null;
+      }
+    }
+    return rootChildren;
+  }
+  function snapshotElementTree(el) {
+    const elementChildren = [];
+    const textValues = [];
+    function capture(node) {
+      const children = [];
+      for (let c = node.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 1 && c.getAttribute && c.getAttribute("data-gpt-bilingual") === "1") {
+          continue;
+        }
+        children.push(c);
+        if (c.nodeType === 3) {
+          textValues.push({ node: c, value: c.nodeValue });
+        } else if (c.nodeType === 1) {
+          capture(c);
+        }
+      }
+      elementChildren.push({ element: node, children });
+    }
+    capture(el);
+    return { elementChildren, textValues };
+  }
+  function restoreElementSnapshot(el, snapshot) {
+    if (!el || !snapshot) return;
+    for (const { node, value } of snapshot.textValues) {
+      node.nodeValue = value;
+    }
+    for (const { element, children } of snapshot.elementChildren) {
+      while (element.firstChild) {
+        element.removeChild(element.firstChild);
+      }
+      for (const child of children) {
+        element.appendChild(child);
+      }
+    }
+  }
+  function stripIdsRecursively(node) {
+    if (!node || node.nodeType !== 1) return;
+    if (node.removeAttribute) node.removeAttribute("id");
+    for (let c = node.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType === 1) stripIdsRecursively(c);
+    }
+  }
+  function applyInlineBlockTranslation(blockUnit, translatedText, mode, doc = document, snapshotStore = null) {
+    const el = blockUnit.element;
+    const parsed = parsePlaceholderTokens(translatedText, blockUnit.nodeMap);
+    if (!parsed) {
+      return { ok: false, fallback: true };
+    }
+    if (mode === "bilingual") {
+      const existing = [];
+      for (let c = el.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 1 && c.getAttribute && c.getAttribute("data-gpt-bilingual") === "1") {
+          existing.push(c);
+        }
+      }
+      for (const old of existing) el.removeChild(old);
+      const span = doc.createElement("span");
+      span.setAttribute("data-gpt-bilingual", "1");
+      span.setAttribute(
+        "style",
+        "display:block;margin-top:0.35em;padding-left:0.55em;border-left:2px solid currentColor;opacity:0.86;font-size:0.94em;line-height:1.5;font-weight:normal;"
+      );
+      const renderClone = (tokens, parent) => {
+        for (const tok of tokens) {
+          if (tok.type === "text") {
+            parent.appendChild(doc.createTextNode(tok.value));
+          } else if (tok.type === "opaque") {
+            const orig = blockUnit.nodeMap.get(tok.id).node;
+            const clone = orig.cloneNode(true);
+            stripIdsRecursively(clone);
+            parent.appendChild(clone);
+          } else if (tok.type === "inline") {
+            const orig = blockUnit.nodeMap.get(tok.id).node;
+            const clone = orig.cloneNode(false);
+            stripIdsRecursively(clone);
+            renderClone(tok.children, clone);
+            parent.appendChild(clone);
+          }
+        }
+      };
+      renderClone(parsed, span);
+      el.appendChild(span);
+      return { ok: true, fallback: false };
+    }
+    if (snapshotStore && !snapshotStore.has(el)) {
+      snapshotStore.set(el, snapshotElementTree(el));
+    }
+    const buildNodeTree = (tokens, parent) => {
+      for (const tok of tokens) {
+        if (tok.type === "text") {
+          parent.appendChild(doc.createTextNode(tok.value));
+        } else if (tok.type === "opaque") {
+          parent.appendChild(blockUnit.nodeMap.get(tok.id).node);
+        } else if (tok.type === "inline") {
+          const orig = blockUnit.nodeMap.get(tok.id).node;
+          while (orig.firstChild) orig.removeChild(orig.firstChild);
+          buildNodeTree(tok.children, orig);
+          parent.appendChild(orig);
+        }
+      }
+    };
+    while (el.firstChild) {
+      el.removeChild(el.firstChild);
+    }
+    if (blockUnit.leadWs) el.appendChild(doc.createTextNode(blockUnit.leadWs));
+    buildNodeTree(parsed, el);
+    if (blockUnit.trailWs) el.appendChild(doc.createTextNode(blockUnit.trailWs));
+    return { ok: true, fallback: false };
+  }
+  function buildBatches(units, maxChars = 4e4, maxItems = 400) {
+    const batches = [];
+    let current = [];
+    let currentChars = 0;
+    for (const unit of units) {
+      const len = (unit.text || "").length;
+      if (current.length > 0 && (current.length >= maxItems || currentChars + len > maxChars)) {
+        batches.push(current);
+        current = [];
+        currentChars = 0;
+      }
+      current.push(unit);
+      currentChars += len;
+    }
+    if (current.length > 0) {
+      batches.push(current);
+    }
+    return batches;
+  }
+
+  // src/dom-translator.js
+  var DomTranslator = class {
+    constructor(configStore, cache, client, hooks = {}) {
+      this.configStore = configStore;
+      this.cache = cache;
+      this.client = client;
+      this.hooks = hooks;
+      this.state = "idle";
+      this.isApplyingDomUpdate = 0;
+      this.blockSnapshots = /* @__PURE__ */ new WeakMap();
+      this.blockTranslations = /* @__PURE__ */ new WeakMap();
+      this.textOriginals = /* @__PURE__ */ new WeakMap();
+      this.textTranslations = /* @__PURE__ */ new WeakMap();
+      this.attrOriginals = /* @__PURE__ */ new WeakMap();
+      this.attrTranslations = /* @__PURE__ */ new WeakMap();
+      this.trackedBlocks = /* @__PURE__ */ new Set();
+      this.trackedTextNodes = /* @__PURE__ */ new Set();
+      this.trackedAttrItems = [];
+      this.originalDocTitle = null;
+      this.translatedDocTitle = null;
+      this.claimedBlockDescendants = /* @__PURE__ */ new WeakSet();
+      this.processedBlocks = /* @__PURE__ */ new WeakSet();
+      this.processedTextNodes = /* @__PURE__ */ new WeakSet();
+      this.processedAttrKeys = /* @__PURE__ */ new WeakMap();
+      this.unitByKey = /* @__PURE__ */ new Map();
+      this.pendingQueue = [];
+      this.inQueueKeys = /* @__PURE__ */ new Set();
+      this.totalDiscovered = 0;
+      this.totalCompleted = 0;
+      this.intersectionObserver = null;
+      this.mutationObserver = null;
+      this.batchTimer = null;
+      this.mutationTimer = null;
+      this.pendingMutationRoots = /* @__PURE__ */ new Set();
+      this.activeWorkers = 0;
+      this.abortController = null;
+      this.isPausedHidden = false;
+      this.nextUnitId = 1;
+      this.pageApiCalls = 0;
+      this.appliedUnitsCount = 0;
+      this.hadBatchError = false;
+      this.lastErrorMsg = "";
+    }
+    _emitState() {
+      if (typeof this.hooks.onStateChange === "function") {
+        this.hooks.onStateChange(this.state);
+      }
+    }
+    _emitProgress() {
+      if (typeof this.hooks.onProgress === "function") {
+        this.hooks.onProgress({
+          completed: this.totalCompleted,
+          total: this.totalDiscovered,
+          state: this.state
+        });
+      }
+    }
+    _toast(msg, kind = "info") {
+      if (typeof this.hooks.onToast === "function") {
+        this.hooks.onToast(msg, kind);
+      }
+    }
+    start() {
+      if (this.state === "translating") return;
+      const cfg = this.configStore.get();
+      if (!cfg.apiKeys || cfg.apiKeys.length === 0) {
+        this._toast("Add at least one Gemini API key in Settings first.", "warn");
+        if (typeof this.hooks.onRequireKeys === "function") {
+          this.hooks.onRequireKeys();
+        }
+        return;
+      }
+      this.abortController = new AbortController();
+      this.state = "translating";
+      this.pageApiCalls = 0;
+      this.appliedUnitsCount = 0;
+      this.hadBatchError = false;
+      this.lastErrorMsg = "";
+      this._emitState();
+      this._setupObservers();
+      this._scanRoot(document.body || document.documentElement);
+      this._enqueueDocumentTitle();
+      this._scheduleBatchDrain();
+    }
+    toggle() {
+      if (this.state === "idle") {
+        this.start();
+      } else if (this.state === "translating") {
+        this.stopAndShowOriginal();
+      } else if (this.state === "translated") {
+        this.showOriginal();
+      } else if (this.state === "original") {
+        this.showTranslated();
+      }
+    }
+    retranslate() {
+      this.showOriginal();
+      this._teardownObservers();
+      if (this.abortController) {
+        this.abortController.abort();
+        this.abortController = null;
+      }
+      this.claimedBlockDescendants = /* @__PURE__ */ new WeakSet();
+      this.processedBlocks = /* @__PURE__ */ new WeakSet();
+      this.processedTextNodes = /* @__PURE__ */ new WeakSet();
+      this.processedAttrKeys = /* @__PURE__ */ new WeakMap();
+      this.blockTranslations = /* @__PURE__ */ new WeakMap();
+      this.textTranslations = /* @__PURE__ */ new WeakMap();
+      this.attrTranslations = /* @__PURE__ */ new WeakMap();
+      this.translatedDocTitle = null;
+      this.unitByKey.clear();
+      this.pendingQueue = [];
+      this.inQueueKeys.clear();
+      this.totalDiscovered = 0;
+      this.totalCompleted = 0;
+      this.pageApiCalls = 0;
+      this.appliedUnitsCount = 0;
+      this.hadBatchError = false;
+      this.lastErrorMsg = "";
+      this.state = "idle";
+      this.start();
+    }
+    stopAndShowOriginal() {
+      if (this.abortController) {
+        this.abortController.abort();
+        this.abortController = null;
+      }
+      this.pendingQueue = [];
+      this.inQueueKeys.clear();
+      this.showOriginal();
+    }
+    showOriginal() {
+      this._teardownObservers();
+      this.isApplyingDomUpdate += 1;
+      try {
+        for (const el of this.trackedBlocks) {
+          const bilingualNodes = [];
+          for (let c = el.firstChild; c; c = c.nextSibling) {
+            if (c.nodeType === 1 && c.getAttribute && c.getAttribute("data-gpt-bilingual") === "1") {
+              bilingualNodes.push(c);
+            }
+          }
+          for (const b of bilingualNodes) el.removeChild(b);
+          const snap = this.blockSnapshots.get(el);
+          if (snap) {
+            restoreElementSnapshot(el, snap);
+          }
+        }
+        for (const node of this.trackedTextNodes) {
+          if (this.textOriginals.has(node)) {
+            node.nodeValue = this.textOriginals.get(node);
+          }
+        }
+        for (const { el, attr } of this.trackedAttrItems) {
+          const map = this.attrOriginals.get(el);
+          if (map && map.has(attr)) {
+            el.setAttribute(attr, map.get(attr));
+            if (attr === "value" && "value" in el) el.value = map.get(attr);
+          }
+        }
+        if (this.originalDocTitle !== null) {
+          document.title = this.originalDocTitle;
+        }
+      } finally {
+        this.isApplyingDomUpdate -= 1;
+      }
+      this.state = "original";
+      this._emitState();
+      this._emitProgress();
+    }
+    showTranslated() {
+      const cfg = this.configStore.get();
+      this.isApplyingDomUpdate += 1;
+      try {
+        for (const el of this.trackedBlocks) {
+          const info = this.blockTranslations.get(el);
+          if (info) {
+            applyInlineBlockTranslation(
+              info.unit,
+              info.translated,
+              cfg.displayMode,
+              document,
+              this.blockSnapshots
+            );
+          }
+        }
+        for (const node of this.trackedTextNodes) {
+          if (this.textTranslations.has(node)) {
+            node.nodeValue = this.textTranslations.get(node);
+          }
+        }
+        for (const { el, attr } of this.trackedAttrItems) {
+          const map = this.attrTranslations.get(el);
+          if (map && map.has(attr)) {
+            el.setAttribute(attr, map.get(attr));
+            if (attr === "value" && "value" in el) el.value = map.get(attr);
+          }
+        }
+        if (this.translatedDocTitle !== null) {
+          document.title = this.translatedDocTitle;
+        }
+      } finally {
+        this.isApplyingDomUpdate -= 1;
+      }
+      this.state = "translated";
+      this._setupObservers();
+      this._emitState();
+      this._emitProgress();
+    }
+    _setupObservers() {
+      const cfg = this.configStore.get();
+      if (cfg.observeDynamic && !this.mutationObserver && typeof MutationObserver === "function" && document.body) {
+        this.mutationObserver = new MutationObserver((mutations) => {
+          if (this.isApplyingDomUpdate > 0 || this.state !== "translating" && this.state !== "translated") {
+            return;
+          }
+          for (const m of mutations) {
+            if (m.type === "childList") {
+              for (const node of m.addedNodes) {
+                if (node.nodeType === 1 && !isExcludedElement(node) && !hasExcludedAncestor(node) && !isDisplayNone(node) && !hasHiddenAncestor(node)) {
+                  this.pendingMutationRoots.add(node);
+                } else if (node.nodeType === 3 && node.parentElement && !hasExcludedAncestor(node.parentElement) && !hasHiddenAncestor(node.parentElement)) {
+                  this.pendingMutationRoots.add(node.parentElement);
+                }
+              }
+            }
+          }
+          if (this.pendingMutationRoots.size > 0 && !this.mutationTimer) {
+            this.mutationTimer = setTimeout(() => {
+              this.mutationTimer = null;
+              const roots = Array.from(this.pendingMutationRoots);
+              this.pendingMutationRoots.clear();
+              for (const r of roots) {
+                if (document.contains(r)) {
+                  this._scanRoot(r);
+                }
+              }
+              this._scheduleBatchDrain();
+            }, 1500);
+          }
+        });
+        this.mutationObserver.observe(document.body, {
+          childList: true,
+          subtree: true
+        });
+      }
+      if (!this._visibilityBound) {
+        this._visibilityBound = true;
+        document.addEventListener("visibilitychange", () => {
+          this.isPausedHidden = document.hidden === true;
+          if (!this.isPausedHidden && this.pendingQueue.length > 0) {
+            this._scheduleBatchDrain();
+          }
+        });
+      }
+    }
+    _teardownObservers() {
+      if (this.intersectionObserver) {
+        this.intersectionObserver.disconnect();
+        this.intersectionObserver = null;
+      }
+      if (this.mutationObserver) {
+        this.mutationObserver.disconnect();
+        this.mutationObserver = null;
+      }
+      if (this.batchTimer) {
+        clearTimeout(this.batchTimer);
+        this.batchTimer = null;
+      }
+      if (this.mutationTimer) {
+        clearTimeout(this.mutationTimer);
+        this.mutationTimer = null;
+      }
+      this.pendingMutationRoots.clear();
+    }
+    _enqueueDocumentTitle() {
+      const title = document.title;
+      const cfg = this.configStore.get();
+      const pageLang = document.documentElement ? document.documentElement.lang : "";
+      if (!title || shouldSkipText(title, cfg.targetLang, pageLang, cfg.skipSameLang)) {
+        return;
+      }
+      if (this.originalDocTitle === null) {
+        this.originalDocTitle = title;
+      }
+      const unit = {
+        id: this.nextUnitId++,
+        kind: "title",
+        text: title.trim(),
+        key: "doc_title"
+      };
+      this.totalDiscovered += 1;
+      this._enqueueUnit(unit, true);
+    }
+    _scanRoot(root) {
+      if (!root || isExcludedElement(root) || hasExcludedAncestor(root) || isDisplayNone(root) || hasHiddenAncestor(root)) {
+        return;
+      }
+      const cfg = this.configStore.get();
+      const pageLang = document.documentElement ? document.documentElement.lang : "";
+      const deferredCacheHits = [];
+      const elWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
+        acceptNode: (el) => {
+          if (isDisplayNone(el)) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          const isFormTextControl = el.tagName === "INPUT" || el.tagName === "TEXTAREA";
+          if (!isFormTextControl && isExcludedElement(el)) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          if (isFormTextControl && (el.getAttribute && el.getAttribute("translate") === "no" || el.classList && el.classList.contains("notranslate"))) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+      const candidateElements = [root];
+      let curEl;
+      while (curEl = elWalker.nextNode()) {
+        candidateElements.push(curEl);
+      }
+      for (const el of candidateElements) {
+        if (this.processedBlocks.has(el) || this.claimedBlockDescendants.has(el)) continue;
+        if (isVisibilityHidden(el)) continue;
+        const serialized = serializeInlineBlock(el);
+        if (serialized) {
+          if (shouldSkipText(serialized.serialized, cfg.targetLang, pageLang, cfg.skipSameLang)) {
+            continue;
+          }
+          this.processedBlocks.add(el);
+          const markWalker = document.createTreeWalker(el, NodeFilter.SHOW_ALL);
+          let desc;
+          while (desc = markWalker.nextNode()) {
+            this.claimedBlockDescendants.add(desc);
+          }
+          const unit = {
+            id: this.nextUnitId++,
+            kind: "block",
+            element: el,
+            blockUnit: serialized,
+            text: serialized.serialized,
+            key: `b_${el.tagName}_${this.nextUnitId}`
+          };
+          this.totalDiscovered += 1;
+          this._enqueueUnit(unit, false, deferredCacheHits);
+        }
+      }
+      const textWalker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+        acceptNode: (node) => {
+          if (this.claimedBlockDescendants.has(node) || this.processedTextNodes.has(node)) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          if (hasExcludedAncestor(node.parentElement) || hasHiddenAncestor(node.parentElement) || isVisibilityHidden(node.parentElement)) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+      let textNode;
+      while (textNode = textWalker.nextNode()) {
+        const raw = textNode.nodeValue || "";
+        const match = raw.match(/^(\s*)([\s\S]*?)(\s*)$/);
+        const core = match ? match[2] : raw.trim();
+        if (!core || shouldSkipText(core, cfg.targetLang, pageLang, cfg.skipSameLang)) {
+          continue;
+        }
+        this.processedTextNodes.add(textNode);
+        const unit = {
+          id: this.nextUnitId++,
+          kind: "text",
+          node: textNode,
+          leadWs: match ? match[1] : "",
+          trailWs: match ? match[3] : "",
+          text: core,
+          key: `t_${this.nextUnitId}`
+        };
+        this.totalDiscovered += 1;
+        this._enqueueUnit(unit, false, deferredCacheHits);
+      }
+      if (cfg.translateAttributes) {
+        const attrNames = ["placeholder", "title", "alt", "aria-label"];
+        for (const el of candidateElements) {
+          let seenSet = this.processedAttrKeys.get(el);
+          if (!seenSet) {
+            seenSet = /* @__PURE__ */ new Set();
+            this.processedAttrKeys.set(el, seenSet);
+          }
+          const attrsToCheck = [...attrNames];
+          if (el.tagName === "INPUT" && (el.type === "button" || el.type === "submit" || el.type === "reset")) {
+            attrsToCheck.push("value");
+          }
+          for (const attr of attrsToCheck) {
+            if (seenSet.has(attr)) continue;
+            const val = el.getAttribute ? el.getAttribute(attr) : null;
+            if (!val || shouldSkipText(val, cfg.targetLang, pageLang, cfg.skipSameLang)) continue;
+            seenSet.add(attr);
+            const unit = {
+              id: this.nextUnitId++,
+              kind: "attr",
+              element: el,
+              attr,
+              text: val.trim(),
+              key: `a_${attr}_${this.nextUnitId}`
+            };
+            this.totalDiscovered += 1;
+            this._enqueueUnit(unit, false, deferredCacheHits);
+          }
+        }
+      }
+      for (const { unit, cached } of deferredCacheHits) {
+        if (this._applyUnitTranslation(unit, cached)) {
+          this.appliedUnitsCount += 1;
+        }
+        this.totalCompleted += 1;
+      }
+      this._emitProgress();
+    }
+    _enqueueUnit(unit, front = false, deferredCacheHits = null) {
+      if (this.inQueueKeys.has(unit.key)) return;
+      const cfg = this.configStore.get();
+      if (cfg.enableCache) {
+        const cached = this.cache.get(cfg.targetLang, cfg.style, unit.text);
+        if (cached !== null) {
+          if (deferredCacheHits) {
+            deferredCacheHits.push({ unit, cached });
+          } else {
+            if (this._applyUnitTranslation(unit, cached)) {
+              this.appliedUnitsCount += 1;
+            }
+            this.totalCompleted += 1;
+            this._emitProgress();
+          }
+          return;
+        }
+      }
+      this.inQueueKeys.add(unit.key);
+      if (front) {
+        this.pendingQueue.unshift(unit);
+      } else {
+        this.pendingQueue.push(unit);
+      }
+    }
+    _unmarkUnitForRetry(unit) {
+      if (!unit) return;
+      if (unit.kind === "block" && unit.element) {
+        this.processedBlocks.delete(unit.element);
+        try {
+          const w = document.createTreeWalker(unit.element, NodeFilter.SHOW_ALL);
+          let desc;
+          while (desc = w.nextNode()) {
+            this.claimedBlockDescendants.delete(desc);
+          }
+        } catch (_) {
+        }
+      } else if (unit.kind === "text" && unit.node) {
+        this.processedTextNodes.delete(unit.node);
+      } else if (unit.kind === "attr" && unit.element) {
+        const s = this.processedAttrKeys.get(unit.element);
+        if (s) s.delete(unit.attr);
+      }
+    }
+    _scheduleBatchDrain() {
+      if (this.batchTimer || this.isPausedHidden) return;
+      this.batchTimer = setTimeout(() => {
+        this.batchTimer = null;
+        this._drainQueue();
+      }, 120);
+    }
+    _finishIfDone() {
+      if (this.pendingQueue.length === 0 && this.activeWorkers === 0 && this.state === "translating") {
+        const cfg = this.configStore.get();
+        this.cache.flush();
+        if (this.hadBatchError && this.appliedUnitsCount === 0) {
+          this.state = "idle";
+          this._emitState();
+          this._emitProgress();
+          return;
+        }
+        if (this.hadBatchError && this.appliedUnitsCount > 0) {
+          this.state = "translated";
+          this._emitState();
+          this._emitProgress();
+          this._toast(
+            `Translated ${this.appliedUnitsCount} items (some failed: ${this.lastErrorMsg})`,
+            "warn"
+          );
+          return;
+        }
+        if (this.appliedUnitsCount === 0) {
+          this.state = "idle";
+          this._emitState();
+          this._emitProgress();
+          this._toast(`Nothing to translate on this page (already in ${cfg.targetLang} or empty)`, "info");
+          return;
+        }
+        this.state = "translated";
+        this._emitState();
+        this._emitProgress();
+        const modelInfo = this.pageApiCalls > 0 && this.client.lastModelUsed ? ` (${this.client.lastModelUsed})` : this.pageApiCalls === 0 ? " (from cache)" : "";
+        this._toast(
+          `Translated ${this.appliedUnitsCount} items in ${this.pageApiCalls} API call${this.pageApiCalls === 1 ? "" : "s"}${modelInfo}`,
+          "info"
+        );
+      }
+    }
+    _drainQueue() {
+      if (this.isPausedHidden || this.state === "original" || this.state === "idle") return;
+      const cfg = this.configStore.get();
+      if (this.pendingQueue.length === 0) {
+        this._finishIfDone();
+        return;
+      }
+      if (this.state !== "translating") {
+        this.state = "translating";
+        this._emitState();
+      }
+      const groupsByText = /* @__PURE__ */ new Map();
+      const orderedGroups = [];
+      for (const unit of this.pendingQueue) {
+        let g = groupsByText.get(unit.text);
+        if (!g) {
+          g = { id: unit.id, text: unit.text, units: [] };
+          groupsByText.set(unit.text, g);
+          orderedGroups.push(g);
+        }
+        g.units.push(unit);
+      }
+      const maxConcurrency = Math.min(cfg.concurrency, Math.max(1, cfg.apiKeys.length));
+      let groupOffset = 0;
+      while (this.activeWorkers < maxConcurrency && groupOffset < orderedGroups.length) {
+        const batchGroups = [];
+        let chars = 0;
+        while (groupOffset < orderedGroups.length && batchGroups.length < cfg.batchMaxItems) {
+          const g = orderedGroups[groupOffset];
+          const gLen = (g.text || "").length;
+          if (batchGroups.length > 0 && chars + gLen > cfg.batchMaxChars) break;
+          batchGroups.push(g);
+          chars += gLen;
+          groupOffset += 1;
+        }
+        if (batchGroups.length === 0) break;
+        const dispatchedSet = /* @__PURE__ */ new Set();
+        for (const g of batchGroups) {
+          for (const u of g.units) dispatchedSet.add(u);
+        }
+        this.pendingQueue = this.pendingQueue.filter((u) => !dispatchedSet.has(u));
+        this._dispatchBatch(batchGroups);
+      }
+    }
+    async _dispatchBatch(groupsBatch) {
+      this.activeWorkers += 1;
+      this.pageApiCalls += 1;
+      const cfg = this.configStore.get();
+      const signal = this.abortController ? this.abortController.signal : void 0;
+      try {
+        const uniqueItems = groupsBatch.map((g) => ({ id: g.id, text: g.text }));
+        const resultMap = await this.client.translateBatch(uniqueItems, document.title, {
+          signal,
+          onModelSwitch: (fromModel, toModel) => {
+            this._toast(`Quota fallback: ${fromModel} → ${toModel}`, "info");
+          },
+          onStatus: (msg) => {
+            this._toast(msg, "warn");
+          }
+        });
+        if (signal && signal.aborted) return;
+        let appliedInBatch = 0;
+        for (const group of groupsBatch) {
+          const translated = resultMap.get(group.id);
+          if (typeof translated === "string" && cfg.enableCache) {
+            this.cache.set(cfg.targetLang, cfg.style, group.text, translated);
+          }
+          for (const unit of group.units) {
+            this.inQueueKeys.delete(unit.key);
+            if (typeof translated === "string") {
+              if (this._applyUnitTranslation(unit, translated)) {
+                appliedInBatch += 1;
+                this.appliedUnitsCount += 1;
+              }
+            } else {
+              this._unmarkUnitForRetry(unit);
+            }
+            this.totalCompleted += 1;
+          }
+        }
+        if (appliedInBatch === 0 && groupsBatch.length > 0 && resultMap.size === 0) {
+          console.warn(
+            "[Gemini Page Translator]",
+            "Gemini returned 0 matching translations for batch of",
+            groupsBatch.length
+          );
+          this.hadBatchError = true;
+          this.lastErrorMsg = "Gemini returned no matching translations";
+          this._toast("Translation response had no matching items.", "warn");
+        }
+        this._emitProgress();
+      } catch (err) {
+        if (!err || !err.isAbort) {
+          const msg = err && err.message || "Translation error";
+          console.error("[Gemini Page Translator]", "Batch failed:", err);
+          this.hadBatchError = true;
+          this.lastErrorMsg = msg;
+          this._toast(msg, "error");
+        }
+        for (const group of groupsBatch) {
+          for (const unit of group.units) {
+            this.inQueueKeys.delete(unit.key);
+            this._unmarkUnitForRetry(unit);
+          }
+        }
+      } finally {
+        this.activeWorkers -= 1;
+        this.cache.flush();
+        if (!signal || !signal.aborted) {
+          if (this.pendingQueue.length > 0) {
+            this._scheduleBatchDrain();
+          } else {
+            this._finishIfDone();
+          }
+        }
+      }
+    }
+    _applyUnitTranslation(unit, translated) {
+      const cfg = this.configStore.get();
+      const pageLang = document.documentElement ? document.documentElement.lang : "";
+      this.isApplyingDomUpdate += 1;
+      try {
+        if (unit.kind === "title") {
+          if (this.originalDocTitle === null) this.originalDocTitle = document.title;
+          this.translatedDocTitle = translated;
+          document.title = translated;
+          return true;
+        }
+        if (unit.kind === "block") {
+          const res = applyInlineBlockTranslation(
+            unit.blockUnit,
+            translated,
+            cfg.displayMode,
+            document,
+            this.blockSnapshots
+          );
+          if (res.ok) {
+            this.trackedBlocks.add(unit.element);
+            this.blockTranslations.set(unit.element, {
+              unit: unit.blockUnit,
+              translated
+            });
+            return true;
+          }
+          if (res.fallback) {
+            const tw = document.createTreeWalker(unit.element, NodeFilter.SHOW_TEXT, {
+              acceptNode: (n) => {
+                if (hasExcludedAncestor(n.parentElement)) return NodeFilter.FILTER_REJECT;
+                return NodeFilter.FILTER_ACCEPT;
+              }
+            });
+            let tn;
+            while (tn = tw.nextNode()) {
+              const raw = tn.nodeValue || "";
+              const m = raw.match(/^(\s*)([\s\S]*?)(\s*)$/);
+              const core = m ? m[2] : raw.trim();
+              if (!core || shouldSkipText(core, cfg.targetLang, pageLang, cfg.skipSameLang)) {
+                continue;
+              }
+              if (this.processedTextNodes.has(tn)) continue;
+              this.processedTextNodes.add(tn);
+              const fallbackUnit = {
+                id: this.nextUnitId++,
+                kind: "text",
+                node: tn,
+                leadWs: m ? m[1] : "",
+                trailWs: m ? m[3] : "",
+                text: core,
+                key: `tf_${this.nextUnitId}`
+              };
+              this.totalDiscovered += 1;
+              this._enqueueUnit(fallbackUnit, true);
+            }
+          }
+          return false;
+        }
+        if (unit.kind === "text") {
+          if (!this.textOriginals.has(unit.node)) {
+            this.textOriginals.set(unit.node, unit.node.nodeValue);
+          }
+          const finalText = `${unit.leadWs || ""}${translated}${unit.trailWs || ""}`;
+          this.textTranslations.set(unit.node, finalText);
+          this.trackedTextNodes.add(unit.node);
+          unit.node.nodeValue = finalText;
+          return true;
+        }
+        if (unit.kind === "attr") {
+          let origMap = this.attrOriginals.get(unit.element);
+          if (!origMap) {
+            origMap = /* @__PURE__ */ new Map();
+            this.attrOriginals.set(unit.element, origMap);
+            this.trackedAttrItems.push({ el: unit.element, attr: unit.attr });
+          }
+          if (!origMap.has(unit.attr)) {
+            origMap.set(unit.attr, unit.element.getAttribute(unit.attr) || "");
+          }
+          let transMap = this.attrTranslations.get(unit.element);
+          if (!transMap) {
+            transMap = /* @__PURE__ */ new Map();
+            this.attrTranslations.set(unit.element, transMap);
+          }
+          transMap.set(unit.attr, translated);
+          unit.element.setAttribute(unit.attr, translated);
+          if (unit.attr === "value" && "value" in unit.element) {
+            unit.element.value = translated;
+          }
+          return true;
+        }
+        return false;
+      } finally {
+        this.isApplyingDomUpdate -= 1;
+      }
+    }
+  };
+
+  // src/ui-styles.js
+  var UI_CSS = `
+  :host {
+    all: initial;
+    display: block;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: #f1f5f9;
+    z-index: 2147483647;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+  }
+  * { box-sizing: border-box; }
+  .gpt-pill {
+    position: fixed;
+    z-index: 1;
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.88);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    color: #f8fafc;
+    touch-action: none;
+    user-select: none;
+    opacity: 0.82;
+    transition: opacity 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+  }
+  .gpt-pill:hover, .gpt-pill.active {
+    opacity: 1;
+    border-color: rgba(56, 189, 248, 0.65);
+  }
+  .gpt-pill.hidden { display: none; }
+  .gpt-pill-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    min-height: 32px;
+    white-space: nowrap;
+  }
+  .gpt-pill-btn:active { background: rgba(255, 255, 255, 0.12); }
+  .gpt-pill-gear {
+    appearance: none;
+    border: 0;
+    background: rgba(255, 255, 255, 0.08);
+    color: #cbd5e1;
+    width: 32px;
+    height: 32px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 15px;
+  }
+  .gpt-pill-gear:active { background: rgba(255, 255, 255, 0.2); }
+  .gpt-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #94a3b8;
+    flex-shrink: 0;
+  }
+  .gpt-dot.translating {
+    background: #38bdf8;
+    box-shadow: 0 0 8px #38bdf8;
+    animation: gpt-pulse 1s infinite ease-in-out;
+  }
+  .gpt-dot.translated { background: #22c55e; }
+  .gpt-dot.original { background: #f59e0b; }
+  @keyframes gpt-pulse {
+    0%, 100% { transform: scale(0.9); opacity: 0.7; }
+    50% { transform: scale(1.25); opacity: 1; }
+  }
+  .gpt-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 2;
+    background: rgba(2, 6, 23, 0.58);
+    backdrop-filter: blur(4px);
+    pointer-events: auto;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .gpt-backdrop.open { display: flex; }
+  .gpt-drawer {
+    width: 100%;
+    max-width: 480px;
+    max-height: 86vh;
+    background: #0f172a;
+    color: #f1f5f9;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    border-radius: 18px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    font-size: 14px;
+  }
+  @media (max-width: 640px) {
+    .gpt-backdrop {
+      align-items: flex-end;
+      padding: 0;
+    }
+    .gpt-drawer {
+      max-width: 100%;
+      max-height: 88vh;
+      border-radius: 20px 20px 0 0;
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+  }
+  .gpt-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 16px 10px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  }
+  .gpt-title {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .gpt-close {
+    appearance: none;
+    border: 0;
+    background: rgba(255, 255, 255, 0.08);
+    color: #e2e8f0;
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    font-size: 16px;
+    cursor: pointer;
+  }
+  .gpt-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    padding: 8px 16px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+    background: rgba(15, 23, 42, 0.6);
+  }
+  .gpt-tab {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: #94a3b8;
+    padding: 8px 6px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .gpt-tab.active {
+    background: rgba(56, 189, 248, 0.16);
+    color: #38bdf8;
+  }
+  .gpt-body {
+    padding: 14px 16px 18px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .gpt-panel { display: none; flex-direction: column; gap: 12px; }
+  .gpt-panel.active { display: flex; }
+  .gpt-row { display: flex; flex-direction: column; gap: 6px; }
+  .gpt-row-inline {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .gpt-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #94a3b8;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .gpt-input, .gpt-select, .gpt-textarea {
+    width: 100%;
+    background: #1e293b;
+    color: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font: inherit;
+    font-size: 14px;
+    outline: none;
+  }
+  .gpt-input:focus, .gpt-select:focus, .gpt-textarea:focus {
+    border-color: #38bdf8;
+  }
+  .gpt-textarea {
+    min-height: 92px;
+    resize: vertical;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .gpt-btn-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .gpt-btn {
+    appearance: none;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    background: #1e293b;
+    color: #f8fafc;
+    border-radius: 10px;
+    padding: 10px 14px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    min-height: 40px;
+    flex: 1;
+    text-align: center;
+  }
+  .gpt-btn.primary {
+    background: linear-gradient(135deg, #0284c7, #2563eb);
+    border-color: transparent;
+    color: #ffffff;
+  }
+  .gpt-btn.danger {
+    background: rgba(239, 68, 68, 0.16);
+    border-color: rgba(239, 68, 68, 0.4);
+    color: #fca5a5;
+  }
+  .gpt-btn.sm {
+    flex: 0 0 auto;
+    min-height: 32px;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .gpt-seg {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+    gap: 6px;
+    background: #1e293b;
+    padding: 4px;
+    border-radius: 12px;
+  }
+  .gpt-seg-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: #94a3b8;
+    padding: 8px 6px;
+    border-radius: 8px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .gpt-seg-btn.active {
+    background: #0f172a;
+    color: #38bdf8;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  }
+  .gpt-switch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 10px;
+    background: rgba(30, 41, 59, 0.6);
+    border-radius: 10px;
+    cursor: pointer;
+  }
+  .gpt-switch input {
+    width: 18px;
+    height: 18px;
+    accent-color: #38bdf8;
+  }
+  .gpt-hint {
+    font-size: 12px;
+    color: #94a3b8;
+    line-height: 1.4;
+  }
+  .gpt-card-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .gpt-card {
+    background: rgba(30, 41, 59, 0.75);
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 10px;
+    padding: 10px;
+    font-size: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .gpt-badge {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: rgba(56, 189, 248, 0.16);
+    color: #38bdf8;
+  }
+  .gpt-badge.ok { background: rgba(34, 197, 94, 0.18); color: #4ade80; }
+  .gpt-badge.warn { background: rgba(245, 158, 11, 0.2); color: #fbbf24; }
+  .gpt-badge.err { background: rgba(239, 68, 68, 0.2); color: #f87171; }
+  .gpt-model-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    background: rgba(30, 41, 59, 0.75);
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+  .gpt-toast {
+    position: fixed;
+    z-index: 3;
+    left: 50%;
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%) translateY(20px);
+    background: rgba(15, 23, 42, 0.94);
+    color: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    padding: 10px 16px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 500;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    max-width: calc(100vw - 32px);
+    text-align: center;
+  }
+  .gpt-toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+  .gpt-toast.warn {
+    border-color: rgba(245, 158, 11, 0.55);
+    color: #fde68a;
+  }
+  .gpt-toast.error {
+    border-color: rgba(239, 68, 68, 0.65);
+    color: #fecaca;
+  }
+`;
+
+  // src/ui.js
+  var TranslatorUI = class {
+    constructor(configStore, quotaStore, cache, client, translator) {
+      this.configStore = configStore;
+      this.quotaStore = quotaStore;
+      this.cache = cache;
+      this.client = client;
+      this.translator = translator;
+      this.host = null;
+      this.shadow = null;
+      this.pill = null;
+      this.backdrop = null;
+      this.toastEl = null;
+      this.toastTimer = null;
+      this.activeTab = "translate";
+      this.progress = { completed: 0, total: 0, state: "idle" };
+    }
+    mount() {
+      if (this.host) return;
+      const rootTarget = document.documentElement || document.body;
+      if (!rootTarget) return;
+      this.host = document.createElement("div");
+      this.host.id = "gpt-root-host";
+      this.host.style.setProperty("position", "fixed", "important");
+      this.host.style.setProperty("top", "0", "important");
+      this.host.style.setProperty("left", "0", "important");
+      this.host.style.setProperty("width", "0", "important");
+      this.host.style.setProperty("height", "0", "important");
+      this.host.style.setProperty("z-index", "2147483647", "important");
+      this.host.style.setProperty("pointer-events", "none", "important");
+      this.host.style.setProperty("display", "block", "important");
+      this.host.style.setProperty("visibility", "visible", "important");
+      this.host.style.setProperty("opacity", "1", "important");
+      this.shadow = this.host.attachShadow({ mode: "open" });
+      let appliedSheet = false;
+      try {
+        if (typeof CSSStyleSheet === "function" && "adoptedStyleSheets" in this.shadow) {
+          const sheet = new CSSStyleSheet();
+          sheet.replaceSync(UI_CSS);
+          this.shadow.adoptedStyleSheets = [sheet];
+          appliedSheet = true;
+        }
+      } catch (_) {
+        appliedSheet = false;
+      }
+      if (!appliedSheet) {
+        const styleEl = document.createElement("style");
+        styleEl.textContent = UI_CSS;
+        this.shadow.appendChild(styleEl);
+      }
+      this._buildDOM();
+      rootTarget.appendChild(this.host);
+      this._positionPill();
+      this._syncPillVisibility();
+      this._registerMenuCommands();
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", () => this._positionPill());
+      }
+    }
+    _buildDOM() {
+      this.pill = document.createElement("div");
+      this.pill.className = "gpt-pill";
+      this.pillActionBtn = document.createElement("button");
+      this.pillActionBtn.type = "button";
+      this.pillActionBtn.className = "gpt-pill-btn";
+      this.pillDot = document.createElement("span");
+      this.pillDot.className = "gpt-dot";
+      this.pillLabel = document.createElement("span");
+      this.pillLabel.textContent = "Translate";
+      this.pillActionBtn.append(this.pillDot, this.pillLabel);
+      this.pillGearBtn = document.createElement("button");
+      this.pillGearBtn.type = "button";
+      this.pillGearBtn.className = "gpt-pill-gear";
+      this.pillGearBtn.setAttribute("aria-label", "Translator Settings");
+      this.pillGearBtn.textContent = "⚙";
+      this.pill.append(this.pillActionBtn, this.pillGearBtn);
+      this.backdrop = document.createElement("div");
+      this.backdrop.className = "gpt-backdrop";
+      this.drawer = document.createElement("div");
+      this.drawer.className = "gpt-drawer";
+      const header = document.createElement("div");
+      header.className = "gpt-header";
+      const title = document.createElement("div");
+      title.className = "gpt-title";
+      title.textContent = "Gemini Page Translator";
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "gpt-close";
+      closeBtn.textContent = "✕";
+      closeBtn.addEventListener("click", () => this.closeDrawer());
+      header.append(title, closeBtn);
+      const tabs = document.createElement("div");
+      tabs.className = "gpt-tabs";
+      this.tabButtons = {};
+      for (const [id, label] of [
+        ["translate", "Translate"],
+        ["keys", "Keys & Models"],
+        ["advanced", "Advanced"]
+      ]) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "gpt-tab";
+        b.textContent = label;
+        b.addEventListener("click", () => this.switchTab(id));
+        this.tabButtons[id] = b;
+        tabs.appendChild(b);
+      }
+      this.bodyEl = document.createElement("div");
+      this.bodyEl.className = "gpt-body";
+      this.panels = {
+        translate: this._buildTranslatePanel(),
+        keys: this._buildKeysPanel(),
+        advanced: this._buildAdvancedPanel()
+      };
+      this.bodyEl.append(this.panels.translate, this.panels.keys, this.panels.advanced);
+      this.drawer.append(header, tabs, this.bodyEl);
+      this.backdrop.appendChild(this.drawer);
+      this.toastEl = document.createElement("div");
+      this.toastEl.className = "gpt-toast";
+      this.shadow.append(this.pill, this.backdrop, this.toastEl);
+      this._bindPillInteractions();
+      this.backdrop.addEventListener("click", (e) => {
+        if (e.target === this.backdrop) this.closeDrawer();
+      });
+      this.switchTab("translate");
+    }
+    _bindPillInteractions() {
+      let dragging = false;
+      let moved = false;
+      let activePointerId = null;
+      let suppressClickUntil = 0;
+      let startX = 0;
+      let startY = 0;
+      let startTopPx = 0;
+      this.pill.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        dragging = true;
+        moved = false;
+        activePointerId = e.pointerId;
+        startX = e.clientX;
+        startY = e.clientY;
+        const rect = this.pill.getBoundingClientRect();
+        startTopPx = rect.top;
+      });
+      this.pill.addEventListener("pointermove", (e) => {
+        if (!dragging || e.pointerId !== activePointerId) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (!moved) {
+          if (Math.hypot(dx, dy) < 8) return;
+          moved = true;
+          try {
+            if (typeof this.pill.setPointerCapture === "function") {
+              this.pill.setPointerCapture(e.pointerId);
+            }
+          } catch (_) {
+          }
+        }
+        const vh = window.visualViewport && window.visualViewport.height || window.innerHeight || 800;
+        const nextTop = Math.max(16, Math.min(vh - 64, startTopPx + dy));
+        this.pill.style.top = `${nextTop}px`;
+        if (e.clientX < window.innerWidth / 2) {
+          this.pill.style.left = "12px";
+          this.pill.style.right = "auto";
+        } else {
+          this.pill.style.right = "12px";
+          this.pill.style.left = "auto";
+        }
+      });
+      const finishDrag = (e) => {
+        if (!dragging || e.pointerId !== activePointerId) return;
+        dragging = false;
+        activePointerId = null;
+        try {
+          if (typeof this.pill.hasPointerCapture === "function" && this.pill.hasPointerCapture(e.pointerId)) {
+            this.pill.releasePointerCapture(e.pointerId);
+          }
+        } catch (_) {
+        }
+        if (moved) {
+          moved = false;
+          suppressClickUntil = Date.now() + 350;
+          const vh = window.visualViewport && window.visualViewport.height || window.innerHeight || 800;
+          const rect = this.pill.getBoundingClientRect();
+          const side = rect.left + rect.width / 2 < window.innerWidth / 2 ? "left" : "right";
+          const topPct = Math.round(rect.top / vh * 100);
+          this.configStore.save({ pillSide: side, pillTopPct: topPct });
+          this._positionPill();
+        }
+      };
+      this.pill.addEventListener("pointerup", finishDrag);
+      this.pill.addEventListener("pointercancel", finishDrag);
+      this.pillActionBtn.addEventListener("click", (e) => {
+        if (Date.now() < suppressClickUntil) {
+          e.preventDefault();
+          return;
+        }
+        this.translator.toggle();
+      });
+      this.pillGearBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (Date.now() < suppressClickUntil) {
+          e.preventDefault();
+          return;
+        }
+        this.openDrawer();
+      });
+    }
+    _positionPill() {
+      if (!this.pill) return;
+      const cfg = this.configStore.get();
+      const vh = window.visualViewport && window.visualViewport.height || window.innerHeight || 800;
+      const topPx = Math.max(16, Math.min(vh - 64, Math.round(cfg.pillTopPct / 100 * vh)));
+      this.pill.style.top = `${topPx}px`;
+      if (cfg.pillSide === "left") {
+        this.pill.style.left = "12px";
+        this.pill.style.right = "auto";
+      } else {
+        this.pill.style.right = "12px";
+        this.pill.style.left = "auto";
+      }
+    }
+    _syncPillVisibility() {
+      if (!this.pill) return;
+      const host = location.hostname;
+      const hidden = this.configStore.get().hiddenPillHosts.includes(host);
+      this.pill.classList.toggle("hidden", hidden);
+    }
+    _buildTranslatePanel() {
+      const panel = document.createElement("div");
+      panel.className = "gpt-panel";
+      const actionRow = document.createElement("div");
+      actionRow.className = "gpt-btn-row";
+      this.uiPrimaryBtn = document.createElement("button");
+      this.uiPrimaryBtn.type = "button";
+      this.uiPrimaryBtn.className = "gpt-btn primary";
+      this.uiPrimaryBtn.textContent = "Translate Page";
+      this.uiPrimaryBtn.addEventListener("click", () => {
+        this.closeDrawer();
+        this.translator.toggle();
+      });
+      this.uiRetranslateBtn = document.createElement("button");
+      this.uiRetranslateBtn.type = "button";
+      this.uiRetranslateBtn.className = "gpt-btn";
+      this.uiRetranslateBtn.textContent = "Re-translate";
+      this.uiRetranslateBtn.addEventListener("click", () => {
+        this.closeDrawer();
+        this.translator.retranslate();
+      });
+      actionRow.append(this.uiPrimaryBtn, this.uiRetranslateBtn);
+      const langRow = document.createElement("div");
+      langRow.className = "gpt-row";
+      const langLabel = document.createElement("div");
+      langLabel.className = "gpt-label";
+      langLabel.textContent = "Target Language";
+      this.uiLangSelect = document.createElement("select");
+      this.uiLangSelect.className = "gpt-select";
+      for (const l of TARGET_LANGUAGES) {
+        const opt = document.createElement("option");
+        opt.value = l;
+        opt.textContent = l;
+        this.uiLangSelect.appendChild(opt);
+      }
+      this.uiCustomLang = document.createElement("input");
+      this.uiCustomLang.type = "text";
+      this.uiCustomLang.className = "gpt-input";
+      this.uiCustomLang.placeholder = "Enter custom language (e.g. Bengali)";
+      this.uiCustomLang.style.display = "none";
+      this.uiLangSelect.addEventListener("change", () => {
+        if (this.uiLangSelect.value === "Custom") {
+          this.uiCustomLang.style.display = "block";
+          this.uiCustomLang.focus();
+        } else {
+          this.uiCustomLang.style.display = "none";
+          this.configStore.save({ targetLang: this.uiLangSelect.value });
+        }
+      });
+      this.uiCustomLang.addEventListener("change", () => {
+        const v = this.uiCustomLang.value.trim();
+        if (v) this.configStore.save({ targetLang: v });
+      });
+      langRow.append(langLabel, this.uiLangSelect, this.uiCustomLang);
+      const modeRow = document.createElement("div");
+      modeRow.className = "gpt-row";
+      const modeLabel = document.createElement("div");
+      modeLabel.className = "gpt-label";
+      modeLabel.textContent = "Display Mode";
+      const modeSeg = document.createElement("div");
+      modeSeg.className = "gpt-seg";
+      this.uiModeBtns = {};
+      for (const [val, txt] of [
+        ["replace", "Replace In-Place"],
+        ["bilingual", "Bilingual"]
+      ]) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "gpt-seg-btn";
+        b.textContent = txt;
+        b.addEventListener("click", () => {
+          this.configStore.save({ displayMode: val });
+          this._renderSettingsState();
+          if (this.translator.state === "translated") {
+            this.translator.showOriginal();
+            this.translator.showTranslated();
+          }
+        });
+        this.uiModeBtns[val] = b;
+        modeSeg.appendChild(b);
+      }
+      modeRow.append(modeLabel, modeSeg);
+      const presetRow = document.createElement("div");
+      presetRow.className = "gpt-row";
+      const presetLabel = document.createElement("div");
+      presetLabel.className = "gpt-label";
+      presetLabel.textContent = "Model Strategy";
+      const presetSeg = document.createElement("div");
+      presetSeg.className = "gpt-seg";
+      this.uiPresetBtns = {};
+      for (const [val, txt] of [
+        ["balanced", "Balanced (500 RPD)"],
+        ["quality", "Quality Cascade"],
+        ["custom", "Custom Chain"]
+      ]) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "gpt-seg-btn";
+        b.textContent = txt;
+        b.addEventListener("click", () => {
+          this.configStore.save({ modelPreset: val });
+          this._renderSettingsState();
+        });
+        this.uiPresetBtns[val] = b;
+        presetSeg.appendChild(b);
+      }
+      this.uiPresetHint = document.createElement("div");
+      this.uiPresetHint.className = "gpt-hint";
+      presetRow.append(presetLabel, presetSeg, this.uiPresetHint);
+      const styleRow = document.createElement("div");
+      styleRow.className = "gpt-row";
+      const styleLabel = document.createElement("div");
+      styleLabel.className = "gpt-label";
+      styleLabel.textContent = "Translation Style";
+      const styleSeg = document.createElement("div");
+      styleSeg.className = "gpt-seg";
+      this.uiStyleBtns = {};
+      for (const [val, txt] of [
+        ["natural", "Natural"],
+        ["literal", "Literal"],
+        ["concise", "Concise"]
+      ]) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "gpt-seg-btn";
+        b.textContent = txt;
+        b.addEventListener("click", () => {
+          this.configStore.save({ style: val });
+          this._renderSettingsState();
+        });
+        this.uiStyleBtns[val] = b;
+        styleSeg.appendChild(b);
+      }
+      this.uiCustomPrompt = document.createElement("input");
+      this.uiCustomPrompt.type = "text";
+      this.uiCustomPrompt.className = "gpt-input";
+      this.uiCustomPrompt.placeholder = "Optional note (e.g. Keep anime honorifics)";
+      this.uiCustomPrompt.addEventListener("change", () => {
+        this.configStore.save({ customPrompt: this.uiCustomPrompt.value.trim() });
+      });
+      styleRow.append(styleLabel, styleSeg, this.uiCustomPrompt);
+      this.uiAutoHostChk = document.createElement("input");
+      this.uiAutoHostChk.type = "checkbox";
+      this.uiAutoHostChk.addEventListener("change", () => {
+        const host = location.hostname;
+        const set = new Set(this.configStore.get().autoTranslateHosts);
+        if (this.uiAutoHostChk.checked) set.add(host);
+        else set.delete(host);
+        this.configStore.save({ autoTranslateHosts: Array.from(set) });
+      });
+      const autoLabel = document.createElement("label");
+      autoLabel.className = "gpt-switch";
+      const autoSpan = document.createElement("span");
+      autoSpan.textContent = `Auto-translate ${location.hostname || "this site"}`;
+      autoLabel.append(autoSpan, this.uiAutoHostChk);
+      this.uiHidePillChk = document.createElement("input");
+      this.uiHidePillChk.type = "checkbox";
+      this.uiHidePillChk.addEventListener("change", () => {
+        const host = location.hostname;
+        const set = new Set(this.configStore.get().hiddenPillHosts);
+        if (this.uiHidePillChk.checked) set.add(host);
+        else set.delete(host);
+        this.configStore.save({ hiddenPillHosts: Array.from(set) });
+        this._syncPillVisibility();
+      });
+      const hideLabel = document.createElement("label");
+      hideLabel.className = "gpt-switch";
+      const hideSpan = document.createElement("span");
+      hideSpan.textContent = `Hide floating button on ${location.hostname || "this site"}`;
+      hideLabel.append(hideSpan, this.uiHidePillChk);
+      panel.append(actionRow, langRow, modeRow, presetRow, styleRow, autoLabel, hideLabel);
+      return panel;
+    }
+    _buildKeysPanel() {
+      const panel = document.createElement("div");
+      panel.className = "gpt-panel";
+      const keyRow = document.createElement("div");
+      keyRow.className = "gpt-row";
+      const keyLabel = document.createElement("div");
+      keyLabel.className = "gpt-label";
+      keyLabel.textContent = "Gemini API Keys (One Per Line)";
+      const keyHint = document.createElement("div");
+      keyHint.className = "gpt-hint";
+      keyHint.textContent = 'Supports "Label: AIza..." or bare keys. Keys from separate Google projects multiply daily quota.';
+      this.uiKeysTextarea = document.createElement("textarea");
+      this.uiKeysTextarea.className = "gpt-textarea";
+      this.uiKeysTextarea.placeholder = "Account1: AIzaSy...\nAccount2: AIzaSy...";
+      const keyBtns = document.createElement("div");
+      keyBtns.className = "gpt-btn-row";
+      const saveKeysBtn = document.createElement("button");
+      saveKeysBtn.type = "button";
+      saveKeysBtn.className = "gpt-btn primary";
+      saveKeysBtn.textContent = "Save Keys";
+      saveKeysBtn.addEventListener("click", () => {
+        const parsed = parseApiKeys(this.uiKeysTextarea.value);
+        this.configStore.save({ apiKeys: parsed });
+        this.quotaStore.clearKeyInvalid(parsed.map((k) => k.id));
+        this._renderSettingsState();
+        this.showToast(`Saved ${parsed.length} API key(s).`);
+      });
+      const resetQuotaBtn = document.createElement("button");
+      resetQuotaBtn.type = "button";
+      resetQuotaBtn.className = "gpt-btn danger";
+      resetQuotaBtn.textContent = "Reset Quota";
+      resetQuotaBtn.addEventListener("click", () => {
+        this.quotaStore.resetAll();
+        this._renderSettingsState();
+        this.showToast("Quota counters reset.");
+      });
+      keyBtns.append(saveKeysBtn, resetQuotaBtn);
+      keyRow.append(keyLabel, keyHint, this.uiKeysTextarea, keyBtns);
+      const quotaRow = document.createElement("div");
+      quotaRow.className = "gpt-row";
+      const quotaLabel = document.createElement("div");
+      quotaLabel.className = "gpt-label";
+      quotaLabel.textContent = "Live Key & Quota Status (Resets Midnight PT)";
+      this.uiQuotaList = document.createElement("div");
+      this.uiQuotaList.className = "gpt-card-list";
+      quotaRow.append(quotaLabel, this.uiQuotaList);
+      const chainRow = document.createElement("div");
+      chainRow.className = "gpt-row";
+      const chainHeader = document.createElement("div");
+      chainHeader.className = "gpt-row-inline";
+      const chainLabel = document.createElement("div");
+      chainLabel.className = "gpt-label";
+      chainLabel.textContent = "Custom Model Fallback Order";
+      const fetchModelsBtn = document.createElement("button");
+      fetchModelsBtn.type = "button";
+      fetchModelsBtn.className = "gpt-btn sm";
+      fetchModelsBtn.textContent = "Fetch Models";
+      fetchModelsBtn.addEventListener("click", async () => {
+        const keys = this.configStore.get().apiKeys;
+        if (!keys.length) {
+          this.showToast("Save an API key first.", "warn");
+          return;
+        }
+        fetchModelsBtn.disabled = true;
+        fetchModelsBtn.textContent = "Fetching...";
+        try {
+          const models = await this.client.fetchAvailableModels(keys[0].key);
+          const merged = [...DEFAULT_KNOWN_MODELS];
+          const seen = new Set(merged.map((m) => m.id));
+          for (const m of models) {
+            if (!seen.has(m.id)) {
+              seen.add(m.id);
+              merged.push(m);
+            }
+          }
+          this.configStore.save({ knownModels: merged });
+          this._renderSettingsState();
+          this.showToast(`Found ${models.length} Gemini models.`);
+        } catch (err) {
+          this.showToast(`Model fetch failed: ${err.message}`, "error");
+        } finally {
+          fetchModelsBtn.disabled = false;
+          fetchModelsBtn.textContent = "Fetch Models";
+        }
+      });
+      chainHeader.append(chainLabel, fetchModelsBtn);
+      this.uiModelChainList = document.createElement("div");
+      this.uiModelChainList.className = "gpt-card-list";
+      const addRow = document.createElement("div");
+      addRow.className = "gpt-btn-row";
+      this.uiAddModelSelect = document.createElement("select");
+      this.uiAddModelSelect.className = "gpt-select";
+      this.uiAddModelSelect.style.flex = "1";
+      const addModelBtn = document.createElement("button");
+      addModelBtn.type = "button";
+      addModelBtn.className = "gpt-btn sm";
+      addModelBtn.textContent = "+ Add";
+      addModelBtn.addEventListener("click", () => {
+        const id = this.uiAddModelSelect.value;
+        if (!id) return;
+        const chain = [...this.configStore.get().customModelChain];
+        if (!chain.includes(id)) {
+          chain.push(id);
+          this.configStore.save({ customModelChain: chain, modelPreset: "custom" });
+          this._renderSettingsState();
+        }
+      });
+      addRow.append(this.uiAddModelSelect, addModelBtn);
+      chainRow.append(chainHeader, this.uiModelChainList, addRow);
+      panel.append(keyRow, quotaRow, chainRow);
+      return panel;
+    }
+    _buildAdvancedPanel() {
+      const panel = document.createElement("div");
+      panel.className = "gpt-panel";
+      const makeNumInput = (labelText, key, min, max) => {
+        const row = document.createElement("div");
+        row.className = "gpt-row-inline";
+        const lbl = document.createElement("span");
+        lbl.textContent = labelText;
+        const inp = document.createElement("input");
+        inp.type = "number";
+        inp.className = "gpt-input";
+        inp.style.width = "110px";
+        inp.min = String(min);
+        inp.max = String(max);
+        inp.addEventListener("change", () => {
+          const val = Math.max(min, Math.min(max, Number(inp.value) || min));
+          inp.value = String(val);
+          this.configStore.save({ [key]: val });
+        });
+        row.append(lbl, inp);
+        return { row, inp };
+      };
+      const maxChars = makeNumInput("Batch max chars", "batchMaxChars", 2e3, 1e5);
+      const maxItems = makeNumInput("Batch max items", "batchMaxItems", 20, 1500);
+      const conc = makeNumInput("Concurrency (1–4)", "concurrency", 1, 4);
+      this.uiAdvChars = maxChars.inp;
+      this.uiAdvItems = maxItems.inp;
+      this.uiAdvConc = conc.inp;
+      const makeSwitch = (text, key) => {
+        const lbl = document.createElement("label");
+        lbl.className = "gpt-switch";
+        const span = document.createElement("span");
+        span.textContent = text;
+        const chk = document.createElement("input");
+        chk.type = "checkbox";
+        chk.addEventListener("change", () => {
+          this.configStore.save({ [key]: chk.checked });
+        });
+        lbl.append(span, chk);
+        return { lbl, chk };
+      };
+      const skipEn = makeSwitch("Skip already-English text", "skipSameLang");
+      const trAttr = makeSwitch("Translate placeholder / title / alt", "translateAttributes");
+      const obsDyn = makeSwitch("Auto-translate dynamic DOM changes (extra requests)", "observeDynamic");
+      const enCache = makeSwitch("Enable persistent translation cache", "enableCache");
+      this.uiAdvSkipEn = skipEn.chk;
+      this.uiAdvAttr = trAttr.chk;
+      this.uiAdvObserveDynamic = obsDyn.chk;
+      this.uiAdvCache = enCache.chk;
+      const cacheRow = document.createElement("div");
+      cacheRow.className = "gpt-row-inline";
+      this.uiCacheStatus = document.createElement("span");
+      this.uiCacheStatus.className = "gpt-hint";
+      const clearCacheBtn = document.createElement("button");
+      clearCacheBtn.type = "button";
+      clearCacheBtn.className = "gpt-btn sm danger";
+      clearCacheBtn.textContent = "Clear Cache";
+      clearCacheBtn.addEventListener("click", () => {
+        this.cache.clear();
+        this._renderSettingsState();
+        this.showToast("Translation cache cleared.");
+      });
+      cacheRow.append(this.uiCacheStatus, clearCacheBtn);
+      const jsonRow = document.createElement("div");
+      jsonRow.className = "gpt-row";
+      const jsonLbl = document.createElement("div");
+      jsonLbl.className = "gpt-label";
+      jsonLbl.textContent = "Config Export / Import JSON (Desktop ↔ Mobile)";
+      this.uiJsonTextarea = document.createElement("textarea");
+      this.uiJsonTextarea.className = "gpt-textarea";
+      this.uiJsonTextarea.placeholder = "Paste exported JSON here to import...";
+      const jsonBtns = document.createElement("div");
+      jsonBtns.className = "gpt-btn-row";
+      const exportBtn = document.createElement("button");
+      exportBtn.type = "button";
+      exportBtn.className = "gpt-btn";
+      exportBtn.textContent = "Export & Copy";
+      exportBtn.addEventListener("click", async () => {
+        const json = this.configStore.exportJson();
+        this.uiJsonTextarea.value = json;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(json);
+            this.showToast("Config JSON copied to clipboard.");
+            return;
+          }
+        } catch (_) {
+        }
+        this.uiJsonTextarea.select();
+        this.showToast("Config JSON generated below.");
+      });
+      const importBtn = document.createElement("button");
+      importBtn.type = "button";
+      importBtn.className = "gpt-btn primary";
+      importBtn.textContent = "Import JSON";
+      importBtn.addEventListener("click", () => {
+        try {
+          this.configStore.importJson(this.uiJsonTextarea.value);
+          this._renderSettingsState();
+          this._syncPillVisibility();
+          this.showToast("Config imported successfully.");
+        } catch (err) {
+          this.showToast(`Invalid JSON: ${err.message}`, "error");
+        }
+      });
+      jsonBtns.append(exportBtn, importBtn);
+      jsonRow.append(jsonLbl, this.uiJsonTextarea, jsonBtns);
+      panel.append(
+        maxChars.row,
+        maxItems.row,
+        conc.row,
+        skipEn.lbl,
+        trAttr.lbl,
+        obsDyn.lbl,
+        enCache.lbl,
+        cacheRow,
+        jsonRow
+      );
+      return panel;
+    }
+    switchTab(tabId) {
+      this.activeTab = tabId;
+      for (const [id, btn] of Object.entries(this.tabButtons)) {
+        btn.classList.toggle("active", id === tabId);
+      }
+      for (const [id, panel] of Object.entries(this.panels)) {
+        panel.classList.toggle("active", id === tabId);
+      }
+      this._renderSettingsState();
+    }
+    openDrawer(tabId = null) {
+      if (tabId) this.switchTab(tabId);
+      else this._renderSettingsState();
+      this.backdrop.classList.add("open");
+    }
+    closeDrawer() {
+      this.backdrop.classList.remove("open");
+    }
+    updateProgress(progress) {
+      this.progress = progress;
+      if (!this.pill) return;
+      const { completed, total, state } = progress;
+      this.pillDot.className = `gpt-dot ${state}`;
+      this.pill.classList.toggle("active", state === "translating" || state === "translated");
+      if (state === "translating") {
+        this.pillLabel.textContent = total > 0 ? `Translating ${completed}/${total}` : "Scanning...";
+      } else if (state === "translated") {
+        this.pillLabel.textContent = "Original";
+      } else if (state === "original") {
+        this.pillLabel.textContent = "Translated";
+      } else {
+        this.pillLabel.textContent = "Translate";
+      }
+    }
+    _renderSettingsState() {
+      const cfg = this.configStore.get();
+      const st = this.translator.state;
+      if (st === "translating") this.uiPrimaryBtn.textContent = "Stop & Show Original";
+      else if (st === "translated") this.uiPrimaryBtn.textContent = "Show Original";
+      else if (st === "original") this.uiPrimaryBtn.textContent = "Show Translated";
+      else this.uiPrimaryBtn.textContent = "Translate Page";
+      if (TARGET_LANGUAGES.includes(cfg.targetLang) && cfg.targetLang !== "Custom") {
+        this.uiLangSelect.value = cfg.targetLang;
+        this.uiCustomLang.style.display = "none";
+      } else {
+        this.uiLangSelect.value = "Custom";
+        this.uiCustomLang.style.display = "block";
+        this.uiCustomLang.value = cfg.targetLang;
+      }
+      for (const [val, btn] of Object.entries(this.uiModeBtns)) {
+        btn.classList.toggle("active", cfg.displayMode === val);
+      }
+      for (const [val, btn] of Object.entries(this.uiPresetBtns)) {
+        btn.classList.toggle("active", cfg.modelPreset === val);
+      }
+      for (const [val, btn] of Object.entries(this.uiStyleBtns)) {
+        btn.classList.toggle("active", cfg.style === val);
+      }
+      this.uiPresetHint.textContent = `Active chain: ${this.configStore.getActiveModelChain().join(" → ")}`;
+      this.uiCustomPrompt.value = cfg.customPrompt || "";
+      const host = location.hostname;
+      this.uiAutoHostChk.checked = cfg.autoTranslateHosts.includes(host);
+      this.uiHidePillChk.checked = cfg.hiddenPillHosts.includes(host);
+      if (this.activeTab === "keys") {
+        this.uiKeysTextarea.value = formatApiKeysText(cfg.apiKeys);
+        this._renderQuotaCards();
+        this._renderModelChain();
+      }
+      if (this.activeTab === "advanced") {
+        this.uiAdvChars.value = String(cfg.batchMaxChars);
+        this.uiAdvItems.value = String(cfg.batchMaxItems);
+        this.uiAdvConc.value = String(cfg.concurrency);
+        this.uiAdvSkipEn.checked = Boolean(cfg.skipSameLang);
+        this.uiAdvAttr.checked = Boolean(cfg.translateAttributes);
+        this.uiAdvObserveDynamic.checked = Boolean(cfg.observeDynamic);
+        this.uiAdvCache.checked = Boolean(cfg.enableCache);
+        this.uiCacheStatus.textContent = `Cached entries: ${this.cache.size()}`;
+      }
+    }
+    _renderQuotaCards() {
+      const cfg = this.configStore.get();
+      const ptDate = this.quotaStore.ensureToday();
+      const chain = this.configStore.getActiveModelChain();
+      const now = Date.now();
+      this.uiQuotaList.textContent = "";
+      if (cfg.apiKeys.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "gpt-hint";
+        empty.textContent = "No keys saved yet.";
+        this.uiQuotaList.appendChild(empty);
+        return;
+      }
+      for (const k of cfg.apiKeys) {
+        const card = document.createElement("div");
+        card.className = "gpt-card";
+        const top = document.createElement("div");
+        top.className = "gpt-row-inline";
+        const name = document.createElement("strong");
+        name.textContent = `${k.label} (${maskKey(k.key)})`;
+        top.appendChild(name);
+        card.appendChild(top);
+        for (const modelId of chain) {
+          const stat = this.quotaStore.getStat(k.id, modelId);
+          const meta = (cfg.knownModels || []).find((m) => m.id === modelId);
+          const rpdLimit = meta && meta.defaultRpd || 20;
+          const row = document.createElement("div");
+          row.className = "gpt-row-inline";
+          const mSpan = document.createElement("span");
+          mSpan.textContent = `${modelId}: ${stat.requestsToday}/${rpdLimit} req`;
+          const badge = document.createElement("span");
+          if (stat.invalid) {
+            badge.className = "gpt-badge err";
+            badge.textContent = "Invalid Key";
+          } else if (stat.rpdExhaustedDate === ptDate) {
+            badge.className = "gpt-badge err";
+            badge.textContent = "Daily Limit";
+          } else if (stat.rpmCooldownUntil > now) {
+            const sec = Math.ceil((stat.rpmCooldownUntil - now) / 1e3);
+            badge.className = "gpt-badge warn";
+            badge.textContent = `Cooldown ${sec}s`;
+          } else {
+            badge.className = "gpt-badge ok";
+            badge.textContent = "Ready";
+          }
+          row.append(mSpan, badge);
+          card.appendChild(row);
+          if (stat.lastError) {
+            const errHint = document.createElement("div");
+            errHint.className = "gpt-hint";
+            errHint.style.fontSize = "11px";
+            errHint.style.color = "#fca5a5";
+            errHint.textContent = stat.lastError;
+            card.appendChild(errHint);
+          }
+        }
+        this.uiQuotaList.appendChild(card);
+      }
+    }
+    _renderModelChain() {
+      const cfg = this.configStore.get();
+      this.uiModelChainList.textContent = "";
+      cfg.customModelChain.forEach((modelId, idx) => {
+        const row = document.createElement("div");
+        row.className = "gpt-model-row";
+        const lbl = document.createElement("span");
+        lbl.textContent = `${idx + 1}. ${modelId}`;
+        const btns = document.createElement("div");
+        btns.style.display = "flex";
+        btns.style.gap = "4px";
+        const up = document.createElement("button");
+        up.type = "button";
+        up.className = "gpt-btn sm";
+        up.textContent = "↑";
+        up.disabled = idx === 0;
+        up.addEventListener("click", () => {
+          const arr = [...cfg.customModelChain];
+          [arr[idx - 1], arr[idx]] = [arr[idx], arr[idx - 1]];
+          this.configStore.save({ customModelChain: arr, modelPreset: "custom" });
+          this._renderSettingsState();
+        });
+        const down = document.createElement("button");
+        down.type = "button";
+        down.className = "gpt-btn sm";
+        down.textContent = "↓";
+        down.disabled = idx === cfg.customModelChain.length - 1;
+        down.addEventListener("click", () => {
+          const arr = [...cfg.customModelChain];
+          [arr[idx], arr[idx + 1]] = [arr[idx + 1], arr[idx]];
+          this.configStore.save({ customModelChain: arr, modelPreset: "custom" });
+          this._renderSettingsState();
+        });
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "gpt-btn sm danger";
+        del.textContent = "✕";
+        del.disabled = cfg.customModelChain.length <= 1;
+        del.addEventListener("click", () => {
+          const arr = cfg.customModelChain.filter((_, i) => i !== idx);
+          this.configStore.save({ customModelChain: arr, modelPreset: "custom" });
+          this._renderSettingsState();
+        });
+        btns.append(up, down, del);
+        row.append(lbl, btns);
+        this.uiModelChainList.appendChild(row);
+      });
+      this.uiAddModelSelect.textContent = "";
+      for (const m of cfg.knownModels || []) {
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        opt.textContent = `${m.id} (${m.defaultRpd || "?"} RPD)`;
+        this.uiAddModelSelect.appendChild(opt);
+      }
+    }
+    showToast(msg, kind = "info") {
+      if (!this.toastEl) return;
+      this.toastEl.textContent = msg;
+      this.toastEl.className = `gpt-toast show ${kind || "info"}`;
+      if (this.toastTimer) clearTimeout(this.toastTimer);
+      const duration = kind === "error" || kind === "warn" ? 6500 : 3200;
+      this.toastTimer = setTimeout(() => {
+        this.toastEl.classList.remove("show");
+      }, duration);
+    }
+    _registerMenuCommands() {
+      if (typeof GM_registerMenuCommand !== "function") return;
+      try {
+        GM_registerMenuCommand("Translate / Toggle Page", () => {
+          this.translator.toggle();
+        });
+        GM_registerMenuCommand("Open Settings", () => {
+          this.openDrawer();
+        });
+        GM_registerMenuCommand("Show / Hide Floating Button on This Site", () => {
+          const host = location.hostname;
+          const set = new Set(this.configStore.get().hiddenPillHosts);
+          if (set.has(host)) set.delete(host);
+          else set.add(host);
+          this.configStore.save({ hiddenPillHosts: Array.from(set) });
+          this._syncPillVisibility();
+        });
+      } catch (_) {
+      }
+    }
+  };
+
+  // src/main.js
+  function bootstrap() {
+    if (window.top !== window.self) return;
+    if (!document.documentElement) return;
+    const configStore = new ConfigStore();
+    const quotaStore = new QuotaStore();
+    const cache = new TranslationCache(() => configStore.get().cacheMaxEntries);
+    const scheduler = new KeyModelScheduler(configStore, quotaStore);
+    const client = new GeminiClient(configStore, quotaStore, scheduler);
+    let ui = null;
+    const translator = new DomTranslator(configStore, cache, client, {
+      onStateChange: () => {
+        if (ui) {
+          ui.updateProgress(
+            translator.state ? {
+              completed: translator.totalCompleted,
+              total: translator.totalDiscovered,
+              state: translator.state
+            } : { completed: 0, total: 0, state: "idle" }
+          );
+        }
+      },
+      onProgress: (prog) => {
+        if (ui) ui.updateProgress(prog);
+      },
+      onToast: (msg, kind) => {
+        if (ui) ui.showToast(msg, kind);
+      },
+      onRequireKeys: () => {
+        if (ui) ui.openDrawer("keys");
+      }
+    });
+    ui = new TranslatorUI(configStore, quotaStore, cache, client, translator);
+    ui.mount();
+    const cfg = configStore.get();
+    if (cfg.autoTranslateHosts.includes(location.hostname) && cfg.apiKeys.length > 0) {
+      translator.start();
+    }
+  }
+  var isTestEnv = typeof globalThis !== "undefined" && typeof globalThis.__GPT_TEST_HOOK__ === "function";
+  if (isTestEnv) {
+    globalThis.__GPT_TEST_HOOK__({
+      parseApiKeys,
+      getPacificDateString,
+      shouldSkipText,
+      resolveThinkingConfig,
+      buildBatches,
+      serializeInlineBlock,
+      parsePlaceholderTokens,
+      applyInlineBlockTranslation,
+      restoreElementSnapshot,
+      snapshotElementTree,
+      KeyModelScheduler,
+      GeminiClient,
+      TranslationCache,
+      ConfigStore,
+      QuotaStore,
+      DomTranslator,
+      TranslatorUI,
+      extractResponseText,
+      classify429Error,
+      DEFAULT_CONFIG,
+      DEFAULT_KNOWN_MODELS
+    });
+  } else if (typeof window !== "undefined" && typeof document !== "undefined") {
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", bootstrap, { once: true });
+    } else {
+      bootstrap();
+    }
+  }
+})();

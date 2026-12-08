@@ -1,0 +1,1226 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { JSDOM } from 'jsdom';
+
+const SCRIPT_PATH = fileURLToPath(new URL('./dist/gemini-page-translator.user.js', import.meta.url));
+
+function readBundle() {
+  return fs.readFileSync(SCRIPT_PATH, 'utf8');
+}
+
+function loadUserscriptInJsdom(
+  html = '<!doctype html><html><head><title>Test Page</title></head><body></body></html>',
+  opts = {}
+) {
+  const dom = new JSDOM(html, {
+    url: opts.url || 'https://example.com/',
+    runScripts: 'outside-only',
+  });
+  const { window } = dom;
+  const { document } = window;
+  const gmStore = opts.gmStore || new Map();
+  let gmRequestHandler = null;
+  let exported = null;
+
+  if (!window.AbortController) {
+    window.AbortController = globalThis.AbortController;
+  }
+
+  window.GM_getValue = (k, def) => (gmStore.has(k) ? gmStore.get(k) : def);
+  window.GM_setValue = (k, v) => gmStore.set(k, v);
+  window.GM_deleteValue = (k) => gmStore.delete(k);
+  window.GM_registerMenuCommand = opts.onRegisterMenu || (() => {});
+  window.GM_xmlhttpRequest = (reqOpts) => {
+    if (gmRequestHandler) {
+      return gmRequestHandler(reqOpts);
+    }
+    if (reqOpts.onerror) reqOpts.onerror({ error: 'No mock handler' });
+    return { abort() {} };
+  };
+
+  if (!opts.runBootstrap) {
+    window.__GPT_TEST_HOOK__ = (api) => {
+      exported = api;
+    };
+  }
+
+  const bundleCode = readBundle();
+  window.eval(bundleCode);
+
+  if (!opts.runBootstrap) {
+    assert.ok(exported, 'Test hook should export internals');
+  }
+
+  return {
+    api: exported,
+    dom,
+    window,
+    document,
+    gmStore,
+    bundleCode,
+    setRequestHandler: (fn) => {
+      gmRequestHandler = fn;
+    },
+  };
+}
+
+// ============================================================================
+// 0. ESM SOURCE MODULES
+// ============================================================================
+describe('ESM source modules', () => {
+  it('imports all 11 ESM source modules in src/ cleanly with expected exports', async () => {
+    const expected = {
+      './src/constants.js': [
+        'STORAGE_KEYS',
+        'GEMINI_API_BASE',
+        'DEFAULT_KNOWN_MODELS',
+        'MODEL_PRESETS',
+        'DEFAULT_CONFIG',
+        'TARGET_LANGUAGES',
+      ],
+      './src/utils.js': [
+        'fnv1a32',
+        'hashPair',
+        'deriveKeyId',
+        'maskKey',
+        'parseApiKeys',
+        'formatApiKeysText',
+        'getPacificDateString',
+        'escapeXmlText',
+        'unescapeXmlText',
+        'gmGet',
+        'gmSet',
+        'gmDelete',
+      ],
+      './src/storage.js': ['ConfigStore', 'QuotaStore', 'TranslationCache'],
+      './src/scheduler.js': [
+        'KeyModelScheduler',
+        'resolveThinkingConfig',
+        'SAFETY_BLOCK_REASONS',
+        'extractResponseText',
+        'classify429Error',
+        'parseRetryDelayMs',
+        'gmRequestPromise',
+      ],
+      './src/gemini-client.js': ['GeminiClient'],
+      './src/lang-detect.js': ['shouldSkipText', 'ENGLISH_COMMON_WORDS', 'FOREIGN_LATIN_STOPWORDS'],
+      './src/inline-blocks.js': [
+        'serializeInlineBlock',
+        'parsePlaceholderTokens',
+        'applyInlineBlockTranslation',
+        'restoreElementSnapshot',
+        'snapshotElementTree',
+        'buildBatches',
+      ],
+      './src/dom-translator.js': ['DomTranslator'],
+      './src/ui-styles.js': ['UI_CSS'],
+      './src/ui.js': ['TranslatorUI'],
+      './src/main.js': ['bootstrap'],
+    };
+
+    for (const [relPath, names] of Object.entries(expected)) {
+      const mod = await import(new URL(relPath, import.meta.url).href);
+      for (const name of names) {
+        assert.ok(mod[name] !== undefined, `Expected export ${name} from ${relPath}`);
+      }
+    }
+  });
+});
+
+// ============================================================================
+// 1. METADATA, CONFIG, QUOTA & CACHE
+// ============================================================================
+describe('Metadata, Config, Quota & Cache', () => {
+  it('contains required Tampermonkey metadata directives at top of bundle', () => {
+    const code = readBundle();
+    assert.ok(code.startsWith('// ==UserScript=='), 'Userscript header must start at line 1');
+    assert.match(code, /@grant\s+GM_xmlhttpRequest/);
+    assert.match(code, /@grant\s+GM_getValue/);
+    assert.match(code, /@grant\s+GM_setValue/);
+    assert.match(code, /@grant\s+GM_deleteValue/);
+    assert.match(code, /@grant\s+GM_registerMenuCommand/);
+    assert.match(code, /@connect\s+generativelanguage\.googleapis\.com/);
+    assert.match(code, /@noframes/);
+    assert.match(code, /@match\s+\*:\/\/\*\/\*/);
+    assert.match(
+      code,
+      /@updateURL\s+https:\/\/raw\.githubusercontent\.com\/mm541\/gemini-page-translator\/main\/dist\/gemini-page-translator\.user\.js/
+    );
+    assert.match(
+      code,
+      /@downloadURL\s+https:\/\/raw\.githubusercontent\.com\/mm541\/gemini-page-translator\/main\/dist\/gemini-page-translator\.user\.js/
+    );
+  });
+
+  it('parses API keys (bare, labeled, piped, comments, blank lines, dedup)', (t) => {
+    const { api, dom } = loadUserscriptInJsdom();
+    t.after(() => dom.window.close());
+
+    const parsed = api.parseApiKeys(`
+      # My personal accounts
+      AIzaBareKey1111111111111111
+
+      Acc2: AIzaLabeledKey2222222222
+      Acc3 | AIzaPipeKey333333333333
+
+      # Duplicate key below should be ignored
+      Dup: AIzaBareKey1111111111111111
+    `);
+    assert.equal(parsed.length, 3);
+    assert.equal(parsed[0].key, 'AIzaBareKey1111111111111111');
+    assert.equal(parsed[0].label, 'Key 1');
+    assert.equal(parsed[1].label, 'Acc2');
+    assert.equal(parsed[1].key, 'AIzaLabeledKey2222222222');
+    assert.equal(parsed[2].label, 'Acc3');
+    assert.equal(parsed[2].key, 'AIzaPipeKey333333333333');
+    assert.ok(parsed[0].id.startsWith('k_'));
+  });
+
+  it('computes Pacific date & resets daily quota across midnight PT', (t) => {
+    const { api, gmStore, dom } = loadUserscriptInJsdom();
+    t.after(() => dom.window.close());
+
+    const beforeMidnight = new Date('2026-12-08T07:59:59Z');
+    const afterMidnight = new Date('2026-12-08T08:00:01Z');
+    assert.equal(api.getPacificDateString(beforeMidnight), '2026-12-07');
+    assert.equal(api.getPacificDateString(afterMidnight), '2026-12-08');
+
+    let fakeNow = beforeMidnight.getTime();
+    const qs = new api.QuotaStore(() => fakeNow);
+    qs.recordSuccess('k_1', 'gemini-4-hydrogen');
+    qs.recordRpdExhausted('k_1', 'gemini-4-hydrogen', 'Daily quota hit');
+    assert.equal(qs.getStat('k_1', 'gemini-4-hydrogen').rpdExhaustedDate, '2026-12-07');
+    assert.equal(qs.getStat('k_1', 'gemini-4-hydrogen').requestsToday, 1);
+
+    fakeNow = afterMidnight.getTime();
+    const qsAfter = new api.QuotaStore(() => fakeNow);
+    const statAfter = qsAfter.getStat('k_1', 'gemini-4-hydrogen');
+    assert.equal(statAfter.requestsToday, 0);
+    assert.equal(statAfter.rpdExhaustedDate, null);
+    assert.ok(gmStore.has('gpt_quota_v1'));
+  });
+
+  it('migrates v1/v2 -> v3 config while preserving user keys and preset', (t) => {
+    const gmStore = new Map();
+    gmStore.set('gpt_config_v1', {
+      apiKeys: [{ id: 'k_abc', key: 'AIzaTestMigrated', label: 'Main' }],
+      targetLang: 'English',
+      batchMaxChars: 4500,
+      batchMaxItems: 35,
+      concurrency: 2,
+      translateAttributes: true,
+      modelPreset: 'quality',
+    });
+    const { api, dom } = loadUserscriptInJsdom(undefined, { gmStore });
+    t.after(() => dom.window.close());
+
+    const cfgStore = new api.ConfigStore();
+    const cfg = cfgStore.get();
+    assert.equal(cfg.configVersion, 3);
+    assert.equal(cfg.apiKeys.length, 1);
+    assert.equal(cfg.apiKeys[0].key, 'AIzaTestMigrated');
+    assert.equal(cfg.modelPreset, 'quality');
+    assert.equal(cfg.batchMaxChars, 24000);
+    assert.equal(cfg.batchMaxItems, 250);
+    assert.equal(cfg.concurrency, 1);
+    assert.equal(cfg.translateAttributes, false);
+    assert.equal(cfg.observeDynamic, false);
+  });
+
+  it('migrates QuotaStore v1 -> v2 clearing stale flags & clearKeyInvalid resets key health', (t) => {
+    const { api, gmStore, dom } = loadUserscriptInJsdom();
+    t.after(() => dom.window.close());
+
+    const todayPt = api.getPacificDateString();
+    gmStore.set('gpt_quota_v1', {
+      ptDate: todayPt,
+      rrIndex: { 'gemini-3.5-flash-lite': 1 },
+      stats: {
+        'k_abc::gemini-3.5-flash-lite': {
+          requestsToday: 20,
+          rpmCooldownUntil: Date.now() + 60000,
+          rpdExhaustedDate: todayPt,
+          invalid: true,
+          consecutive429: 3,
+          last429At: Date.now(),
+          lastError: 'Stale error',
+          lastUsedAt: Date.now(),
+        },
+      },
+    });
+
+    const qs = new api.QuotaStore();
+    const migratedStat = qs.getStat('k_abc', 'gemini-3.5-flash-lite');
+    assert.equal(migratedStat.invalid, false);
+    assert.equal(migratedStat.rpdExhaustedDate, null);
+    assert.equal(migratedStat.requestsToday, 0);
+
+    qs.markKeyInvalid('k_abc', ['gemini-3.5-flash-lite'], 'Bad key');
+    assert.equal(qs.getStat('k_abc', 'gemini-3.5-flash-lite').invalid, true);
+    qs.clearKeyInvalid(['k_abc']);
+    assert.equal(qs.getStat('k_abc', 'gemini-3.5-flash-lite').invalid, false);
+    assert.equal(qs.getStat('k_abc', 'gemini-3.5-flash-lite').lastError, '');
+  });
+
+  it('handles persistent LRU cache hit/miss, lang/style isolation, and eviction', (t) => {
+    const { api, dom } = loadUserscriptInJsdom();
+    t.after(() => dom.window.close());
+
+    const cache = new api.TranslationCache(() => 100);
+    cache.set('English', 'natural', 'Hola', 'Hello');
+    assert.equal(cache.get('English', 'natural', 'Hola'), 'Hello');
+    assert.equal(cache.get('English', 'literal', 'Hola'), null);
+    assert.equal(cache.get('Hindi', 'natural', 'Hola'), null);
+
+    for (let i = 0; i < 120; i++) {
+      cache.set('English', 'natural', `item_${i}`, `tr_${i}`);
+    }
+    assert.equal(cache.size(), 100);
+    assert.equal(cache.get('English', 'natural', 'item_0'), null);
+    assert.equal(cache.get('English', 'natural', 'item_119'), 'tr_119');
+  });
+
+  it('round-trips Config JSON export/import', (t) => {
+    const { api, dom } = loadUserscriptInJsdom();
+    t.after(() => dom.window.close());
+
+    const cfg1 = new api.ConfigStore();
+    cfg1.save({
+      apiKeys: api.parseApiKeys('Main: AIzaTest123456'),
+      targetLang: 'Hindi',
+      displayMode: 'bilingual',
+      modelPreset: 'quality',
+      autoTranslateHosts: ['news.ycombinator.com'],
+    });
+    const exported = cfg1.exportJson();
+
+    const { api: api2, dom: dom2 } = loadUserscriptInJsdom();
+    t.after(() => dom2.window.close());
+    const cfg2 = new api2.ConfigStore();
+    const imported = cfg2.importJson(exported);
+    assert.equal(imported.apiKeys.length, 1);
+    assert.equal(imported.apiKeys[0].key, 'AIzaTest123456');
+    assert.equal(imported.targetLang, 'Hindi');
+    assert.equal(imported.displayMode, 'bilingual');
+    assert.equal(imported.modelPreset, 'quality');
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(imported.autoTranslateHosts)),
+      ['news.ycombinator.com']
+    );
+  });
+});
+
+// ============================================================================
+// 2. SCHEDULER & GEMINI CLIENT
+// ============================================================================
+describe('Scheduler & GeminiClient', () => {
+  it('rotates across 3 keys in round-robin & spreads concurrent in-flight slots', (t) => {
+    const { api, dom } = loadUserscriptInJsdom();
+    t.after(() => dom.window.close());
+
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({
+      apiKeys: api.parseApiKeys('K1: key1\nK2: key2\nK3: key3'),
+      modelPreset: 'balanced',
+    });
+    const qs = new api.QuotaStore();
+    const sched = new api.KeyModelScheduler(cfgStore, qs);
+
+    const s1 = sched.acquireSlot();
+    const s2 = sched.acquireSlot();
+    const s3 = sched.acquireSlot();
+    assert.deepEqual(
+      JSON.parse(JSON.stringify([s1.keyObj.key, s2.keyObj.key, s3.keyObj.key])),
+      ['key1', 'key2', 'key3']
+    );
+
+    const s4 = sched.acquireSlot();
+    assert.equal(s4.keyObj.key, 'key1');
+
+    sched.releaseSlot(s1.pairKey);
+    sched.releaseSlot(s2.pairKey);
+    sched.releaseSlot(s3.pairKey);
+    sched.releaseSlot(s4.pairKey);
+
+    const seq = [sched.acquireSlot(), sched.acquireSlot(), sched.acquireSlot()];
+    assert.equal(new Set(seq.map((s) => s.keyObj.key)).size, 3);
+  });
+
+  it('cascades model waterfall (gemini-4-hydrogen -> gemini-3.8-flash -> gemini-3.5-flash-lite)', (t) => {
+    const { api, dom } = loadUserscriptInJsdom();
+    t.after(() => dom.window.close());
+
+    const now = 1_700_000_000_000;
+    const cfgStore = new api.ConfigStore();
+    const keys = api.parseApiKeys('K1: key1\nK2: key2');
+    cfgStore.save({ apiKeys: keys, modelPreset: 'quality' });
+    const qs = new api.QuotaStore(() => now);
+    const sched = new api.KeyModelScheduler(cfgStore, qs, () => now);
+
+    assert.equal(sched.acquireSlot().modelId, 'gemini-4-hydrogen');
+
+    qs.recordRpdExhausted(keys[0].id, 'gemini-4-hydrogen', 'PerDay');
+    qs.recordRpdExhausted(keys[1].id, 'gemini-4-hydrogen', 'PerDay');
+    const next1 = sched.acquireSlot();
+    assert.equal(next1.modelId, 'gemini-3.8-flash');
+    sched.releaseSlot(next1.pairKey);
+
+    qs.recordRpdExhausted(keys[0].id, 'gemini-3.8-flash', 'PerDay');
+    qs.recordRpdExhausted(keys[1].id, 'gemini-3.8-flash', 'PerDay');
+    const next2 = sched.acquireSlot();
+    assert.equal(next2.modelId, 'gemini-3.5-flash-lite');
+  });
+
+  it('handles 401 invalid key, 400 thinkingConfig downgrade, and 429 RPD exhaustion', async (t) => {
+    const { api, dom, setRequestHandler } = loadUserscriptInJsdom();
+    t.after(() => dom.window.close());
+
+    const cfgStore = new api.ConfigStore();
+    const keys = api.parseApiKeys('K1: badkey\nK2: goodkey');
+    cfgStore.save({ apiKeys: keys, modelPreset: 'balanced' });
+    const qs = new api.QuotaStore();
+    const sched = new api.KeyModelScheduler(cfgStore, qs);
+    const client = new api.GeminiClient(cfgStore, qs, sched);
+
+    const calls = [];
+    setRequestHandler((opts) => {
+      const apiKey = opts.headers['x-goog-api-key'];
+      const body = JSON.parse(opts.data);
+      calls.push({ apiKey, thinking: body.generationConfig.thinkingConfig });
+
+      if (apiKey === 'badkey') {
+        opts.onload({
+          status: 401,
+          responseText: JSON.stringify({ error: { message: 'API_KEY_INVALID' } }),
+        });
+        return { abort() {} };
+      }
+
+      if (
+        body.generationConfig.thinkingConfig &&
+        body.generationConfig.thinkingConfig.thinkingLevel === 'MINIMAL'
+      ) {
+        opts.onload({
+          status: 400,
+          responseText: JSON.stringify({
+            error: { message: 'thinkingLevel MINIMAL is not supported by this model' },
+          }),
+        });
+        return { abort() {} };
+      }
+
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: {
+                parts: [
+                  { thought: true, text: 'internal reasoning should be ignored' },
+                  { text: '```json\n{"translations":[{"id":0,"text":"Hello"}]}\n```' },
+                ],
+              },
+            },
+          ],
+        }),
+      });
+      return { abort() {} };
+    });
+
+    const res = await client.translateBatch([{ id: 1, text: 'Hola' }], 'Title');
+    assert.equal(res.get(1), 'Hello');
+    assert.equal(calls.length, 3);
+    assert.equal(calls[0].apiKey, 'badkey');
+    assert.equal(calls[1].thinking.thinkingLevel, 'MINIMAL');
+    assert.equal(calls[2].thinking.thinkingLevel, 'LOW');
+    assert.equal(qs.getStat(keys[0].id, 'gemini-3.5-flash-lite').invalid, true);
+    assert.equal(qs.getStat(keys[1].id, 'gemini-3.5-flash-lite').invalid, false);
+
+    setRequestHandler((opts) => {
+      opts.onload({
+        status: 429,
+        responseHeaders: 'retry-after: 12',
+        responseText: JSON.stringify({
+          error: { message: 'Quota exceeded for quota metric GenerateContentRequestsPerDay' },
+        }),
+      });
+      return { abort() {} };
+    });
+    await assert.rejects(
+      () => client.translateBatch([{ id: 2, text: 'Bonjour' }], 'Title'),
+      /quota|invalid/i
+    );
+    assert.equal(
+      qs.getStat(keys[1].id, 'gemini-3.5-flash-lite').rpdExhaustedDate,
+      api.getPacificDateString()
+    );
+  });
+
+  it('splits batch on MAX_TOKENS and truncated JSON SyntaxError', async (t) => {
+    const { api, dom, setRequestHandler } = loadUserscriptInJsdom();
+    t.after(() => dom.window.close());
+
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({ apiKeys: api.parseApiKeys('K1: key1'), modelPreset: 'balanced' });
+    const qs = new api.QuotaStore();
+    const sched = new api.KeyModelScheduler(cfgStore, qs);
+    const client = new api.GeminiClient(cfgStore, qs, sched);
+
+    setRequestHandler((opts) => {
+      const reqBody = JSON.parse(opts.data);
+      const items = JSON.parse(reqBody.contents[0].parts[0].text).items;
+      if (items.length > 1) {
+        opts.onload({
+          status: 200,
+          responseText: JSON.stringify({
+            candidates: [
+              {
+                finishReason: 'MAX_TOKENS',
+                content: { parts: [{ text: '{"translations":[{"id":0,"text":"trun' }] },
+              },
+            ],
+          }),
+        });
+        return { abort() {} };
+      }
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: {
+                parts: [
+                  { thought: true, text: 'thinking...' },
+                  {
+                    text: JSON.stringify({
+                      translations: [{ id: 0, text: `EN:${items[0].text}` }],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      });
+      return { abort() {} };
+    });
+
+    const out = await client.translateBatch(
+      [
+        { id: 10, text: 'A' },
+        { id: 20, text: 'B' },
+      ],
+      'Doc'
+    );
+    assert.equal(out.get(10), 'EN:A');
+    assert.equal(out.get(20), 'EN:B');
+
+    // Also verify SyntaxError with STOP finishReason splits cleanly
+    setRequestHandler((opts) => {
+      const reqBody = JSON.parse(opts.data);
+      const items = JSON.parse(reqBody.contents[0].parts[0].text).items;
+      if (items.length > 1) {
+        opts.onload({
+          status: 200,
+          responseText: JSON.stringify({
+            candidates: [
+              { finishReason: 'STOP', content: { parts: [{ text: '{"translations":[{"id":0,"text":"broken' }] } },
+            ],
+          }),
+        });
+        return { abort() {} };
+      }
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: {
+                parts: [{ text: JSON.stringify({ translations: [{ id: 0, text: `OK:${items[0].text}` }] }) }],
+              },
+            },
+          ],
+        }),
+      });
+      return { abort() {} };
+    });
+
+    const out2 = await client.translateBatch(
+      [
+        { id: 5, text: 'Premier' },
+        { id: 9, text: 'Deuxième' },
+      ],
+      'Title'
+    );
+    assert.equal(out2.get(5), 'OK:Premier');
+    assert.equal(out2.get(9), 'OK:Deuxième');
+  });
+
+  it('remaps non-contiguous caller IDs to 0..N-1 & handles 1-based / positional responses', async (t) => {
+    const { api, dom, setRequestHandler } = loadUserscriptInJsdom();
+    t.after(() => dom.window.close());
+
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({ apiKeys: api.parseApiKeys('K1: key1') });
+    const quotaStore = new api.QuotaStore();
+    const sched = new api.KeyModelScheduler(cfgStore, quotaStore);
+    const client = new api.GeminiClient(cfgStore, quotaStore, sched);
+
+    let sentWireIds = [];
+    setRequestHandler((opts) => {
+      const reqBody = JSON.parse(opts.data);
+      assert.equal(reqBody.generationConfig.maxOutputTokens, 60000);
+      const items = JSON.parse(reqBody.contents[0].parts[0].text).items;
+      sentWireIds = items.map((it) => it.id);
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      translations: [
+                        { id: 1, text: 'Zero' },
+                        { id: 2, text: 'One' },
+                        { id: 3, text: 'Two' },
+                      ],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      });
+      return { abort() {} };
+    });
+
+    const out = await client.translateBatch(
+      [
+        { id: 251, text: 'Zéro' },
+        { id: 10, text: 'Un' },
+        { id: 42, text: 'Deux' },
+      ],
+      'Title'
+    );
+    assert.deepEqual(JSON.parse(JSON.stringify(sentWireIds)), [0, 1, 2]);
+    assert.equal(out.get(251), 'Zero');
+    assert.equal(out.get(10), 'One');
+    assert.equal(out.get(42), 'Two');
+  });
+
+  it('surfaces real non-quota API error (404) instead of fake quota message', async (t) => {
+    const { api, dom, setRequestHandler } = loadUserscriptInJsdom();
+    t.after(() => dom.window.close());
+
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({ apiKeys: api.parseApiKeys('K1: key1'), modelPreset: 'balanced' });
+    const quotaStore = new api.QuotaStore();
+    const sched = new api.KeyModelScheduler(cfgStore, quotaStore);
+    const client = new api.GeminiClient(cfgStore, quotaStore, sched);
+
+    setRequestHandler((opts) => {
+      opts.onload({
+        status: 404,
+        responseText: JSON.stringify({
+          error: { message: 'models/gemini-3.5-flash-lite is not found for API version v1beta' },
+        }),
+      });
+      return { abort() {} };
+    });
+
+    await assert.rejects(
+      () => client.translateBatch([{ id: 1, text: '你好' }], 'Title'),
+      (err) => {
+        assert.match(err.message, /404.*not found/i);
+        assert.doesNotMatch(err.message, /All API keys and fallback models have reached their quota/i);
+        return true;
+      }
+    );
+  });
+
+  it('classifies 429 RPM vs RPD via QuotaFailure details and retries RPM', async (t) => {
+    const { api, dom, setRequestHandler } = loadUserscriptInJsdom();
+    t.after(() => dom.window.close());
+
+    const rpmErr = {
+      error: {
+        message: 'Quota exceeded for quota metric',
+        details: [
+          {
+            violations: [
+              {
+                quotaMetric: 'generativelanguage.googleapis.com/generate_content_free_tier_requests',
+                quotaId: 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier',
+              },
+            ],
+          },
+        ],
+      },
+    };
+    assert.equal(api.classify429Error(rpmErr, rpmErr.error.message), 'RPM');
+
+    const rpdErr = {
+      error: {
+        message: 'Quota exceeded for quota metric',
+        details: [
+          {
+            violations: [
+              {
+                quotaMetric: 'generativelanguage.googleapis.com/generate_content_free_tier_requests',
+                quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier',
+              },
+            ],
+          },
+        ],
+      },
+    };
+    assert.equal(api.classify429Error(rpdErr, rpdErr.error.message), 'RPD');
+
+    const cfgStore = new api.ConfigStore();
+    const keys = api.parseApiKeys('K1: key1');
+    cfgStore.save({ apiKeys: keys, modelPreset: 'balanced' });
+    const quotaStore = new api.QuotaStore();
+    const sched = new api.KeyModelScheduler(cfgStore, quotaStore);
+    const client = new api.GeminiClient(cfgStore, quotaStore, sched);
+
+    let attempt = 0;
+    setRequestHandler((opts) => {
+      attempt += 1;
+      if (attempt === 1) {
+        opts.onload({
+          status: 429,
+          responseHeaders: 'retry-after: 1',
+          responseText: JSON.stringify({
+            error: {
+              message: 'Rate limit exceeded',
+              details: [
+                { retryDelay: '1s' },
+                { violations: [{ quotaId: 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier' }] },
+              ],
+            },
+          }),
+        });
+        return { abort() {} };
+      }
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: { parts: [{ text: JSON.stringify({ translations: [{ id: 0, text: 'Hello' }] }) }] },
+            },
+          ],
+        }),
+      });
+      return { abort() {} };
+    });
+
+    const out = await client.translateBatch([{ id: 1, text: '你好' }], 'Title');
+    assert.equal(attempt, 2);
+    assert.equal(out.get(1), 'Hello');
+    assert.equal(quotaStore.getStat(keys[0].id, 'gemini-3.5-flash-lite').rpdExhaustedDate, null);
+  });
+
+  it('sends BLOCK_NONE safetySettings and splits safety-blocked batches cleanly', async (t) => {
+    const { api, dom, setRequestHandler } = loadUserscriptInJsdom();
+    t.after(() => dom.window.close());
+
+    const cfgStore = new api.ConfigStore();
+    const keys = api.parseApiKeys('K1: key1');
+    cfgStore.save({ apiKeys: keys, modelPreset: 'balanced' });
+    const quotaStore = new api.QuotaStore();
+    const sched = new api.KeyModelScheduler(cfgStore, quotaStore);
+    const client = new api.GeminiClient(cfgStore, quotaStore, sched);
+
+    setRequestHandler((opts) => {
+      const body = JSON.parse(opts.data);
+      assert.ok(Array.isArray(body.safetySettings));
+      assert.equal(body.safetySettings[0].threshold, 'BLOCK_NONE');
+
+      const items = JSON.parse(body.contents[0].parts[0].text).items;
+      if (items.some((it) => it.text === 'BAD_NOVEL_LINE')) {
+        opts.onload({
+          status: 200,
+          responseText: JSON.stringify({
+            promptFeedback: { blockReason: 'PROHIBITED_CONTENT' },
+          }),
+        });
+        return { abort() {} };
+      }
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      translations: items.map((it) => ({ id: it.id, text: `EN:${it.text}` })),
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      });
+      return { abort() {} };
+    });
+
+    const out = await client.translateBatch(
+      [
+        { id: 1, text: '第一行' },
+        { id: 2, text: 'BAD_NOVEL_LINE' },
+        { id: 3, text: '第三行' },
+      ],
+      'Novel'
+    );
+    assert.equal(out.get(1), 'EN:第一行');
+    assert.equal(out.has(2), false);
+    assert.equal(out.get(3), 'EN:第三行');
+    const st = quotaStore.getStat(keys[0].id, 'gemini-3.5-flash-lite');
+    assert.equal(st.invalid, false);
+    assert.equal(st.rpdExhaustedDate, null);
+  });
+});
+
+// ============================================================================
+// 3. LANGUAGE DETECTION
+// ============================================================================
+describe('Language detection heuristic', () => {
+  it('skips English, URLs, numbers while keeping foreign scripts and Latin languages', (t) => {
+    const { api, dom } = loadUserscriptInJsdom();
+    t.after(() => dom.window.close());
+
+    assert.equal(api.shouldSkipText('   123.45 %  ', 'English', 'ja', true), true);
+    assert.equal(api.shouldSkipText('https://example.com/abc', 'English', 'ja', true), true);
+    assert.equal(
+      api.shouldSkipText('This is a complete English sentence about settings.', 'English', 'en', true),
+      true
+    );
+    assert.equal(api.shouldSkipText('Home', 'English', '', true), true);
+    assert.equal(api.shouldSkipText('こんにちは世界', 'English', 'ja', true), false);
+    assert.equal(api.shouldSkipText('यह एक परीक्षण है', 'English', 'hi', true), false);
+    assert.equal(api.shouldSkipText('مرحبا بالعالم', 'English', 'ar', true), false);
+    assert.equal(api.shouldSkipText('Привет мир', 'English', 'ru', true), false);
+    assert.equal(api.shouldSkipText('Esta es una página de prueba para todos.', 'English', 'es', true), false);
+    assert.equal(api.shouldSkipText('Bonjour tout le monde, comment ça va ?', 'English', 'fr', true), false);
+    assert.equal(api.shouldSkipText('Das ist eine gute Seite für alle.', 'English', 'de', true), false);
+    assert.equal(api.shouldSkipText('Ini adalah halaman untuk semua orang.', 'English', 'id', true), false);
+    assert.equal(api.shouldSkipText('Home', 'English', 'fr', true), false);
+    assert.equal(
+      api.shouldSkipText('You can read more about this in the settings page.', 'English', 'fr', true),
+      true
+    );
+  });
+});
+
+// ============================================================================
+// 4. REAL JSDOM DOM TRANSLATION, CSS VISIBILITY, SHADOW DOM UI & BOOTSTRAP
+// ============================================================================
+describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap', () => {
+  it('serializes inline blocks, reorders preserving DOM element references, restores snapshots, and supports bilingual & opaque fallbacks', (t) => {
+    const { api, dom, document } = loadUserscriptInJsdom(
+      '<!doctype html><html><body><p id="target">Click <a href="/go" class="cta"><b>here</b></a> for <code>x()</code> &lt;more&gt;</p></body></html>'
+    );
+    t.after(() => dom.window.close());
+
+    const p = document.getElementById('target');
+    const a = p.querySelector('a');
+    const codeEl = p.querySelector('code');
+
+    const unit = api.serializeInlineBlock(p);
+    assert.ok(unit);
+    assert.equal(unit.serialized, 'Click <0><1>here</1></0> for <2/> &lt;more&gt;');
+
+    const snapshots = new WeakMap();
+    const res = api.applyInlineBlockTranslation(
+      unit,
+      'Para <2/> &lt;más&gt; haz clic <0><1>aquí</1></0>',
+      'replace',
+      document,
+      snapshots
+    );
+    assert.equal(res.ok, true);
+    assert.equal(res.fallback, false);
+    assert.equal(p.contains(a), true, 'Original <a> element instance must remain in DOM');
+    assert.equal(a.getAttribute('href'), '/go');
+    assert.equal(p.contains(codeEl), true);
+    assert.equal(p.textContent, 'Para x() <más> haz clic aquí');
+
+    api.restoreElementSnapshot(p, snapshots.get(p));
+    assert.equal(p.textContent, 'Click here for x() <more>');
+
+    const biRes = api.applyInlineBlockTranslation(
+      unit,
+      'Para <2/> &lt;más&gt; haz clic <0><1>aquí</1></0>',
+      'bilingual',
+      document,
+      snapshots
+    );
+    assert.equal(biRes.ok, true);
+    const biSpan = p.querySelector('[data-gpt-bilingual="1"]');
+    assert.ok(biSpan);
+    assert.equal(a.textContent, 'here');
+
+    // Malformed tag / missing opaque tag must safely reject without mutating
+    const childCountBefore = p.childNodes.length;
+    const badRes = api.applyInlineBlockTranslation(
+      unit,
+      'Broken <0>tag without opaque and <99>unknown</99>',
+      'replace',
+      document,
+      snapshots
+    );
+    assert.equal(badRes.ok, false);
+    assert.equal(badRes.fallback, true);
+    assert.equal(p.childNodes.length, childCountBefore);
+
+    // Empty paired opaque tag <2></2> must be accepted equivalently to <2/>
+    const parsedEmptyOpaque = api.parsePlaceholderTokens(
+      'See <0><1>link</1></0> <2></2>',
+      unit.nodeMap
+    );
+    assert.ok(Array.isArray(parsedEmptyOpaque));
+
+    const rejectedNonEmptyOpaque = api.parsePlaceholderTokens(
+      'See <0><1>link</1></0> <2>oops</2>',
+      unit.nodeMap
+    );
+    assert.equal(rejectedNonEmptyOpaque, null);
+  });
+
+  it('respects batchMaxChars and batchMaxItems in buildBatches', (t) => {
+    const { api, dom } = loadUserscriptInJsdom();
+    t.after(() => dom.window.close());
+
+    const units = [
+      { id: 1, text: 'a'.repeat(40) },
+      { id: 2, text: 'b'.repeat(40) },
+      { id: 3, text: 'c'.repeat(40) },
+      { id: 4, text: 'd'.repeat(10) },
+      { id: 5, text: 'e'.repeat(10) },
+    ];
+    const byChars = api.buildBatches(units, 85, 10);
+    assert.equal(byChars.length, 2);
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(byChars.map((b) => b.map((u) => u.id)))),
+      [[1, 2], [3, 4, 5]]
+    );
+
+    const byItems = api.buildBatches(units, 10000, 2);
+    assert.equal(byItems.length, 3);
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(byItems.map((b) => b.length))),
+      [2, 2, 1]
+    );
+  });
+
+  it('skips hidden elements via real CSS rules, inline display:none, hidden attr, and visibility:hidden', (t) => {
+    const { api, dom, document } = loadUserscriptInJsdom(`
+      <!doctype html>
+      <html>
+        <head><style>.css-hidden { display: none; }</style></head>
+        <body>
+          <div class="css-hidden"><p>Menu CSS caché</p></div>
+          <div style="display: none"><p>Menu inline caché</p></div>
+          <p hidden>Texte caché</p>
+          <p style="visibility: hidden">Invisible</p>
+          <p>Visible texte</p>
+        </body>
+      </html>
+    `);
+    t.after(() => dom.window.close());
+
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({ apiKeys: api.parseApiKeys('K1: key1') });
+    const quotaStore = new api.QuotaStore();
+    const cache = new api.TranslationCache(() => 100);
+    const sched = new api.KeyModelScheduler(cfgStore, quotaStore);
+    const client = new api.GeminiClient(cfgStore, quotaStore, sched);
+    const translator = new api.DomTranslator(cfgStore, cache, client);
+
+    translator._scanRoot(document.body);
+    assert.equal(translator.pendingQueue.length, 1);
+    assert.equal(translator.pendingQueue[0].text, 'Visible texte');
+  });
+
+  it('discovers text & attributes cleanly when translateAttributes=true', (t) => {
+    const { api, dom, document } = loadUserscriptInJsdom(
+      '<!doctype html><html><body><section><p>Bonjour tout le monde</p><input placeholder="Rechercher ici"></section></body></html>'
+    );
+    t.after(() => dom.window.close());
+
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({
+      apiKeys: api.parseApiKeys('K1: key1'),
+      translateAttributes: true,
+      skipSameLang: true,
+    });
+    const quotaStore = new api.QuotaStore();
+    const cache = new api.TranslationCache(() => 100);
+    const sched = new api.KeyModelScheduler(cfgStore, quotaStore);
+    const client = new api.GeminiClient(cfgStore, quotaStore, sched);
+    const translator = new api.DomTranslator(cfgStore, cache, client);
+
+    translator._scanRoot(document.body);
+    assert.equal(translator.pendingQueue.length, 2);
+    assert.equal(translator.pendingQueue[0].kind, 'text');
+    assert.equal(translator.pendingQueue[0].text, 'Bonjour tout le monde');
+    assert.equal(translator.pendingQueue[1].kind, 'attr');
+    assert.equal(translator.pendingQueue[1].attr, 'placeholder');
+    assert.equal(translator.pendingQueue[1].text, 'Rechercher ici');
+  });
+
+  it('deduplicates 60 repeating DOM nodes + title into 1 single API call', async (t) => {
+    const phrases = ['Répondre', 'Partager', 'Lire la suite', 'Paramètres', 'Accueil', 'Connexion'];
+    const pHtml = Array.from({ length: 60 }, (_, i) => `<p>${phrases[i % phrases.length]}</p>`).join('');
+    const { api, dom, document, setRequestHandler } = loadUserscriptInJsdom(
+      `<!doctype html><html><head><title>Page de test</title></head><body>${pHtml}</body></html>`
+    );
+    t.after(() => dom.window.close());
+
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({ apiKeys: api.parseApiKeys('K1: key1'), enableCache: false });
+    const quotaStore = new api.QuotaStore();
+    const cache = new api.TranslationCache(() => 100);
+    const sched = new api.KeyModelScheduler(cfgStore, quotaStore);
+    const client = new api.GeminiClient(cfgStore, quotaStore, sched);
+
+    let doneResolve;
+    const donePromise = new Promise((r) => {
+      doneResolve = r;
+    });
+    let toastMsg = '';
+    const translator = new api.DomTranslator(cfgStore, cache, client, {
+      onStateChange: (st) => {
+        if (st === 'translated') doneResolve();
+      },
+      onToast: (msg) => {
+        toastMsg = msg;
+      },
+    });
+
+    let apiCallCount = 0;
+    let sentItemCount = 0;
+    setRequestHandler((opts) => {
+      apiCallCount += 1;
+      const reqBody = JSON.parse(opts.data);
+      const items = JSON.parse(reqBody.contents[0].parts[0].text).items;
+      sentItemCount = items.length;
+      const translations = items.map((it) => ({ id: it.id, text: `EN:${it.text}` }));
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({
+          candidates: [
+            { finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ translations }) }] } },
+          ],
+        }),
+      });
+      return { abort() {} };
+    });
+
+    translator.start();
+    await donePromise;
+
+    assert.equal(apiCallCount, 1);
+    assert.equal(sentItemCount, 7);
+    assert.equal(document.title, 'EN:Page de test');
+    assert.equal(translator.pageApiCalls, 1);
+    assert.match(toastMsg, /1 API call/);
+    const allPs = Array.from(document.querySelectorAll('p'));
+    assert.equal(allPs.length, 60);
+    allPs.forEach((p, idx) => {
+      assert.equal(p.textContent, `EN:${phrases[idx % phrases.length]}`);
+    });
+  });
+
+  it('preserves error toast on failure, resets state to idle, and succeeds on retry', async (t) => {
+    const { api, dom, document, setRequestHandler } = loadUserscriptInJsdom(
+      '<!doctype html><html><head><title>Test Page</title></head><body><p id="msg">Bonjour</p></body></html>'
+    );
+    t.after(() => dom.window.close());
+
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({ apiKeys: api.parseApiKeys('K1: key1'), enableCache: false });
+    const quotaStore = new api.QuotaStore();
+    const cache = new api.TranslationCache(() => 100);
+    const sched = new api.KeyModelScheduler(cfgStore, quotaStore);
+    const client = new api.GeminiClient(cfgStore, quotaStore, sched);
+
+    const states = [];
+    const toasts = [];
+    let resolveIdle;
+    const idlePromise = new Promise((r) => {
+      resolveIdle = r;
+    });
+
+    const translator = new api.DomTranslator(cfgStore, cache, client, {
+      onStateChange: (st) => {
+        states.push(st);
+        if (states.length >= 2 && st === 'idle') resolveIdle();
+      },
+      onToast: (msg, kind) => {
+        toasts.push({ msg, kind });
+      },
+    });
+
+    setRequestHandler((opts) => {
+      opts.onload({
+        status: 500,
+        responseText: JSON.stringify({ error: { message: 'Internal server error' } }),
+      });
+      return { abort() {} };
+    });
+
+    translator.start();
+    await idlePromise;
+
+    const msgEl = document.getElementById('msg');
+    assert.equal(translator.state, 'idle');
+    assert.equal(msgEl.textContent, 'Bonjour');
+    assert.equal(toasts.length, 1);
+    assert.equal(toasts[0].kind, 'error');
+    assert.doesNotMatch(toasts[0].msg, /Translated in/);
+
+    quotaStore.resetAll();
+    let resolveTranslated;
+    const translatedPromise = new Promise((r) => {
+      resolveTranslated = r;
+    });
+    translator.hooks.onStateChange = (st) => {
+      if (st === 'translated') resolveTranslated();
+    };
+    setRequestHandler((opts) => {
+      const reqBody = JSON.parse(opts.data);
+      const items = JSON.parse(reqBody.contents[0].parts[0].text).items;
+      const translations = items.map((it) => ({
+        id: it.id,
+        text: it.text === 'Bonjour' ? 'Hello' : `EN:${it.text}`,
+      }));
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({
+          candidates: [
+            { finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ translations }) }] } },
+          ],
+        }),
+      });
+      return { abort() {} };
+    });
+
+    translator.start();
+    await translatedPromise;
+    assert.equal(msgEl.textContent, 'Hello');
+  });
+
+  it('mounts Shadow DOM pill, handles tap click vs drag pointer capture, and opens drawer', (t) => {
+    const { api, dom, window } = loadUserscriptInJsdom();
+    t.after(() => dom.window.close());
+
+    const cfgStore = new api.ConfigStore();
+    const quotaStore = new api.QuotaStore();
+    const cache = new api.TranslationCache(() => 100);
+    const sched = new api.KeyModelScheduler(cfgStore, quotaStore);
+    const client = new api.GeminiClient(cfgStore, quotaStore, sched);
+    let toggleCount = 0;
+    const fakeTranslator = {
+      state: 'idle',
+      toggle: () => {
+        toggleCount += 1;
+      },
+      retranslate: () => {},
+    };
+
+    const ui = new api.TranslatorUI(cfgStore, quotaStore, cache, client, fakeTranslator);
+    ui.mount();
+
+    const captureCalls = [];
+    const activeCaptures = new Set();
+    ui.pill.getBoundingClientRect = () => ({ top: 200, bottom: 240, left: 320, right: 400, width: 80, height: 40 });
+    ui.pill.setPointerCapture = (id) => {
+      captureCalls.push(id);
+      activeCaptures.add(id);
+    };
+    ui.pill.hasPointerCapture = (id) => activeCaptures.has(id);
+    ui.pill.releasePointerCapture = (id) => activeCaptures.delete(id);
+
+    const makePointerEvent = (type, props) => {
+      const ev = new window.Event(type, { bubbles: true, cancelable: true });
+      Object.assign(ev, props);
+      return ev;
+    };
+
+    // 1) Normal tap: pointerdown/pointerup inside threshold must NOT capture pointer; click bubbles to button
+    ui.pillActionBtn.dispatchEvent(
+      makePointerEvent('pointerdown', { pointerType: 'touch', button: 0, pointerId: 1, clientX: 350, clientY: 220 })
+    );
+    ui.pillActionBtn.dispatchEvent(
+      makePointerEvent('pointerup', { pointerType: 'touch', button: 0, pointerId: 1, clientX: 351, clientY: 221 })
+    );
+    assert.equal(captureCalls.length, 0);
+
+    ui.pillActionBtn.click();
+    assert.equal(toggleCount, 1);
+
+    ui.pillGearBtn.click();
+    assert.equal(ui.backdrop.classList.contains('open'), true);
+    ui.closeDrawer();
+    assert.equal(ui.backdrop.classList.contains('open'), false);
+
+    // 2) Drag (>= 8px): captures pointer on move, updates config, suppresses trailing click
+    ui.pillActionBtn.dispatchEvent(
+      makePointerEvent('pointerdown', { pointerType: 'touch', button: 0, pointerId: 2, clientX: 350, clientY: 220 })
+    );
+    ui.pill.dispatchEvent(
+      makePointerEvent('pointermove', { pointerType: 'touch', pointerId: 2, clientX: 30, clientY: 160 })
+    );
+    assert.deepEqual(captureCalls, [2]);
+    ui.pill.dispatchEvent(
+      makePointerEvent('pointerup', { pointerType: 'touch', pointerId: 2, clientX: 30, clientY: 160 })
+    );
+    ui.pillActionBtn.click();
+    assert.equal(toggleCount, 1);
+  });
+
+  it('runs full bootstrap() mounting #gpt-root-host open Shadow DOM UI on documentElement', async (t) => {
+    const commands = [];
+    const { dom, document } = loadUserscriptInJsdom(
+      '<!doctype html><html><head><title>Bootstrap</title></head><body><p>Bonjour</p></body></html>',
+      {
+        runBootstrap: true,
+        onRegisterMenu: (label) => commands.push(label),
+      }
+    );
+    t.after(() => dom.window.close());
+
+    if (document.readyState === 'loading') {
+      await new Promise((resolve) => {
+        document.addEventListener('DOMContentLoaded', () => setTimeout(resolve, 0), { once: true });
+      });
+    }
+
+    const host = document.getElementById('gpt-root-host');
+    assert.ok(host, '#gpt-root-host should be mounted');
+    assert.ok(host.shadowRoot, 'Open shadowRoot should exist');
+    assert.ok(host.shadowRoot.querySelector('.gpt-pill'));
+    assert.ok(host.shadowRoot.querySelector('.gpt-drawer'));
+    assert.equal(commands.length, 3);
+
+    // Clicking gear opens drawer
+    host.shadowRoot.querySelector('.gpt-pill-gear').click();
+    assert.equal(host.shadowRoot.querySelector('.gpt-backdrop').classList.contains('open'), true);
+  });
+});

@@ -1,0 +1,477 @@
+import {
+  STORAGE_KEYS,
+  DEFAULT_KNOWN_MODELS,
+  MODEL_PRESETS,
+  DEFAULT_CONFIG,
+} from './constants.js';
+import {
+  deriveKeyId,
+  getPacificDateString,
+  hashPair,
+  gmGet,
+  gmSet,
+  gmDelete,
+} from './utils.js';
+
+export class ConfigStore {
+  constructor() {
+    this.config = this.load();
+  }
+
+  _normalize(raw) {
+    const hasRaw = Boolean(raw && typeof raw === 'object');
+    const rawVer = hasRaw ? Number(raw.configVersion) || 0 : 0;
+    const isV1 = hasRaw && rawVer < 2;
+    const isV2 = hasRaw && rawVer === 2;
+    const merged = {
+      ...DEFAULT_CONFIG,
+      ...(hasRaw ? raw : {}),
+    };
+    if (isV1) {
+      if (raw.batchMaxChars === undefined || Number(raw.batchMaxChars) <= 4500) {
+        merged.batchMaxChars = DEFAULT_CONFIG.batchMaxChars;
+      }
+      if (raw.batchMaxItems === undefined || Number(raw.batchMaxItems) <= 35) {
+        merged.batchMaxItems = DEFAULT_CONFIG.batchMaxItems;
+      }
+      if (raw.concurrency === undefined || Number(raw.concurrency) === 2) {
+        merged.concurrency = DEFAULT_CONFIG.concurrency;
+      }
+      merged.translateAttributes = false;
+      merged.observeDynamic = false;
+    } else if (isV2) {
+      if (Number(raw.batchMaxChars) === 40000) {
+        merged.batchMaxChars = DEFAULT_CONFIG.batchMaxChars;
+      }
+      if (Number(raw.batchMaxItems) === 400) {
+        merged.batchMaxItems = DEFAULT_CONFIG.batchMaxItems;
+      }
+    }
+    merged.configVersion = 3;
+    if (!Array.isArray(merged.apiKeys)) merged.apiKeys = [];
+    merged.apiKeys = merged.apiKeys
+      .filter((k) => k && typeof k.key === 'string' && k.key.trim())
+      .map((k, idx) => {
+        const cleanKey = k.key.trim();
+        return {
+          id: k.id || deriveKeyId(cleanKey),
+          key: cleanKey,
+          label: (k.label && String(k.label).trim()) || `Key ${idx + 1}`,
+        };
+      });
+
+    if (!Array.isArray(merged.knownModels) || merged.knownModels.length === 0) {
+      merged.knownModels = DEFAULT_KNOWN_MODELS.map((m) => ({ ...m }));
+    }
+    if (!Array.isArray(merged.customModelChain) || merged.customModelChain.length === 0) {
+      merged.customModelChain = [...DEFAULT_CONFIG.customModelChain];
+    }
+    if (!['replace', 'bilingual'].includes(merged.displayMode)) {
+      merged.displayMode = 'replace';
+    }
+    if (!['balanced', 'quality', 'custom'].includes(merged.modelPreset)) {
+      merged.modelPreset = 'balanced';
+    }
+    if (!['natural', 'literal', 'concise'].includes(merged.style)) {
+      merged.style = 'natural';
+    }
+    merged.batchMaxChars = Math.max(2000, Math.min(100000, Number(merged.batchMaxChars) || 24000));
+    merged.batchMaxItems = Math.max(20, Math.min(1500, Number(merged.batchMaxItems) || 250));
+    merged.concurrency = Math.max(1, Math.min(4, Number(merged.concurrency) || 1));
+    merged.observeDynamic = Boolean(merged.observeDynamic);
+    merged.translateAttributes = Boolean(merged.translateAttributes);
+    merged.cacheMaxEntries = Math.max(100, Math.min(10000, Number(merged.cacheMaxEntries) || 2000));
+    merged.pillTopPct = Math.max(6, Math.min(90, Number(merged.pillTopPct) || 72));
+    merged.pillSide = merged.pillSide === 'left' ? 'left' : 'right';
+    if (!Array.isArray(merged.autoTranslateHosts)) merged.autoTranslateHosts = [];
+    if (!Array.isArray(merged.hiddenPillHosts)) merged.hiddenPillHosts = [];
+    if (!merged.targetLang || typeof merged.targetLang !== 'string') {
+      merged.targetLang = 'English';
+    }
+    return merged;
+  }
+
+  load() {
+    const raw = gmGet(STORAGE_KEYS.CONFIG, null);
+    let parsed = raw;
+    if (typeof raw === 'string') {
+      try {
+        parsed = JSON.parse(raw);
+      } catch (_) {
+        parsed = null;
+      }
+    }
+    const needsMigration = Boolean(
+      parsed && typeof parsed === 'object' && (!parsed.configVersion || Number(parsed.configVersion) < 3)
+    );
+    const normalized = this._normalize(parsed);
+    if (needsMigration) {
+      gmSet(STORAGE_KEYS.CONFIG, normalized);
+    }
+    return normalized;
+  }
+
+  get() {
+    return this.config;
+  }
+
+  save(partial) {
+    this.config = this._normalize({ ...this.config, ...(partial || {}) });
+    gmSet(STORAGE_KEYS.CONFIG, this.config);
+    return this.config;
+  }
+
+  getActiveModelChain() {
+    if (this.config.modelPreset === 'balanced') {
+      return [...MODEL_PRESETS.balanced];
+    }
+    if (this.config.modelPreset === 'quality') {
+      return [...MODEL_PRESETS.quality];
+    }
+    return this.config.customModelChain.length > 0
+      ? [...this.config.customModelChain]
+      : [...MODEL_PRESETS.balanced];
+  }
+
+  exportJson() {
+    return JSON.stringify(this.config, null, 2);
+  }
+
+  importJson(jsonText) {
+    const parsed = JSON.parse(jsonText);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Invalid config JSON object.');
+    }
+    this.config = this._normalize(parsed);
+    gmSet(STORAGE_KEYS.CONFIG, this.config);
+    return this.config;
+  }
+}
+
+export class QuotaStore {
+  constructor(nowFn = () => Date.now()) {
+    this.nowFn = nowFn;
+    this.state = this._loadAndRollover();
+  }
+
+  _emptyStat() {
+    return {
+      requestsToday: 0,
+      rpmCooldownUntil: 0,
+      rpdExhaustedDate: null,
+      invalid: false,
+      consecutive429: 0,
+      last429At: 0,
+      lastError: '',
+      lastUsedAt: 0,
+    };
+  }
+
+  _rolloverIfNeeded(state) {
+    const todayPt = getPacificDateString(new Date(this.nowFn()));
+    if (!state || typeof state !== 'object' || !state.quotaVersion || Number(state.quotaVersion) < 2) {
+      return { quotaVersion: 2, ptDate: todayPt, rrIndex: {}, stats: {} };
+    }
+    const next = {
+      quotaVersion: 2,
+      ptDate: state.ptDate || todayPt,
+      rrIndex: state.rrIndex && typeof state.rrIndex === 'object' ? { ...state.rrIndex } : {},
+      stats: state.stats && typeof state.stats === 'object' ? { ...state.stats } : {},
+    };
+
+    if (next.ptDate !== todayPt) {
+      next.ptDate = todayPt;
+      for (const pairKey of Object.keys(next.stats)) {
+        const entry = next.stats[pairKey] || {};
+        next.stats[pairKey] = {
+          ...this._emptyStat(),
+          invalid: Boolean(entry.invalid),
+          lastError: entry.invalid ? entry.lastError || '' : '',
+        };
+      }
+    }
+    return next;
+  }
+
+  _loadAndRollover() {
+    const raw = gmGet(STORAGE_KEYS.QUOTA, null);
+    let parsed = raw;
+    if (typeof raw === 'string') {
+      try {
+        parsed = JSON.parse(raw);
+      } catch (_) {
+        parsed = null;
+      }
+    }
+    const needsMigration = Boolean(
+      parsed && typeof parsed === 'object' && (!parsed.quotaVersion || Number(parsed.quotaVersion) < 2)
+    );
+    const next = this._rolloverIfNeeded(parsed);
+    if (needsMigration) {
+      gmSet(STORAGE_KEYS.QUOTA, next);
+    }
+    return next;
+  }
+
+  ensureToday() {
+    const todayPt = getPacificDateString(new Date(this.nowFn()));
+    if (this.state.ptDate !== todayPt) {
+      this.state = this._rolloverIfNeeded(this.state);
+      this.save();
+    }
+    return todayPt;
+  }
+
+  getPairKey(keyId, modelId) {
+    return `${keyId}::${modelId}`;
+  }
+
+  getStat(keyId, modelId) {
+    this.ensureToday();
+    const pk = this.getPairKey(keyId, modelId);
+    if (!this.state.stats[pk]) {
+      this.state.stats[pk] = this._emptyStat();
+    }
+    return this.state.stats[pk];
+  }
+
+  getRrIndex(modelId) {
+    this.ensureToday();
+    return Number(this.state.rrIndex[modelId]) || 0;
+  }
+
+  setRrIndex(modelId, idx) {
+    this.ensureToday();
+    this.state.rrIndex[modelId] = idx;
+  }
+
+  recordSuccess(keyId, modelId) {
+    const stat = this.getStat(keyId, modelId);
+    stat.requestsToday += 1;
+    stat.consecutive429 = 0;
+    stat.rpmCooldownUntil = 0;
+    stat.lastError = '';
+    stat.lastUsedAt = this.nowFn();
+    this.save();
+  }
+
+  recordRpmCooldown(keyId, modelId, cooldownMs, errMsg) {
+    const now = this.nowFn();
+    const stat = this.getStat(keyId, modelId);
+    if (now - (stat.last429At || 0) <= 180000) {
+      stat.consecutive429 = (stat.consecutive429 || 0) + 1;
+    } else {
+      stat.consecutive429 = 1;
+    }
+    stat.last429At = now;
+    stat.rpmCooldownUntil = Math.max(stat.rpmCooldownUntil || 0, now + cooldownMs);
+    stat.lastError = errMsg || 'Rate limit (RPM)';
+    stat.lastUsedAt = now;
+    this.save();
+  }
+
+  recordRpdExhausted(keyId, modelId, errMsg) {
+    const ptDate = this.ensureToday();
+    const stat = this.getStat(keyId, modelId);
+    stat.rpdExhaustedDate = ptDate;
+    stat.rpmCooldownUntil = 0;
+    stat.lastError = errMsg || 'Daily quota (RPD) reached';
+    stat.lastUsedAt = this.nowFn();
+    this.save();
+  }
+
+  recordTransientError(keyId, modelId, cooldownMs, errMsg) {
+    const now = this.nowFn();
+    const stat = this.getStat(keyId, modelId);
+    stat.rpmCooldownUntil = Math.max(stat.rpmCooldownUntil || 0, now + cooldownMs);
+    stat.lastError = errMsg || 'Temporary error';
+    stat.lastUsedAt = now;
+    this.save();
+  }
+
+  markKeyInvalid(keyId, knownModelIds, errMsg) {
+    this.ensureToday();
+    const models = new Set(knownModelIds || []);
+    for (const pk of Object.keys(this.state.stats)) {
+      if (pk.startsWith(`${keyId}::`)) {
+        models.add(pk.slice(keyId.length + 2));
+      }
+    }
+    for (const modelId of models) {
+      const stat = this.getStat(keyId, modelId);
+      stat.invalid = true;
+      stat.lastError = errMsg || 'Invalid API key';
+    }
+    this.save();
+  }
+
+  clearKeyInvalid(keyIds) {
+    this.ensureToday();
+    const activeSet = new Set(keyIds);
+    for (const pk of Object.keys(this.state.stats)) {
+      const sep = pk.indexOf('::');
+      const keyId = sep >= 0 ? pk.slice(0, sep) : pk;
+      if (!activeSet.has(keyId)) {
+        delete this.state.stats[pk];
+      } else {
+        const stat = this.state.stats[pk];
+        stat.invalid = false;
+        stat.rpmCooldownUntil = 0;
+        stat.rpdExhaustedDate = null;
+        stat.consecutive429 = 0;
+        stat.lastError = '';
+      }
+    }
+    gmSet(STORAGE_KEYS.QUOTA, this.state);
+  }
+
+  resetAll() {
+    const ptDate = getPacificDateString(new Date(this.nowFn()));
+    this.state = { quotaVersion: 2, ptDate, rrIndex: {}, stats: {} };
+    gmSet(STORAGE_KEYS.QUOTA, this.state);
+  }
+
+  save() {
+    this.ensureToday();
+    const freshRaw = gmGet(STORAGE_KEYS.QUOTA, null);
+    let fresh = freshRaw;
+    if (typeof freshRaw === 'string') {
+      try {
+        fresh = JSON.parse(freshRaw);
+      } catch (_) {
+        fresh = null;
+      }
+    }
+    fresh = this._rolloverIfNeeded(fresh);
+
+    if (fresh.ptDate === this.state.ptDate) {
+      const mergedStats = { ...fresh.stats };
+      for (const pk of Object.keys(this.state.stats)) {
+        const local = this.state.stats[pk];
+        const remote = mergedStats[pk];
+        if (!remote) {
+          mergedStats[pk] = { ...local };
+        } else {
+          mergedStats[pk] = {
+            requestsToday: Math.max(local.requestsToday || 0, remote.requestsToday || 0),
+            rpmCooldownUntil: Math.max(local.rpmCooldownUntil || 0, remote.rpmCooldownUntil || 0),
+            rpdExhaustedDate:
+              local.rpdExhaustedDate === this.state.ptDate ||
+              remote.rpdExhaustedDate === this.state.ptDate
+                ? this.state.ptDate
+                : null,
+            invalid: Boolean(local.invalid || remote.invalid),
+            consecutive429: Math.max(local.consecutive429 || 0, remote.consecutive429 || 0),
+            last429At: Math.max(local.last429At || 0, remote.last429At || 0),
+            lastError: local.lastUsedAt >= (remote.lastUsedAt || 0) ? local.lastError : remote.lastError,
+            lastUsedAt: Math.max(local.lastUsedAt || 0, remote.lastUsedAt || 0),
+          };
+        }
+      }
+      this.state.stats = mergedStats;
+    }
+
+    gmSet(STORAGE_KEYS.QUOTA, this.state);
+  }
+}
+
+export class TranslationCache {
+  constructor(getMaxEntries) {
+    this.getMaxEntries = typeof getMaxEntries === 'function' ? getMaxEntries : () => 2000;
+    this.map = null;
+    this.dirty = false;
+    this.saveTimer = null;
+  }
+
+  _ensureLoaded() {
+    if (this.map !== null) return;
+    this.map = new Map();
+    const raw = gmGet(STORAGE_KEYS.CACHE, null);
+    let entries = raw;
+    if (typeof raw === 'string') {
+      try {
+        entries = JSON.parse(raw);
+      } catch (_) {
+        entries = null;
+      }
+    }
+    if (Array.isArray(entries)) {
+      for (const pair of entries) {
+        if (Array.isArray(pair) && pair.length === 2 && typeof pair[0] === 'string' && typeof pair[1] === 'string') {
+          this.map.set(pair[0], pair[1]);
+        }
+      }
+    }
+    this._evictIfNeeded();
+  }
+
+  _makeKey(targetLang, style, sourceText) {
+    return `${targetLang}|${style}|${hashPair(sourceText)}|${sourceText.length}`;
+  }
+
+  _evictIfNeeded() {
+    const max = Math.max(100, this.getMaxEntries());
+    while (this.map.size > max) {
+      const oldestKey = this.map.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.map.delete(oldestKey);
+    }
+  }
+
+  get(targetLang, style, sourceText) {
+    this._ensureLoaded();
+    const k = this._makeKey(targetLang, style, sourceText);
+    if (!this.map.has(k)) return null;
+    const val = this.map.get(k);
+    // LRU promotion
+    this.map.delete(k);
+    this.map.set(k, val);
+    return val;
+  }
+
+  set(targetLang, style, sourceText, translatedText) {
+    this._ensureLoaded();
+    const k = this._makeKey(targetLang, style, sourceText);
+    if (this.map.has(k)) {
+      this.map.delete(k);
+    }
+    this.map.set(k, translatedText);
+    this._evictIfNeeded();
+    this._scheduleSave();
+  }
+
+  _scheduleSave() {
+    this.dirty = true;
+    if (this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      this.flush();
+    }, 1500);
+  }
+
+  flush() {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    if (!this.dirty || this.map === null) return;
+    this._evictIfNeeded();
+    gmSet(STORAGE_KEYS.CACHE, Array.from(this.map.entries()));
+    this.dirty = false;
+  }
+
+  size() {
+    this._ensureLoaded();
+    return this.map.size;
+  }
+
+  clear() {
+    this.map = new Map();
+    this.dirty = false;
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    gmDelete(STORAGE_KEYS.CACHE);
+  }
+}
