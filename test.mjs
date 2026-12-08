@@ -115,8 +115,23 @@ describe('ESM source modules', () => {
         'buildBatches',
       ],
       './src/dom-translator.js': ['DomTranslator'],
-      './src/ui-styles.js': ['UI_CSS'],
-      './src/ui.js': ['TranslatorUI'],
+      './src/ui/styles/tokens.js': ['TOKENS_CSS'],
+      './src/ui/styles/pill.css.js': ['PILL_CSS'],
+      './src/ui/styles/drawer.css.js': ['DRAWER_CSS'],
+      './src/ui/styles/controls.css.js': ['CONTROLS_CSS'],
+      './src/ui/styles/index.js': ['UI_CSS'],
+      './src/ui/icons.js': ['SVG_SPECS', 'createSvgIcon'],
+      './src/ui/primitives.js': [
+        'wrapSelect',
+        'createSwitch',
+        'createSegmentedControl',
+        'createGlassGroup',
+      ],
+      './src/ui/pill.js': ['PillController'],
+      './src/ui/panels/translate-panel.js': ['createTranslatePanel'],
+      './src/ui/panels/keys-panel.js': ['createKeysPanel'],
+      './src/ui/panels/advanced-panel.js': ['createAdvancedPanel'],
+      './src/ui/index.js': ['TranslatorUI'],
       './src/main.js': ['bootstrap'],
     };
 
@@ -1268,10 +1283,11 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     assert.equal(host.shadowRoot.querySelector('.gpt-backdrop').classList.contains('open'), true);
   });
 
-  it('renders Liquid Glass SVG icons, progress bar, status chip, quota bars, custom switches, and Escape close', async (t) => {
-    const { UI_CSS } = await import('./src/ui-styles.js');
+  it('renders nested Liquid Glass UI, prismatic rims, sliding indicators, hero card, switches, and swipe dismiss', async (t) => {
+    const { UI_CSS } = await import('./src/ui/styles/index.js');
     assert.match(UI_CSS, /backdrop-filter:/);
     assert.match(UI_CSS, /@media\s*\(prefers-color-scheme:\s*light\)/);
+    assert.match(UI_CSS, /mask-composite:\s*exclude/);
     assert.equal(UI_CSS.includes('data:image/svg+xml'), false);
 
     const { api, dom, window, document } = loadUserscriptInJsdom();
@@ -1298,6 +1314,13 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     assert.equal(sr.querySelector('.gpt-pill-gear').textContent, '');
     assert.equal(sr.querySelector('.gpt-close').textContent, '');
 
+    // Ambient caustic layer, hero action card & grouped glass sections exist
+    assert.ok(sr.querySelector('.gpt-ambient'), 'Ambient caustic layer should render');
+    assert.ok(sr.querySelector('.gpt-hero-card'), 'Hero card should render');
+    assert.equal(sr.querySelector('.gpt-hero-title').textContent, 'Ready to translate');
+    assert.match(sr.querySelector('.gpt-hero-sub').textContent, /→ English/);
+    assert.ok(sr.querySelectorAll('.gpt-group-card').length >= 3, 'Grouped glass cards should render');
+
     // Progress bar updates determinately & indeterminately
     ui.updateProgress({ completed: 1, total: 4, state: 'translating' });
     const progressFill = sr.querySelector('.gpt-pill-progress-fill');
@@ -1310,6 +1333,18 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     ui.updateProgress({ completed: 4, total: 4, state: 'translated' });
     assert.equal(progressFill.style.width, '0%');
     assert.equal(progressFill.classList.contains('indeterminate'), false);
+
+    // Sliding tab indicator updates --tab-index on switchTab()
+    const tabsEl = sr.querySelector('.gpt-tabs');
+    assert.ok(sr.querySelector('.gpt-tab-indicator'), 'Tab indicator should exist');
+    assert.equal(tabsEl.style.getPropertyValue('--tab-index'), '0');
+
+    // Sliding segmented control updates --seg-index when clicked
+    const firstSeg = sr.querySelector('.gpt-seg');
+    assert.ok(firstSeg.querySelector('.gpt-seg-indicator'), 'Segmented indicator should exist');
+    assert.equal(firstSeg.style.getPropertyValue('--seg-index'), '0');
+    firstSeg.querySelectorAll('.gpt-seg-btn')[1].click();
+    assert.equal(firstSeg.style.getPropertyValue('--seg-index'), '1');
 
     // Status chip reflects keys & clicking switches to Keys tab with quota progress bars
     ui.openDrawer();
@@ -1324,12 +1359,15 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
 
     statusChip.click();
     assert.equal(ui.activeTab, 'keys');
+    assert.equal(tabsEl.style.getPropertyValue('--tab-index'), '1');
     assert.ok(sr.querySelector('.gpt-quota-bar'), 'Quota progress bar should render');
     assert.ok(sr.querySelector('.gpt-quota-fill'), 'Quota progress fill should render');
 
-    // Custom Liquid Glass switches render track and update config
+    // Switch to Advanced tab -> index 2 & custom Liquid Glass switches work
+    ui.switchTab('advanced');
+    assert.equal(tabsEl.style.getPropertyValue('--tab-index'), '2');
     const switchTracks = sr.querySelectorAll('.gpt-switch .gpt-toggle-track');
-    assert.ok(switchTracks.length >= 2, 'Custom switch tracks should render');
+    assert.ok(switchTracks.length >= 4, 'Custom switch tracks should render');
     ui.uiAutoHostChk.checked = true;
     ui.uiAutoHostChk.dispatchEvent(new window.Event('change', { bubbles: true }));
     assert.equal(cfgStore.get().autoTranslateHosts.includes('example.com'), true);
@@ -1337,6 +1375,26 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     // Escape closes open drawer
     assert.equal(ui.backdrop.classList.contains('open'), true);
     document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert.equal(ui.backdrop.classList.contains('open'), false);
+
+    // Swipe-down >= 72px on grabber closes open drawer
+    const makePointerEvent = (type, props) => {
+      const ev = new window.Event(type, { bubbles: true, cancelable: true });
+      Object.assign(ev, props);
+      return ev;
+    };
+    ui.openDrawer();
+    assert.equal(ui.backdrop.classList.contains('open'), true);
+    const grabberWrap = sr.querySelector('.gpt-grabber-wrap');
+    grabberWrap.dispatchEvent(
+      makePointerEvent('pointerdown', { pointerType: 'touch', button: 0, pointerId: 9, clientY: 100 })
+    );
+    ui.drawer.dispatchEvent(
+      makePointerEvent('pointermove', { pointerType: 'touch', pointerId: 9, clientY: 190 })
+    );
+    ui.drawer.dispatchEvent(
+      makePointerEvent('pointerup', { pointerType: 'touch', pointerId: 9, clientY: 190 })
+    );
     assert.equal(ui.backdrop.classList.contains('open'), false);
   });
 });

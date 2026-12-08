@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.1.5
+// @version      1.1.6
 // @description  Whole-page structure-preserving translator powered by Gemini (3.5 Flash-Lite, 3.8 Flash, 4 Hydrogen) with multi-key round-robin, model waterfall, and Edge Android mobile UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -2945,37 +2945,44 @@
     }
   };
 
-  // src/ui-styles.js
-  var UI_CSS = `
+  // src/ui/styles/tokens.js
+  var TOKENS_CSS = `
   :host {
     all: initial;
     display: block;
     color-scheme: dark;
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    --lg-surface: rgba(18, 22, 34, 0.74);
-    --lg-surface-elevated: rgba(28, 34, 52, 0.78);
-    --lg-well: rgba(8, 11, 20, 0.44);
-    --lg-card: rgba(255, 255, 255, 0.045);
-    --lg-tab-active: rgba(255, 255, 255, 0.14);
-    --lg-hover: rgba(255, 255, 255, 0.09);
-    --lg-border: rgba(255, 255, 255, 0.19);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --lg-surface: rgba(15, 19, 31, 0.72);
+    --lg-surface-elevated: rgba(24, 30, 48, 0.78);
+    --lg-well: rgba(6, 9, 17, 0.48);
+    --lg-card: rgba(255, 255, 255, 0.048);
+    --lg-card-strong: rgba(255, 255, 255, 0.085);
+    --lg-hover: rgba(255, 255, 255, 0.095);
+    --lg-hairline: rgba(255, 255, 255, 0.085);
+    --lg-border: rgba(255, 255, 255, 0.18);
     --lg-border-subtle: rgba(255, 255, 255, 0.10);
-    --lg-border-active: rgba(124, 179, 255, 0.56);
-    --lg-specular-top: rgba(255, 255, 255, 0.34);
+    --lg-border-active: rgba(132, 186, 255, 0.58);
+    --lg-rim-grad: linear-gradient(145deg, rgba(255, 255, 255, 0.52) 0%, rgba(145, 195, 255, 0.24) 28%, rgba(255, 255, 255, 0.06) 54%, rgba(185, 155, 255, 0.24) 84%, rgba(255, 255, 255, 0.34) 100%);
+    --lg-lens-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.19) 0%, rgba(255, 255, 255, 0.09) 100%);
+    --lg-lens-border: rgba(255, 255, 255, 0.24);
+    --lg-lens-shadow: 0 4px 14px rgba(0, 0, 0, 0.30), inset 0 1px 0.5px rgba(255, 255, 255, 0.36);
+    --lg-specular-top: rgba(255, 255, 255, 0.36);
     --lg-specular-bottom: rgba(255, 255, 255, 0.07);
-    --lg-sheen: linear-gradient(155deg, rgba(255, 255, 255, 0.15) 0%, rgba(255, 255, 255, 0.03) 36%, rgba(255, 255, 255, 0) 64%, rgba(255, 255, 255, 0.06) 100%);
-    --lg-text: #f4f7ff;
-    --lg-muted: #9aa8c4;
+    --lg-sheen: linear-gradient(155deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.035) 35%, rgba(255, 255, 255, 0) 64%, rgba(255, 255, 255, 0.07) 100%);
+    --lg-glint: rgba(255, 255, 255, 0.11);
+    --lg-caustic-1: rgba(88, 155, 255, 0.24);
+    --lg-caustic-2: rgba(154, 108, 255, 0.20);
+    --lg-text: #f5f7ff;
+    --lg-muted: #9aa9c7;
     --lg-accent: #7cb3ff;
-    --lg-accent-grad: linear-gradient(135deg, #4f8dff 0%, #7d6dff 100%);
-    --lg-accent-glow: rgba(102, 152, 255, 0.36);
+    --lg-accent-grad: linear-gradient(135deg, #4b8bff 0%, #7c6bff 100%);
+    --lg-accent-glow: rgba(102, 152, 255, 0.38);
     --lg-ok: #34d399;
     --lg-warn: #fbbf24;
     --lg-err: #fb7185;
-    --lg-shadow-pill: 0 12px 32px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.24), inset 0 1px 0.5px var(--lg-specular-top), inset 0 -1px 1px var(--lg-specular-bottom);
-    --lg-shadow-drawer: 0 28px 72px rgba(0, 0, 0, 0.58), 0 8px 24px rgba(0, 0, 0, 0.35), inset 0 1px 0.5px var(--lg-specular-top), inset 0 -1px 1px var(--lg-specular-bottom);
-    --lg-shadow-tab: 0 4px 12px rgba(0, 0, 0, 0.28), inset 0 1px 0.5px rgba(255, 255, 255, 0.28);
-    --lg-backdrop: rgba(4, 7, 15, 0.48);
+    --lg-shadow-pill: 0 14px 36px rgba(0, 0, 0, 0.46), 0 3px 10px rgba(0, 0, 0, 0.26), inset 0 1px 0.5px var(--lg-specular-top), inset 0 -1px 1px var(--lg-specular-bottom);
+    --lg-shadow-drawer: 0 30px 80px rgba(0, 0, 0, 0.62), 0 8px 26px rgba(0, 0, 0, 0.36), inset 0 1px 0.5px var(--lg-specular-top), inset 0 -1px 1px var(--lg-specular-bottom);
+    --lg-backdrop: rgba(4, 7, 15, 0.46);
     color: var(--lg-text);
     z-index: 2147483647;
     position: fixed;
@@ -2989,30 +2996,37 @@
   @media (prefers-color-scheme: light) {
     :host {
       color-scheme: light;
-      --lg-surface: rgba(246, 248, 254, 0.78);
+      --lg-surface: rgba(246, 248, 255, 0.76);
       --lg-surface-elevated: rgba(255, 255, 255, 0.84);
-      --lg-well: rgba(15, 23, 42, 0.06);
-      --lg-card: rgba(255, 255, 255, 0.54);
-      --lg-tab-active: rgba(255, 255, 255, 0.92);
+      --lg-well: rgba(15, 23, 42, 0.055);
+      --lg-card: rgba(255, 255, 255, 0.56);
+      --lg-card-strong: rgba(255, 255, 255, 0.78);
       --lg-hover: rgba(15, 23, 42, 0.055);
+      --lg-hairline: rgba(15, 23, 42, 0.075);
       --lg-border: rgba(15, 23, 42, 0.11);
       --lg-border-subtle: rgba(15, 23, 42, 0.07);
       --lg-border-active: rgba(37, 99, 235, 0.42);
-      --lg-specular-top: rgba(255, 255, 255, 0.96);
+      --lg-rim-grad: linear-gradient(145deg, rgba(255, 255, 255, 0.98) 0%, rgba(120, 165, 255, 0.34) 32%, rgba(15, 23, 42, 0.08) 58%, rgba(145, 125, 255, 0.28) 84%, rgba(255, 255, 255, 0.92) 100%);
+      --lg-lens-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(248, 250, 255, 0.84) 100%);
+      --lg-lens-border: rgba(15, 23, 42, 0.08);
+      --lg-lens-shadow: 0 3px 10px rgba(15, 23, 42, 0.10), inset 0 1px 0.5px rgba(255, 255, 255, 0.98);
+      --lg-specular-top: rgba(255, 255, 255, 0.98);
       --lg-specular-bottom: rgba(15, 23, 42, 0.05);
-      --lg-sheen: linear-gradient(155deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.18) 38%, rgba(255, 255, 255, 0) 68%, rgba(255, 255, 255, 0.32) 100%);
+      --lg-sheen: linear-gradient(155deg, rgba(255, 255, 255, 0.75) 0%, rgba(255, 255, 255, 0.18) 38%, rgba(255, 255, 255, 0) 68%, rgba(255, 255, 255, 0.36) 100%);
+      --lg-glint: rgba(255, 255, 255, 0.42);
+      --lg-caustic-1: rgba(59, 130, 246, 0.16);
+      --lg-caustic-2: rgba(139, 92, 246, 0.14);
       --lg-text: #0f172a;
-      --lg-muted: #55637c;
+      --lg-muted: #52607a;
       --lg-accent: #2563eb;
       --lg-accent-grad: linear-gradient(135deg, #2b6dff 0%, #635bff 100%);
       --lg-accent-glow: rgba(59, 114, 246, 0.28);
       --lg-ok: #059669;
       --lg-warn: #d97706;
       --lg-err: #e11d48;
-      --lg-shadow-pill: 0 12px 30px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.08), inset 0 1px 0.5px var(--lg-specular-top), inset 0 -1px 1px var(--lg-specular-bottom);
-      --lg-shadow-drawer: 0 26px 64px rgba(15, 23, 42, 0.20), 0 6px 20px rgba(15, 23, 42, 0.10), inset 0 1px 0.5px var(--lg-specular-top), inset 0 -1px 1px var(--lg-specular-bottom);
-      --lg-shadow-tab: 0 3px 10px rgba(15, 23, 42, 0.09), inset 0 1px 0.5px rgba(255, 255, 255, 0.98);
-      --lg-backdrop: rgba(15, 23, 42, 0.28);
+      --lg-shadow-pill: 0 14px 34px rgba(15, 23, 42, 0.16), 0 3px 10px rgba(15, 23, 42, 0.08), inset 0 1px 0.5px var(--lg-specular-top), inset 0 -1px 1px var(--lg-specular-bottom);
+      --lg-shadow-drawer: 0 28px 68px rgba(15, 23, 42, 0.22), 0 8px 22px rgba(15, 23, 42, 0.10), inset 0 1px 0.5px var(--lg-specular-top), inset 0 -1px 1px var(--lg-specular-bottom);
+      --lg-backdrop: rgba(15, 23, 42, 0.26);
     }
   }
 
@@ -3021,7 +3035,30 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  /* Floating Liquid Glass Capsule / Edge Tab */
+  @keyframes gpt-pulse {
+    0%, 100% { transform: scale(0.9); opacity: 0.72; }
+    50% { transform: scale(1.25); opacity: 1; }
+  }
+  @keyframes gpt-spin {
+    to { transform: rotate(360deg); }
+  }
+  @keyframes gpt-progress-sweep {
+    0% { transform: translateX(-110%); }
+    100% { transform: translateX(260%); }
+  }
+  @keyframes gpt-panel-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes gpt-cta-sheen {
+    0% { transform: translateX(-130%) skewX(-22deg); }
+    100% { transform: translateX(240%) skewX(-22deg); }
+  }
+`;
+
+  // src/ui/styles/pill.css.js
+  var PILL_CSS = `
+  /* Floating Liquid Glass Capsule & Edge Tab */
   .gpt-pill {
     position: fixed;
     z-index: 1;
@@ -3033,25 +3070,54 @@
     padding: 5px;
     border-radius: 999px;
     background: var(--lg-sheen), var(--lg-surface);
-    backdrop-filter: blur(26px) saturate(190%);
-    -webkit-backdrop-filter: blur(26px) saturate(190%);
+    backdrop-filter: blur(28px) saturate(200%);
+    -webkit-backdrop-filter: blur(28px) saturate(200%);
     border: 1px solid var(--lg-border);
     box-shadow: var(--lg-shadow-pill);
     color: var(--lg-text);
     touch-action: none;
     user-select: none;
-    opacity: 0.88;
+    opacity: 0.90;
     transition:
       opacity 0.24s ease,
       left 0.28s cubic-bezier(0.22, 1, 0.36, 1),
       right 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      border-radius 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+      border-radius 0.28s cubic-bezier(0.22, 1, 0.36, 1),
       padding 0.24s cubic-bezier(0.22, 1, 0.36, 1),
       border-color 0.22s ease,
       transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   }
+  .gpt-pill::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: var(--lg-rim-grad);
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .gpt-pill::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: radial-gradient(120px circle at var(--glint-x, 50%) var(--glint-y, 50%), var(--lg-glint), transparent 70%);
+    opacity: 0;
+    transition: opacity 0.22s ease;
+    pointer-events: none;
+    z-index: 0;
+  }
+  .gpt-pill:hover::after {
+    opacity: 1;
+  }
+
   .gpt-pill.docked {
-    opacity: 0.56;
+    opacity: 0.58;
   }
   .gpt-pill.docked.side-right {
     right: 0;
@@ -3059,14 +3125,20 @@
     border-right: 0;
     padding: 7px 6px 7px 8px;
   }
+  .gpt-pill.docked.side-right::before {
+    padding: 1px 0 1px 1px;
+  }
   .gpt-pill.docked.side-left {
     left: 0;
     border-radius: 0 16px 16px 0;
     border-left: 0;
     padding: 7px 8px 7px 6px;
   }
+  .gpt-pill.docked.side-left::before {
+    padding: 1px 1px 1px 0;
+  }
   .gpt-pill.docked.translating {
-    opacity: 0.94;
+    opacity: 0.96;
     border-color: var(--lg-border-active);
   }
   .gpt-pill.docked.scrolling {
@@ -3101,19 +3173,23 @@
   }
 
   .gpt-pill-glyph {
+    position: relative;
+    z-index: 1;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     width: 16px;
     height: 16px;
     color: var(--lg-text);
-    opacity: 0.92;
+    opacity: 0.94;
   }
   .gpt-pill.translating .gpt-pill-glyph svg {
     animation: gpt-spin 1.1s linear infinite;
   }
 
   .gpt-pill-btn {
+    position: relative;
+    z-index: 1;
     appearance: none;
     border: 0;
     background: transparent;
@@ -3137,10 +3213,12 @@
   }
   .gpt-pill-btn:active {
     background: var(--lg-hover);
-    transform: scale(0.97);
+    transform: scale(0.96);
   }
 
   .gpt-pill-gear {
+    position: relative;
+    z-index: 1;
     appearance: none;
     border: 1px solid var(--lg-border-subtle);
     background: var(--lg-card);
@@ -3152,6 +3230,7 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
+    box-shadow: inset 0 1px 0.5px var(--lg-specular-top);
     transition: background 0.18s ease, color 0.18s ease, transform 0.18s ease;
   }
   .gpt-pill-gear:hover {
@@ -3159,7 +3238,7 @@
     color: var(--lg-text);
   }
   .gpt-pill-gear:active {
-    transform: scale(0.92);
+    transform: scale(0.91);
   }
 
   .gpt-dot {
@@ -3177,11 +3256,11 @@
   }
   .gpt-dot.translated {
     background: var(--lg-ok);
-    box-shadow: 0 0 8px rgba(52, 211, 153, 0.45);
+    box-shadow: 0 0 8px rgba(52, 211, 153, 0.48);
   }
   .gpt-dot.original {
     background: var(--lg-warn);
-    box-shadow: 0 0 8px rgba(251, 191, 36, 0.42);
+    box-shadow: 0 0 8px rgba(251, 191, 36, 0.44);
   }
 
   .gpt-pill-progress {
@@ -3194,6 +3273,7 @@
     opacity: 0;
     pointer-events: none;
     overflow: hidden;
+    z-index: 3;
     transition: opacity 0.2s ease;
   }
   .gpt-pill.translating .gpt-pill-progress {
@@ -3210,27 +3290,18 @@
     width: 42%;
     animation: gpt-progress-sweep 1.25s infinite ease-in-out;
   }
+`;
 
-  @keyframes gpt-pulse {
-    0%, 100% { transform: scale(0.9); opacity: 0.72; }
-    50% { transform: scale(1.25); opacity: 1; }
-  }
-  @keyframes gpt-spin {
-    to { transform: rotate(360deg); }
-  }
-  @keyframes gpt-progress-sweep {
-    0% { transform: translateX(-110%); }
-    100% { transform: translateX(260%); }
-  }
-
-  /* Animated Liquid Glass Backdrop & Drawer / Bottom Sheet */
+  // src/ui/styles/drawer.css.js
+  var DRAWER_CSS = `
+  /* Backdrop & Liquid Glass Drawer / Bottom Sheet */
   .gpt-backdrop {
     position: fixed;
     inset: 0;
     z-index: 2;
     background: var(--lg-backdrop);
-    backdrop-filter: blur(8px) saturate(130%);
-    -webkit-backdrop-filter: blur(8px) saturate(130%);
+    backdrop-filter: blur(10px) saturate(140%);
+    -webkit-backdrop-filter: blur(10px) saturate(140%);
     pointer-events: none;
     opacity: 0;
     visibility: hidden;
@@ -3238,47 +3309,83 @@
     align-items: center;
     justify-content: center;
     padding: 16px;
-    transition: opacity 0.24s ease, visibility 0.24s ease;
+    transition: opacity 0.26s ease, visibility 0.26s ease;
   }
   .gpt-backdrop.open {
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
   }
+
   .gpt-drawer {
     position: relative;
     width: 100%;
-    max-width: 480px;
+    max-width: 488px;
     max-height: 86vh;
     background: var(--lg-sheen), var(--lg-surface);
-    backdrop-filter: blur(32px) saturate(200%);
-    -webkit-backdrop-filter: blur(32px) saturate(200%);
-    color: var(--lg-text);
+    backdrop-filter: blur(36px) saturate(210%);
+    -webkit-backdrop-filter: blur(36px) saturate(210%);
     border: 1px solid var(--lg-border);
-    border-radius: 26px;
+    border-radius: 28px;
     box-shadow: var(--lg-shadow-drawer);
+    color: var(--lg-text);
     display: flex;
     flex-direction: column;
     overflow: hidden;
     font-size: 14px;
-    transform: translateY(14px) scale(0.97);
+    transform: translateY(16px) scale(0.965);
     opacity: 0;
-    transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease;
+    transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease;
+  }
+  .gpt-drawer::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: var(--lg-rim-grad);
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+    pointer-events: none;
+    z-index: 5;
   }
   .gpt-backdrop.open .gpt-drawer {
     transform: translateY(0) scale(1);
     opacity: 1;
   }
+  .gpt-drawer.dragging {
+    transition: none;
+  }
+
+  /* Ambient Caustic Pools & Pointer Specular Glint */
+  .gpt-ambient {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    overflow: hidden;
+    border-radius: inherit;
+    background:
+      radial-gradient(240px circle at 14% 4%, var(--lg-caustic-1), transparent 68%),
+      radial-gradient(220px circle at 88% 12%, var(--lg-caustic-2), transparent 68%),
+      radial-gradient(200px circle at var(--glint-x, 50%) var(--glint-y, 12%), var(--lg-glint), transparent 72%);
+  }
 
   .gpt-grabber-wrap {
+    position: relative;
+    z-index: 1;
     display: none;
     justify-content: center;
-    padding: 9px 0 2px;
+    padding: 10px 0 3px;
     flex-shrink: 0;
+    touch-action: none;
+    cursor: grab;
   }
   .gpt-grabber {
-    width: 38px;
-    height: 4px;
+    width: 40px;
+    height: 4.5px;
     border-radius: 999px;
     background: var(--lg-border);
   }
@@ -3290,55 +3397,65 @@
     }
     .gpt-drawer {
       max-width: 100%;
-      max-height: 88vh;
-      border-radius: 28px 28px 0 0;
+      max-height: 89vh;
+      border-radius: 30px 30px 0 0;
       border-bottom: 0;
       padding-bottom: env(safe-area-inset-bottom, 0px);
-      transform: translateY(36px);
+      transform: translateY(40px);
+    }
+    .gpt-drawer::before {
+      padding: 1px 1px 0 1px;
     }
     .gpt-grabber-wrap {
       display: flex;
     }
   }
 
-  /* Header, Brand Emblem & Status Chip */
+  /* Header & Brand Emblem */
   .gpt-header {
+    position: relative;
+    z-index: 1;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
     padding: 14px 16px 12px;
   }
+  @media (max-width: 640px) {
+    .gpt-header {
+      padding-top: 6px;
+    }
+  }
   .gpt-title-group {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 11px;
     min-width: 0;
   }
   .gpt-brand-badge {
-    width: 32px;
-    height: 32px;
-    border-radius: 10px;
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
     flex-shrink: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     background: var(--lg-accent-grad);
     color: #ffffff;
-    box-shadow: 0 4px 14px var(--lg-accent-glow), inset 0 1px 0.5px rgba(255, 255, 255, 0.45);
+    box-shadow: 0 6px 18px var(--lg-accent-glow), inset 0 1px 0.5px rgba(255, 255, 255, 0.5);
   }
   .gpt-title-stack {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 2px;
+    gap: 3px;
     min-width: 0;
   }
   .gpt-title {
     font-size: 15px;
     font-weight: 700;
-    letter-spacing: -0.015em;
-    line-height: 1.2;
+    letter-spacing: -0.02em;
+    line-height: 1.18;
     color: var(--lg-text);
   }
   .gpt-status-chip {
@@ -3350,9 +3467,10 @@
     font-size: 11px;
     font-weight: 600;
     line-height: 1;
-    padding: 3px 8px;
+    padding: 3.5px 9px;
     border-radius: 999px;
     cursor: pointer;
+    box-shadow: inset 0 1px 0.5px var(--lg-specular-top);
     transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
   }
   .gpt-status-chip:hover {
@@ -3361,8 +3479,8 @@
   }
   .gpt-status-chip.warn {
     color: var(--lg-warn);
-    border-color: rgba(251, 191, 36, 0.38);
-    background: rgba(251, 191, 36, 0.10);
+    border-color: rgba(251, 191, 36, 0.42);
+    background: rgba(251, 191, 36, 0.11);
   }
 
   .gpt-close {
@@ -3378,6 +3496,7 @@
     justify-content: center;
     cursor: pointer;
     flex-shrink: 0;
+    box-shadow: inset 0 1px 0.5px var(--lg-specular-top);
     transition: background 0.18s ease, color 0.18s ease, transform 0.16s ease;
   }
   .gpt-close:hover {
@@ -3385,47 +3504,66 @@
     color: var(--lg-text);
   }
   .gpt-close:active {
-    transform: scale(0.92);
+    transform: scale(0.9);
   }
 
-  /* Segmented Glass Tabs */
+  /* Sliding Liquid Glass Tab Bar */
   .gpt-tabs {
+    position: relative;
+    z-index: 1;
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 4px;
+    gap: 0;
     margin: 0 16px 4px;
     padding: 4px;
-    border-radius: 14px;
+    border-radius: 15px;
     background: var(--lg-well);
     border: 1px solid var(--lg-border-subtle);
     flex-shrink: 0;
   }
+  .gpt-tab-indicator {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    bottom: 4px;
+    width: calc((100% - 8px) / 3);
+    border-radius: 11px;
+    background: var(--lg-lens-bg);
+    border: 1px solid var(--lg-lens-border);
+    box-shadow: var(--lg-lens-shadow);
+    transform: translateX(calc(var(--tab-index, 0) * 100%));
+    transition: transform 0.34s cubic-bezier(0.22, 1.12, 0.36, 1);
+    pointer-events: none;
+    z-index: 0;
+  }
   .gpt-tab {
+    position: relative;
+    z-index: 1;
     appearance: none;
-    border: 1px solid transparent;
+    border: 0;
     background: transparent;
     color: var(--lg-muted);
-    padding: 7px 6px;
-    border-radius: 10px;
+    padding: 8px 6px;
+    border-radius: 11px;
     font: inherit;
     font-size: 13px;
     font-weight: 600;
+    letter-spacing: -0.01em;
     cursor: pointer;
-    transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    transition: color 0.2s ease;
   }
   .gpt-tab:hover {
     color: var(--lg-text);
   }
   .gpt-tab.active {
-    background: var(--lg-tab-active);
     color: var(--lg-text);
-    border-color: var(--lg-border);
-    box-shadow: var(--lg-shadow-tab);
   }
 
-  /* Body & Custom Scrollbar */
+  /* Scrollable Panel Container */
   .gpt-body {
-    padding: 12px 16px 18px;
+    position: relative;
+    z-index: 1;
+    padding: 12px 16px 20px;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: thin;
@@ -3448,11 +3586,177 @@
   .gpt-panel {
     display: none;
     flex-direction: column;
-    gap: 13px;
+    gap: 14px;
   }
   .gpt-panel.active {
     display: flex;
+    animation: gpt-panel-in 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   }
+
+  /* Floating Liquid Glass Toast */
+  .gpt-toast {
+    position: fixed;
+    z-index: 3;
+    left: 50%;
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%) translateY(20px) scale(0.95);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--lg-sheen), var(--lg-surface-elevated);
+    backdrop-filter: blur(28px) saturate(200%);
+    -webkit-backdrop-filter: blur(28px) saturate(200%);
+    color: var(--lg-text);
+    border: 1px solid var(--lg-border);
+    padding: 10px 18px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 500;
+    box-shadow: var(--lg-shadow-pill);
+    pointer-events: none;
+    opacity: 0;
+    overflow: hidden;
+    transition: opacity 0.24s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    max-width: calc(100vw - 32px);
+    text-align: center;
+  }
+  .gpt-toast::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: var(--lg-rim-grad);
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+    pointer-events: none;
+  }
+  .gpt-toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+  .gpt-toast.warn {
+    border-color: rgba(251, 191, 36, 0.56);
+    color: var(--lg-warn);
+  }
+  .gpt-toast.error {
+    border-color: rgba(251, 113, 133, 0.62);
+    color: var(--lg-err);
+  }
+`;
+
+  // src/ui/styles/controls.css.js
+  var CONTROLS_CSS = `
+  /* Hero Liquid Glass Action Card */
+  .gpt-hero-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px;
+    border-radius: 20px;
+    background: var(--lg-sheen), var(--lg-card-strong);
+    border: 1px solid var(--lg-border);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.14), inset 0 1px 0.5px var(--lg-specular-top);
+  }
+  .gpt-hero-status {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .gpt-hero-orb {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--lg-accent);
+    box-shadow: 0 0 12px var(--lg-accent-glow);
+  }
+  .gpt-hero-orb.translating {
+    background: var(--lg-accent);
+    box-shadow: 0 0 14px var(--lg-accent);
+    animation: gpt-pulse 1.15s infinite ease-in-out;
+  }
+  .gpt-hero-orb.translated {
+    background: var(--lg-ok);
+    box-shadow: 0 0 12px rgba(52, 211, 153, 0.5);
+  }
+  .gpt-hero-orb.original {
+    background: var(--lg-warn);
+    box-shadow: 0 0 12px rgba(251, 191, 36, 0.45);
+  }
+  .gpt-hero-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .gpt-hero-title {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--lg-text);
+  }
+  .gpt-hero-sub {
+    font-size: 12px;
+    color: var(--lg-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* iOS-Style Grouped Glass Sections */
+  .gpt-group {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .gpt-group-title {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--lg-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 0 4px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .gpt-group-card {
+    background: var(--lg-card);
+    border: 1px solid var(--lg-border-subtle);
+    border-radius: 18px;
+    padding: 12px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    box-shadow: inset 0 1px 0.5px var(--lg-specular-top);
+  }
+  .gpt-group-card.flush {
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
+  }
+  .gpt-group-row {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .gpt-group-card > .gpt-group-row + .gpt-group-row,
+  .gpt-group-card > .gpt-row-inline + .gpt-row-inline,
+  .gpt-group-card > .gpt-switch.grouped + .gpt-switch.grouped {
+    border-top: 1px solid var(--lg-hairline);
+  }
+  .gpt-group-card > .gpt-group-row + .gpt-group-row {
+    padding-top: 11px;
+  }
+  .gpt-group-card.flush > .gpt-row-inline {
+    padding: 10px 13px;
+  }
+
   .gpt-row {
     display: flex;
     flex-direction: column;
@@ -3463,6 +3767,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
+    font-size: 13px;
+    color: var(--lg-text);
   }
   .gpt-label {
     font-size: 11px;
@@ -3470,6 +3776,22 @@
     color: var(--lg-muted);
     text-transform: uppercase;
     letter-spacing: 0.055em;
+  }
+  .gpt-field-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--lg-muted);
+  }
+  .gpt-chain-pill {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    color: var(--lg-muted);
+    background: var(--lg-well);
+    border: 1px solid var(--lg-border-subtle);
+    border-radius: 10px;
+    padding: 6px 10px;
+    line-height: 1.4;
+    word-break: break-word;
   }
 
   /* Inputs, Wrapped Selects & Textareas */
@@ -3531,7 +3853,7 @@
     line-height: 1.48;
   }
 
-  /* Buttons */
+  /* Tactile Glass Buttons */
   .gpt-btn-row {
     display: flex;
     gap: 8px;
@@ -3539,11 +3861,13 @@
     align-items: center;
   }
   .gpt-btn {
+    position: relative;
+    overflow: hidden;
     appearance: none;
     border: 1px solid var(--lg-border);
     background: var(--lg-card);
     color: var(--lg-text);
-    border-radius: 13px;
+    border-radius: 14px;
     padding: 10px 14px;
     font: inherit;
     font-size: 13px;
@@ -3563,7 +3887,7 @@
     background: var(--lg-hover);
   }
   .gpt-btn:active {
-    transform: scale(0.985);
+    transform: scale(0.975);
   }
   .gpt-btn:disabled {
     opacity: 0.45;
@@ -3572,13 +3896,27 @@
   }
   .gpt-btn.primary {
     background: var(--lg-accent-grad);
-    border-color: rgba(255, 255, 255, 0.24);
+    border-color: rgba(255, 255, 255, 0.26);
     color: #ffffff;
-    box-shadow: 0 8px 22px var(--lg-accent-glow), inset 0 1px 0.5px rgba(255, 255, 255, 0.42);
+    box-shadow: 0 8px 24px var(--lg-accent-glow), inset 0 1px 0.5px rgba(255, 255, 255, 0.46);
+  }
+  .gpt-btn.primary::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 45%;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+    transform: translateX(-140%) skewX(-22deg);
+    pointer-events: none;
   }
   .gpt-btn.primary:hover {
     filter: brightness(1.06);
     background: var(--lg-accent-grad);
+  }
+  .gpt-btn.primary:hover::after {
+    animation: gpt-cta-sheen 0.8s ease;
   }
   .gpt-btn.danger {
     background: rgba(244, 63, 94, 0.14);
@@ -3594,7 +3932,7 @@
     min-height: 33px;
     padding: 6px 11px;
     font-size: 12px;
-    border-radius: 10px;
+    border-radius: 11px;
   }
 
   .gpt-icon-btn {
@@ -3616,10 +3954,10 @@
     background: var(--lg-hover);
   }
   .gpt-icon-btn:active:not(:disabled) {
-    transform: scale(0.92);
+    transform: scale(0.91);
   }
   .gpt-icon-btn:disabled {
-    opacity: 0.35;
+    opacity: 0.34;
     cursor: not-allowed;
   }
   .gpt-icon-btn.danger {
@@ -3628,52 +3966,73 @@
     color: var(--lg-err);
   }
 
-  /* Segmented Control */
+  /* Sliding Liquid Glass Segmented Control */
   .gpt-seg {
+    position: relative;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
-    gap: 4px;
+    grid-template-columns: repeat(var(--seg-count, 2), 1fr);
+    gap: 0;
     background: var(--lg-well);
     border: 1px solid var(--lg-border-subtle);
     padding: 4px;
-    border-radius: 13px;
+    border-radius: 14px;
+  }
+  .gpt-seg-indicator {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    bottom: 4px;
+    width: calc((100% - 8px) / var(--seg-count, 2));
+    border-radius: 10px;
+    background: var(--lg-lens-bg);
+    border: 1px solid var(--lg-lens-border);
+    box-shadow: var(--lg-lens-shadow);
+    transform: translateX(calc(var(--seg-index, 0) * 100%));
+    transition: transform 0.32s cubic-bezier(0.22, 1.12, 0.36, 1);
+    pointer-events: none;
+    z-index: 0;
   }
   .gpt-seg-btn {
+    position: relative;
+    z-index: 1;
     appearance: none;
-    border: 1px solid transparent;
+    border: 0;
     background: transparent;
     color: var(--lg-muted);
     padding: 7px 6px;
-    border-radius: 9px;
+    border-radius: 10px;
     font: inherit;
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
-    transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+    transition: color 0.18s ease;
   }
   .gpt-seg-btn:hover {
     color: var(--lg-text);
   }
   .gpt-seg-btn.active {
-    background: var(--lg-tab-active);
     color: var(--lg-text);
-    border-color: var(--lg-border);
-    box-shadow: var(--lg-shadow-tab);
   }
 
-  /* Custom Liquid Glass Pill Toggle Switch */
+  /* Custom Liquid Glass Pill Switch */
   .gpt-switch {
     position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 10px 12px;
+    padding: 11px 13px;
     background: var(--lg-card);
     border: 1px solid var(--lg-border-subtle);
-    border-radius: 14px;
+    border-radius: 15px;
     cursor: pointer;
     transition: background 0.18s ease, border-color 0.18s ease;
+  }
+  .gpt-switch.grouped {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    padding: 12px 13px;
   }
   .gpt-switch:hover {
     background: var(--lg-hover);
@@ -3693,8 +4052,8 @@
     pointer-events: none;
   }
   .gpt-toggle-track {
-    width: 44px;
-    height: 26px;
+    width: 46px;
+    height: 27px;
     border-radius: 999px;
     background: var(--lg-well);
     border: 1px solid var(--lg-border-subtle);
@@ -3703,29 +4062,29 @@
     transition: background 0.24s ease, border-color 0.24s ease, box-shadow 0.24s ease;
   }
   .gpt-toggle-thumb {
-    width: 20px;
-    height: 20px;
+    width: 21px;
+    height: 21px;
     border-radius: 50%;
     position: absolute;
     top: 2px;
     left: 2px;
     background: #ffffff;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 1px 0.5px rgba(255, 255, 255, 0.92);
-    transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 1px 0.5px rgba(255, 255, 255, 0.94);
+    transition: transform 0.28s cubic-bezier(0.22, 1.15, 0.36, 1);
   }
   .gpt-switch-input:checked + .gpt-toggle-track {
     background: var(--lg-accent-grad);
-    border-color: rgba(255, 255, 255, 0.25);
-    box-shadow: 0 0 14px var(--lg-accent-glow);
+    border-color: rgba(255, 255, 255, 0.28);
+    box-shadow: 0 0 16px var(--lg-accent-glow);
   }
   .gpt-switch-input:checked + .gpt-toggle-track .gpt-toggle-thumb {
-    transform: translateX(18px);
+    transform: translateX(19px);
   }
   .gpt-switch-input:focus-visible + .gpt-toggle-track {
     box-shadow: 0 0 0 2px var(--lg-accent);
   }
 
-  /* Hints, Cards & Quota Progress Bars */
+  /* Telemetry Cards, Badges & Quota Bars */
   .gpt-hint {
     font-size: 12px;
     color: var(--lg-muted);
@@ -3736,6 +4095,19 @@
     color: var(--lg-err);
     line-height: 1.4;
   }
+  .gpt-summary-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    border-radius: 12px;
+    background: var(--lg-well);
+    border: 1px solid var(--lg-border-subtle);
+    font-size: 12px;
+    color: var(--lg-muted);
+  }
   .gpt-card-list {
     display: flex;
     flex-direction: column;
@@ -3744,13 +4116,22 @@
   .gpt-card {
     background: var(--lg-card);
     border: 1px solid var(--lg-border-subtle);
-    border-radius: 14px;
-    padding: 11px 12px;
+    border-radius: 16px;
+    padding: 12px 13px;
     font-size: 12px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 9px;
     box-shadow: inset 0 1px 0.5px var(--lg-specular-top);
+  }
+  .gpt-key-pill {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    color: var(--lg-muted);
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--lg-well);
+    border: 1px solid var(--lg-border-subtle);
   }
   .gpt-quota-item {
     display: flex;
@@ -3758,7 +4139,7 @@
     gap: 5px;
   }
   .gpt-quota-bar {
-    height: 4px;
+    height: 4.5px;
     width: 100%;
     border-radius: 999px;
     background: var(--lg-well);
@@ -3810,7 +4191,7 @@
     gap: 8px;
     background: var(--lg-card);
     border: 1px solid var(--lg-border-subtle);
-    border-radius: 13px;
+    border-radius: 14px;
     padding: 8px 10px;
     font-size: 13px;
     box-shadow: inset 0 1px 0.5px var(--lg-specular-top);
@@ -3845,42 +4226,6 @@
     white-space: nowrap;
   }
 
-  /* Floating Liquid Glass Toast */
-  .gpt-toast {
-    position: fixed;
-    z-index: 3;
-    left: 50%;
-    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
-    transform: translateX(-50%) translateY(20px) scale(0.96);
-    background: var(--lg-sheen), var(--lg-surface-elevated);
-    backdrop-filter: blur(26px) saturate(190%);
-    -webkit-backdrop-filter: blur(26px) saturate(190%);
-    color: var(--lg-text);
-    border: 1px solid var(--lg-border);
-    padding: 10px 18px;
-    border-radius: 999px;
-    font-size: 13px;
-    font-weight: 500;
-    box-shadow: var(--lg-shadow-pill);
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity 0.24s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-    max-width: calc(100vw - 32px);
-    text-align: center;
-  }
-  .gpt-toast.show {
-    opacity: 1;
-    transform: translateX(-50%) translateY(0) scale(1);
-  }
-  .gpt-toast.warn {
-    border-color: rgba(251, 191, 36, 0.56);
-    color: var(--lg-warn);
-  }
-  .gpt-toast.error {
-    border-color: rgba(251, 113, 133, 0.62);
-    color: var(--lg-err);
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .gpt-pill,
     .gpt-pill-btn,
@@ -3888,21 +4233,29 @@
     .gpt-backdrop,
     .gpt-drawer,
     .gpt-toast,
+    .gpt-tab-indicator,
+    .gpt-seg-indicator,
     .gpt-toggle-track,
     .gpt-toggle-thumb,
     .gpt-pill-progress-fill,
-    .gpt-quota-fill {
+    .gpt-quota-fill,
+    .gpt-panel.active {
       transition: none !important;
       animation: none !important;
     }
     .gpt-pill.translating .gpt-pill-glyph svg,
-    .gpt-dot.translating {
+    .gpt-dot.translating,
+    .gpt-hero-orb.translating,
+    .gpt-btn.primary:hover::after {
       animation: none !important;
     }
   }
 `;
 
-  // src/ui.js
+  // src/ui/styles/index.js
+  var UI_CSS = [TOKENS_CSS, PILL_CSS, DRAWER_CSS, CONTROLS_CSS].join("\n");
+
+  // src/ui/icons.js
   var SVG_NS = "http://www.w3.org/2000/svg";
   var SVG_SPECS = {
     sparkle: {
@@ -3980,6 +4333,58 @@
         ["path", { d: "M12 5v14" }],
         ["path", { d: "M6 13l6 6 6-6" }]
       ]
+    },
+    globe: {
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: "1.8",
+      nodes: [
+        ["circle", { cx: "12", cy: "12", r: "9" }],
+        ["path", { d: "M3.6 9h16.8" }],
+        ["path", { d: "M3.6 15h16.8" }],
+        ["path", { d: "M12 3a13.5 13.5 0 0 1 0 18" }],
+        ["path", { d: "M12 3a13.5 13.5 0 0 0 0 18" }]
+      ]
+    },
+    key: {
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: "1.8",
+      nodes: [
+        ["circle", { cx: "8", cy: "15", r: "4" }],
+        ["path", { d: "M11 12l9-9" }],
+        ["path", { d: "M17 6l2.5 2.5" }],
+        ["path", { d: "M15 8l2 2" }]
+      ]
+    },
+    trash: {
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: "1.8",
+      nodes: [
+        ["path", { d: "M4 7h16" }],
+        ["path", { d: "M10 4h4" }],
+        ["path", { d: "M6 7l1 13h10l1-13" }]
+      ]
+    },
+    copy: {
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: "1.8",
+      nodes: [
+        ["rect", { x: "9", y: "9", width: "11", height: "11", rx: "2" }],
+        ["path", { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" }]
+      ]
+    },
+    download: {
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: "1.8",
+      nodes: [
+        ["path", { d: "M12 4v11" }],
+        ["path", { d: "M7 11l5 5 5-5" }],
+        ["path", { d: "M4 19h16" }]
+      ]
     }
   };
   function createSvgIcon(name, size = 16) {
@@ -4007,191 +4412,55 @@
     }
     return svg;
   }
-  var TranslatorUI = class {
-    constructor(configStore, quotaStore, cache, client, translator) {
+
+  // src/ui/pill.js
+  var PillController = class {
+    constructor(configStore, { onToggleTranslate, onOpenDrawer }) {
       this.configStore = configStore;
-      this.quotaStore = quotaStore;
-      this.cache = cache;
-      this.client = client;
-      this.translator = translator;
-      this.host = null;
-      this.shadow = null;
-      this.pill = null;
-      this.backdrop = null;
-      this.toastEl = null;
-      this.toastTimer = null;
-      this.activeTab = "translate";
-      this.progress = { completed: 0, total: 0, state: "idle" };
+      this.onToggleTranslate = onToggleTranslate;
+      this.onOpenDrawer = onOpenDrawer;
+      this.el = null;
+      this.actionBtn = null;
+      this.gearBtn = null;
+      this.dot = null;
+      this.glyph = null;
+      this.label = null;
+      this.progressBar = null;
+      this.progressFill = null;
       this.isExpanded = false;
       this.autoDockTimer = null;
       this.scrollFadeTimer = null;
     }
-    mount() {
-      if (this.host) return;
-      const rootTarget = document.documentElement || document.body;
-      if (!rootTarget) return;
-      this.host = document.createElement("div");
-      this.host.id = "gpt-root-host";
-      this.host.style.setProperty("position", "fixed", "important");
-      this.host.style.setProperty("top", "0", "important");
-      this.host.style.setProperty("left", "0", "important");
-      this.host.style.setProperty("width", "0", "important");
-      this.host.style.setProperty("height", "0", "important");
-      this.host.style.setProperty("z-index", "2147483647", "important");
-      this.host.style.setProperty("pointer-events", "none", "important");
-      this.host.style.setProperty("display", "block", "important");
-      this.host.style.setProperty("visibility", "visible", "important");
-      this.host.style.setProperty("opacity", "1", "important");
-      this.shadow = this.host.attachShadow({ mode: "open" });
-      let appliedSheet = false;
-      try {
-        if (typeof CSSStyleSheet === "function" && "adoptedStyleSheets" in this.shadow) {
-          const sheet = new CSSStyleSheet();
-          sheet.replaceSync(UI_CSS);
-          this.shadow.adoptedStyleSheets = [sheet];
-          appliedSheet = true;
-        }
-      } catch (_) {
-        appliedSheet = false;
-      }
-      if (!appliedSheet) {
-        const styleEl = document.createElement("style");
-        styleEl.textContent = UI_CSS;
-        this.shadow.appendChild(styleEl);
-      }
-      this._buildDOM();
-      rootTarget.appendChild(this.host);
-      this._positionPill();
-      this._syncPillVisibility();
-      this._registerMenuCommands();
-      if (window.visualViewport) {
-        window.visualViewport.addEventListener("resize", () => this._positionPill());
-      }
-    }
-    _wrapSelect(selectEl) {
-      const wrap = document.createElement("div");
-      wrap.className = "gpt-select-wrap";
-      const chev = document.createElement("span");
-      chev.className = "gpt-select-chevron";
-      chev.setAttribute("aria-hidden", "true");
-      chev.appendChild(createSvgIcon("chevronDown", 14));
-      wrap.append(selectEl, chev);
-      return wrap;
-    }
-    _createSwitch(labelText, onChange) {
-      const lbl = document.createElement("label");
-      lbl.className = "gpt-switch";
-      const span = document.createElement("span");
-      span.className = "gpt-switch-text";
-      span.textContent = labelText;
-      const chk = document.createElement("input");
-      chk.type = "checkbox";
-      chk.className = "gpt-switch-input";
-      chk.addEventListener("change", () => onChange(chk.checked));
-      const track = document.createElement("span");
-      track.className = "gpt-toggle-track";
-      track.setAttribute("aria-hidden", "true");
-      const thumb = document.createElement("span");
-      thumb.className = "gpt-toggle-thumb";
-      track.appendChild(thumb);
-      lbl.append(span, chk, track);
-      return { lbl, chk };
-    }
-    _buildDOM() {
-      this.pill = document.createElement("div");
-      this.pill.className = "gpt-pill docked side-right";
-      this.pillActionBtn = document.createElement("button");
-      this.pillActionBtn.type = "button";
-      this.pillActionBtn.className = "gpt-pill-btn";
-      this.pillDot = document.createElement("span");
-      this.pillDot.className = "gpt-dot";
-      this.pillGlyph = document.createElement("span");
-      this.pillGlyph.className = "gpt-pill-glyph";
-      this.pillGlyph.appendChild(createSvgIcon("translate", 14));
-      this.pillLabel = document.createElement("span");
-      this.pillLabel.className = "gpt-pill-label";
-      this.pillLabel.textContent = "Translate";
-      this.pillActionBtn.append(this.pillDot, this.pillGlyph, this.pillLabel);
-      this.pillGearBtn = document.createElement("button");
-      this.pillGearBtn.type = "button";
-      this.pillGearBtn.className = "gpt-pill-gear";
-      this.pillGearBtn.setAttribute("aria-label", "Translator Settings");
-      this.pillGearBtn.appendChild(createSvgIcon("settings", 15));
-      this.pillProgressBar = document.createElement("div");
-      this.pillProgressBar.className = "gpt-pill-progress";
-      this.pillProgressFill = document.createElement("div");
-      this.pillProgressFill.className = "gpt-pill-progress-fill";
-      this.pillProgressBar.appendChild(this.pillProgressFill);
-      this.pill.append(this.pillActionBtn, this.pillGearBtn, this.pillProgressBar);
-      this.backdrop = document.createElement("div");
-      this.backdrop.className = "gpt-backdrop";
-      this.drawer = document.createElement("div");
-      this.drawer.className = "gpt-drawer";
-      const grabberWrap = document.createElement("div");
-      grabberWrap.className = "gpt-grabber-wrap";
-      const grabber = document.createElement("div");
-      grabber.className = "gpt-grabber";
-      grabberWrap.appendChild(grabber);
-      const header = document.createElement("div");
-      header.className = "gpt-header";
-      const titleGroup = document.createElement("div");
-      titleGroup.className = "gpt-title-group";
-      const brandBadge = document.createElement("div");
-      brandBadge.className = "gpt-brand-badge";
-      brandBadge.appendChild(createSvgIcon("sparkle", 16));
-      const titleStack = document.createElement("div");
-      titleStack.className = "gpt-title-stack";
-      const title = document.createElement("div");
-      title.className = "gpt-title";
-      title.textContent = "Gemini Translator";
-      this.uiStatusChip = document.createElement("button");
-      this.uiStatusChip.type = "button";
-      this.uiStatusChip.className = "gpt-status-chip";
-      this.uiStatusChip.textContent = "0 keys · Balanced";
-      this.uiStatusChip.addEventListener("click", () => this.switchTab("keys"));
-      titleStack.append(title, this.uiStatusChip);
-      titleGroup.append(brandBadge, titleStack);
-      const closeBtn = document.createElement("button");
-      closeBtn.type = "button";
-      closeBtn.className = "gpt-close";
-      closeBtn.setAttribute("aria-label", "Close settings");
-      closeBtn.appendChild(createSvgIcon("close", 15));
-      closeBtn.addEventListener("click", () => this.closeDrawer());
-      header.append(titleGroup, closeBtn);
-      const tabs = document.createElement("div");
-      tabs.className = "gpt-tabs";
-      this.tabButtons = {};
-      for (const [id, label] of [
-        ["translate", "Translate"],
-        ["keys", "Keys & Models"],
-        ["advanced", "Advanced"]
-      ]) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "gpt-tab";
-        b.textContent = label;
-        b.addEventListener("click", () => this.switchTab(id));
-        this.tabButtons[id] = b;
-        tabs.appendChild(b);
-      }
-      this.bodyEl = document.createElement("div");
-      this.bodyEl.className = "gpt-body";
-      this.panels = {
-        translate: this._buildTranslatePanel(),
-        keys: this._buildKeysPanel(),
-        advanced: this._buildAdvancedPanel()
-      };
-      this.bodyEl.append(this.panels.translate, this.panels.keys, this.panels.advanced);
-      this.drawer.append(grabberWrap, header, tabs, this.bodyEl);
-      this.backdrop.appendChild(this.drawer);
-      this.toastEl = document.createElement("div");
-      this.toastEl.className = "gpt-toast";
-      this.shadow.append(this.pill, this.backdrop, this.toastEl);
-      this._bindPillInteractions();
-      this.backdrop.addEventListener("click", (e) => {
-        if (e.target === this.backdrop) this.closeDrawer();
-      });
-      this.switchTab("translate");
+    mount(shadow) {
+      this.el = document.createElement("div");
+      this.el.className = "gpt-pill docked side-right";
+      this.actionBtn = document.createElement("button");
+      this.actionBtn.type = "button";
+      this.actionBtn.className = "gpt-pill-btn";
+      this.dot = document.createElement("span");
+      this.dot.className = "gpt-dot";
+      this.glyph = document.createElement("span");
+      this.glyph.className = "gpt-pill-glyph";
+      this.glyph.appendChild(createSvgIcon("translate", 14));
+      this.label = document.createElement("span");
+      this.label.className = "gpt-pill-label";
+      this.label.textContent = "Translate";
+      this.actionBtn.append(this.dot, this.glyph, this.label);
+      this.gearBtn = document.createElement("button");
+      this.gearBtn.type = "button";
+      this.gearBtn.className = "gpt-pill-gear";
+      this.gearBtn.setAttribute("aria-label", "Translator Settings");
+      this.gearBtn.appendChild(createSvgIcon("settings", 15));
+      this.progressBar = document.createElement("div");
+      this.progressBar.className = "gpt-pill-progress";
+      this.progressFill = document.createElement("div");
+      this.progressFill.className = "gpt-pill-progress-fill";
+      this.progressBar.appendChild(this.progressFill);
+      this.el.append(this.actionBtn, this.gearBtn, this.progressBar);
+      shadow.appendChild(this.el);
+      this._bindInteractions();
+      this.position();
+      this.syncVisibility();
     }
     _scheduleAutoDock(delayMs = 4500) {
       if (this.autoDockTimer) {
@@ -4201,30 +4470,83 @@
       if (delayMs > 0) {
         this.autoDockTimer = setTimeout(() => {
           this.autoDockTimer = null;
-          this.dockPill();
+          this.dock();
         }, delayMs);
       }
     }
-    expandPill(autoDockMs = 4500) {
-      if (!this.pill) return;
+    expand(autoDockMs = 4500) {
+      if (!this.el) return;
       this.isExpanded = true;
-      this.pill.classList.remove("docked", "scrolling");
-      this.pill.classList.add("expanded");
-      this._positionPill();
+      this.el.classList.remove("docked", "scrolling");
+      this.el.classList.add("expanded");
+      this.position();
       this._scheduleAutoDock(autoDockMs);
     }
-    dockPill() {
+    dock() {
       if (this.autoDockTimer) {
         clearTimeout(this.autoDockTimer);
         this.autoDockTimer = null;
       }
       this.isExpanded = false;
-      if (!this.pill) return;
-      this.pill.classList.remove("expanded");
-      this.pill.classList.add("docked");
-      this._positionPill();
+      if (!this.el) return;
+      this.el.classList.remove("expanded");
+      this.el.classList.add("docked");
+      this.position();
     }
-    _bindPillInteractions() {
+    position() {
+      if (!this.el) return;
+      const cfg = this.configStore.get();
+      const vh = window.visualViewport && window.visualViewport.height || window.innerHeight || 800;
+      const topPx = Math.max(16, Math.min(vh - 64, Math.round(cfg.pillTopPct / 100 * vh)));
+      const offset = this.isExpanded ? "10px" : "0px";
+      this.el.style.top = `${topPx}px`;
+      if (cfg.pillSide === "left") {
+        this.el.classList.add("side-left");
+        this.el.classList.remove("side-right");
+        this.el.style.left = offset;
+        this.el.style.right = "auto";
+      } else {
+        this.el.classList.add("side-right");
+        this.el.classList.remove("side-left");
+        this.el.style.right = offset;
+        this.el.style.left = "auto";
+      }
+    }
+    syncVisibility() {
+      if (!this.el) return;
+      const host = location.hostname;
+      const hidden = this.configStore.get().hiddenPillHosts.includes(host);
+      this.el.classList.toggle("hidden", hidden);
+    }
+    updateProgress(progress) {
+      if (!this.el) return;
+      const { completed, total, state } = progress;
+      this.dot.className = `gpt-dot ${state}`;
+      this.el.classList.toggle("translating", state === "translating");
+      this.el.classList.toggle("active", state === "translating" || state === "translated");
+      if (state === "translating") {
+        this.label.textContent = total > 0 ? `Translating ${completed}/${total}` : "Scanning...";
+        if (this.progressFill) {
+          if (total > 0) {
+            this.progressFill.classList.remove("indeterminate");
+            const pct = Math.max(8, Math.min(100, Math.round(completed / total * 100)));
+            this.progressFill.style.width = `${pct}%`;
+          } else {
+            this.progressFill.classList.add("indeterminate");
+            this.progressFill.style.width = "42%";
+          }
+        }
+        return;
+      }
+      if (this.progressFill) {
+        this.progressFill.classList.remove("indeterminate");
+        this.progressFill.style.width = "0%";
+      }
+      if (state === "translated") this.label.textContent = "Original";
+      else if (state === "original") this.label.textContent = "Translated";
+      else this.label.textContent = "Translate";
+    }
+    _bindInteractions() {
       let dragging = false;
       let moved = false;
       let activePointerId = null;
@@ -4232,17 +4554,23 @@
       let startX = 0;
       let startY = 0;
       let startTopPx = 0;
-      this.pill.addEventListener("pointerdown", (e) => {
+      this.el.addEventListener("pointerdown", (e) => {
         if (e.pointerType === "mouse" && e.button !== 0) return;
         dragging = true;
         moved = false;
         activePointerId = e.pointerId;
         startX = e.clientX;
         startY = e.clientY;
-        const rect = this.pill.getBoundingClientRect();
-        startTopPx = rect.top;
+        startTopPx = this.el.getBoundingClientRect().top;
       });
-      this.pill.addEventListener("pointermove", (e) => {
+      this.el.addEventListener("pointermove", (e) => {
+        if (e.pointerType === "mouse") {
+          const rect = this.el.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            this.el.style.setProperty("--glint-x", `${Math.round(e.clientX - rect.left)}px`);
+            this.el.style.setProperty("--glint-y", `${Math.round(e.clientY - rect.top)}px`);
+          }
+        }
         if (!dragging || e.pointerId !== activePointerId) return;
         const dx = e.clientX - startX;
         const dy = e.clientY - startY;
@@ -4254,8 +4582,8 @@
             this.autoDockTimer = null;
           }
           try {
-            if (typeof this.pill.setPointerCapture === "function") {
-              this.pill.setPointerCapture(e.pointerId);
+            if (typeof this.el.setPointerCapture === "function") {
+              this.el.setPointerCapture(e.pointerId);
             }
           } catch (_) {
           }
@@ -4263,17 +4591,17 @@
         const vh = window.visualViewport && window.visualViewport.height || window.innerHeight || 800;
         const nextTop = Math.max(16, Math.min(vh - 64, startTopPx + dy));
         const offset = this.isExpanded ? "10px" : "0px";
-        this.pill.style.top = `${nextTop}px`;
+        this.el.style.top = `${nextTop}px`;
         if (e.clientX < window.innerWidth / 2) {
-          this.pill.classList.add("side-left");
-          this.pill.classList.remove("side-right");
-          this.pill.style.left = offset;
-          this.pill.style.right = "auto";
+          this.el.classList.add("side-left");
+          this.el.classList.remove("side-right");
+          this.el.style.left = offset;
+          this.el.style.right = "auto";
         } else {
-          this.pill.classList.add("side-right");
-          this.pill.classList.remove("side-left");
-          this.pill.style.right = offset;
-          this.pill.style.left = "auto";
+          this.el.classList.add("side-right");
+          this.el.classList.remove("side-left");
+          this.el.style.right = offset;
+          this.el.style.left = "auto";
         }
       });
       const finishDrag = (e) => {
@@ -4281,8 +4609,8 @@
         dragging = false;
         activePointerId = null;
         try {
-          if (typeof this.pill.hasPointerCapture === "function" && this.pill.hasPointerCapture(e.pointerId)) {
-            this.pill.releasePointerCapture(e.pointerId);
+          if (typeof this.el.hasPointerCapture === "function" && this.el.hasPointerCapture(e.pointerId)) {
+            this.el.releasePointerCapture(e.pointerId);
           }
         } catch (_) {
         }
@@ -4290,56 +4618,57 @@
           moved = false;
           suppressClickUntil = Date.now() + 350;
           const vh = window.visualViewport && window.visualViewport.height || window.innerHeight || 800;
-          const rect = this.pill.getBoundingClientRect();
+          const rect = this.el.getBoundingClientRect();
           const side = rect.left + rect.width / 2 < window.innerWidth / 2 ? "left" : "right";
           const topPct = Math.round(rect.top / vh * 100);
           this.configStore.save({ pillSide: side, pillTopPct: topPct });
-          this._positionPill();
+          this.position();
           if (this.isExpanded) {
             this._scheduleAutoDock(4500);
           }
         }
       };
-      this.pill.addEventListener("pointerup", finishDrag);
-      this.pill.addEventListener("pointercancel", finishDrag);
-      this.pill.addEventListener("pointerenter", (e) => {
+      this.el.addEventListener("pointerup", finishDrag);
+      this.el.addEventListener("pointercancel", finishDrag);
+      this.el.addEventListener("pointerenter", (e) => {
         if (e.pointerType === "mouse") {
-          this.expandPill(0);
+          this.expand(0);
         }
       });
-      this.pill.addEventListener("pointerleave", (e) => {
+      this.el.addEventListener("pointerleave", (e) => {
         if (e.pointerType === "mouse" && this.isExpanded) {
           this._scheduleAutoDock(650);
         }
       });
-      this.pillActionBtn.addEventListener("click", (e) => {
+      this.actionBtn.addEventListener("click", (e) => {
         if (Date.now() < suppressClickUntil) {
           e.preventDefault();
           return;
         }
         if (!this.isExpanded) {
-          this.expandPill(4500);
+          this.expand(4500);
           return;
         }
-        this.translator.toggle();
+        this.onToggleTranslate();
         this._scheduleAutoDock(3500);
       });
-      this.pillGearBtn.addEventListener("click", (e) => {
+      this.gearBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         if (Date.now() < suppressClickUntil) {
           e.preventDefault();
           return;
         }
-        this.dockPill();
-        this.openDrawer();
+        this.dock();
+        this.onOpenDrawer();
       });
       document.addEventListener(
         "pointerdown",
         (e) => {
           if (!this.isExpanded) return;
           const path = typeof e.composedPath === "function" ? e.composedPath() : [];
-          if (!path.includes(this.pill) && e.target !== this.host) {
-            this.dockPill();
+          const hostEl = this.el.getRootNode && this.el.getRootNode().host;
+          if (!path.includes(this.el) && (!hostEl || e.target !== hostEl)) {
+            this.dock();
           }
         },
         { passive: true }
@@ -4347,556 +4676,458 @@
       window.addEventListener(
         "scroll",
         () => {
-          if (!this.pill || this.isExpanded) return;
-          this.pill.classList.add("scrolling");
+          if (!this.el || this.isExpanded) return;
+          this.el.classList.add("scrolling");
           if (this.scrollFadeTimer) clearTimeout(this.scrollFadeTimer);
           this.scrollFadeTimer = setTimeout(() => {
             this.scrollFadeTimer = null;
-            if (this.pill) this.pill.classList.remove("scrolling");
+            if (this.el) this.el.classList.remove("scrolling");
           }, 650);
         },
         { passive: true }
       );
-      document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape" && this.backdrop && this.backdrop.classList.contains("open")) {
-          this.closeDrawer();
-        }
-      });
     }
-    _positionPill() {
-      if (!this.pill) return;
-      const cfg = this.configStore.get();
-      const vh = window.visualViewport && window.visualViewport.height || window.innerHeight || 800;
-      const topPx = Math.max(16, Math.min(vh - 64, Math.round(cfg.pillTopPct / 100 * vh)));
-      const offset = this.isExpanded ? "10px" : "0px";
-      this.pill.style.top = `${topPx}px`;
-      if (cfg.pillSide === "left") {
-        this.pill.classList.add("side-left");
-        this.pill.classList.remove("side-right");
-        this.pill.style.left = offset;
-        this.pill.style.right = "auto";
+  };
+
+  // src/ui/primitives.js
+  function wrapSelect(selectEl) {
+    const wrap = document.createElement("div");
+    wrap.className = "gpt-select-wrap";
+    const chev = document.createElement("span");
+    chev.className = "gpt-select-chevron";
+    chev.setAttribute("aria-hidden", "true");
+    chev.appendChild(createSvgIcon("chevronDown", 14));
+    wrap.append(selectEl, chev);
+    return wrap;
+  }
+  function createSwitch(labelText, onChange, { grouped = false } = {}) {
+    const lbl = document.createElement("label");
+    lbl.className = grouped ? "gpt-switch grouped" : "gpt-switch";
+    const span = document.createElement("span");
+    span.className = "gpt-switch-text";
+    span.textContent = labelText;
+    const chk = document.createElement("input");
+    chk.type = "checkbox";
+    chk.className = "gpt-switch-input";
+    chk.addEventListener("change", () => onChange(chk.checked));
+    const track = document.createElement("span");
+    track.className = "gpt-toggle-track";
+    track.setAttribute("aria-hidden", "true");
+    const thumb = document.createElement("span");
+    thumb.className = "gpt-toggle-thumb";
+    track.appendChild(thumb);
+    lbl.append(span, chk, track);
+    return { lbl, chk };
+  }
+  function createSegmentedControl(items, onSelect) {
+    const el = document.createElement("div");
+    el.className = "gpt-seg";
+    el.style.setProperty("--seg-count", String(Math.max(1, items.length)));
+    el.style.setProperty("--seg-index", "0");
+    const indicator = document.createElement("div");
+    indicator.className = "gpt-seg-indicator";
+    indicator.setAttribute("aria-hidden", "true");
+    el.appendChild(indicator);
+    const buttons = {};
+    const keys = items.map(([val]) => val);
+    const setActive = (activeVal) => {
+      const idx = Math.max(0, keys.indexOf(activeVal));
+      el.style.setProperty("--seg-index", String(idx));
+      for (const [val, btn] of Object.entries(buttons)) {
+        btn.classList.toggle("active", val === activeVal);
+      }
+    };
+    for (const [val, label] of items) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "gpt-seg-btn";
+      b.textContent = label;
+      b.addEventListener("click", () => {
+        setActive(val);
+        onSelect(val);
+      });
+      buttons[val] = b;
+      el.appendChild(b);
+    }
+    return { el, indicator, buttons, setActive };
+  }
+  function createGlassGroup(titleText, children = [], { flush = false, icon = null } = {}) {
+    const wrap = document.createElement("div");
+    wrap.className = "gpt-group";
+    if (titleText) {
+      const title = document.createElement("div");
+      title.className = "gpt-group-title";
+      if (icon) {
+        title.appendChild(createSvgIcon(icon, 13));
+      }
+      title.appendChild(document.createTextNode(titleText));
+      wrap.appendChild(title);
+    }
+    const card = document.createElement("div");
+    card.className = flush ? "gpt-group-card flush" : "gpt-group-card";
+    for (const child of children) {
+      if (child) card.appendChild(child);
+    }
+    wrap.appendChild(card);
+    return { wrap, card };
+  }
+
+  // src/ui/panels/translate-panel.js
+  function createTranslatePanel(ctx) {
+    const { configStore, translator, onCloseDrawer, onRefreshState, onSyncPillVisibility } = ctx;
+    const panel = document.createElement("div");
+    panel.className = "gpt-panel";
+    const heroCard = document.createElement("div");
+    heroCard.className = "gpt-hero-card";
+    const heroStatus = document.createElement("div");
+    heroStatus.className = "gpt-hero-status";
+    const heroOrb = document.createElement("span");
+    heroOrb.className = "gpt-hero-orb";
+    const heroCopy = document.createElement("div");
+    heroCopy.className = "gpt-hero-copy";
+    const heroTitle = document.createElement("div");
+    heroTitle.className = "gpt-hero-title";
+    heroTitle.textContent = "Ready to translate";
+    const heroSub = document.createElement("div");
+    heroSub.className = "gpt-hero-sub";
+    heroSub.textContent = `${location.hostname || "Current page"} · → English`;
+    heroCopy.append(heroTitle, heroSub);
+    heroStatus.append(heroOrb, heroCopy);
+    const actionRow = document.createElement("div");
+    actionRow.className = "gpt-btn-row";
+    const uiPrimaryBtn = document.createElement("button");
+    uiPrimaryBtn.type = "button";
+    uiPrimaryBtn.className = "gpt-btn primary";
+    const primaryLabel = document.createTextNode("Translate Page");
+    uiPrimaryBtn.append(createSvgIcon("sparkle", 15), primaryLabel);
+    uiPrimaryBtn.addEventListener("click", () => {
+      onCloseDrawer();
+      translator.toggle();
+    });
+    const uiRetranslateBtn = document.createElement("button");
+    uiRetranslateBtn.type = "button";
+    uiRetranslateBtn.className = "gpt-btn";
+    uiRetranslateBtn.append(createSvgIcon("refresh", 14), document.createTextNode("Re-translate"));
+    uiRetranslateBtn.addEventListener("click", () => {
+      onCloseDrawer();
+      translator.retranslate();
+    });
+    actionRow.append(uiPrimaryBtn, uiRetranslateBtn);
+    heroCard.append(heroStatus, actionRow);
+    const langRow = document.createElement("div");
+    langRow.className = "gpt-group-row";
+    const langLabel = document.createElement("div");
+    langLabel.className = "gpt-field-label";
+    langLabel.textContent = "Target Language";
+    const uiLangSelect = document.createElement("select");
+    uiLangSelect.className = "gpt-select";
+    for (const l of TARGET_LANGUAGES) {
+      const opt = document.createElement("option");
+      opt.value = l;
+      opt.textContent = l;
+      uiLangSelect.appendChild(opt);
+    }
+    const uiCustomLang = document.createElement("input");
+    uiCustomLang.type = "text";
+    uiCustomLang.className = "gpt-input";
+    uiCustomLang.placeholder = "Enter custom language (e.g. Bengali)";
+    uiCustomLang.style.display = "none";
+    uiLangSelect.addEventListener("change", () => {
+      if (uiLangSelect.value === "Custom") {
+        uiCustomLang.style.display = "block";
+        uiCustomLang.focus();
       } else {
-        this.pill.classList.add("side-right");
-        this.pill.classList.remove("side-left");
-        this.pill.style.right = offset;
-        this.pill.style.left = "auto";
+        uiCustomLang.style.display = "none";
+        configStore.save({ targetLang: uiLangSelect.value });
+        onRefreshState();
       }
-    }
-    _syncPillVisibility() {
-      if (!this.pill) return;
-      const host = location.hostname;
-      const hidden = this.configStore.get().hiddenPillHosts.includes(host);
-      this.pill.classList.toggle("hidden", hidden);
-    }
-    _buildTranslatePanel() {
-      const panel = document.createElement("div");
-      panel.className = "gpt-panel";
-      const actionRow = document.createElement("div");
-      actionRow.className = "gpt-btn-row";
-      this.uiPrimaryBtn = document.createElement("button");
-      this.uiPrimaryBtn.type = "button";
-      this.uiPrimaryBtn.className = "gpt-btn primary";
-      this.uiPrimaryBtn.textContent = "Translate Page";
-      this.uiPrimaryBtn.addEventListener("click", () => {
-        this.closeDrawer();
-        this.translator.toggle();
-      });
-      this.uiRetranslateBtn = document.createElement("button");
-      this.uiRetranslateBtn.type = "button";
-      this.uiRetranslateBtn.className = "gpt-btn";
-      this.uiRetranslateBtn.append(createSvgIcon("refresh", 14), document.createTextNode("Re-translate"));
-      this.uiRetranslateBtn.addEventListener("click", () => {
-        this.closeDrawer();
-        this.translator.retranslate();
-      });
-      actionRow.append(this.uiPrimaryBtn, this.uiRetranslateBtn);
-      const langRow = document.createElement("div");
-      langRow.className = "gpt-row";
-      const langLabel = document.createElement("div");
-      langLabel.className = "gpt-label";
-      langLabel.textContent = "Target Language";
-      this.uiLangSelect = document.createElement("select");
-      this.uiLangSelect.className = "gpt-select";
-      for (const l of TARGET_LANGUAGES) {
-        const opt = document.createElement("option");
-        opt.value = l;
-        opt.textContent = l;
-        this.uiLangSelect.appendChild(opt);
+    });
+    uiCustomLang.addEventListener("change", () => {
+      const v = uiCustomLang.value.trim();
+      if (v) {
+        configStore.save({ targetLang: v });
+        onRefreshState();
       }
-      this.uiCustomLang = document.createElement("input");
-      this.uiCustomLang.type = "text";
-      this.uiCustomLang.className = "gpt-input";
-      this.uiCustomLang.placeholder = "Enter custom language (e.g. Bengali)";
-      this.uiCustomLang.style.display = "none";
-      this.uiLangSelect.addEventListener("change", () => {
-        if (this.uiLangSelect.value === "Custom") {
-          this.uiCustomLang.style.display = "block";
-          this.uiCustomLang.focus();
-        } else {
-          this.uiCustomLang.style.display = "none";
-          this.configStore.save({ targetLang: this.uiLangSelect.value });
-        }
-      });
-      this.uiCustomLang.addEventListener("change", () => {
-        const v = this.uiCustomLang.value.trim();
-        if (v) this.configStore.save({ targetLang: v });
-      });
-      langRow.append(langLabel, this._wrapSelect(this.uiLangSelect), this.uiCustomLang);
-      const modeRow = document.createElement("div");
-      modeRow.className = "gpt-row";
-      const modeLabel = document.createElement("div");
-      modeLabel.className = "gpt-label";
-      modeLabel.textContent = "Display Mode";
-      const modeSeg = document.createElement("div");
-      modeSeg.className = "gpt-seg";
-      this.uiModeBtns = {};
-      for (const [val, txt] of [
+    });
+    langRow.append(langLabel, wrapSelect(uiLangSelect), uiCustomLang);
+    const modeRow = document.createElement("div");
+    modeRow.className = "gpt-group-row";
+    const modeLabel = document.createElement("div");
+    modeLabel.className = "gpt-field-label";
+    modeLabel.textContent = "Display Mode";
+    const modeCtrl = createSegmentedControl(
+      [
         ["replace", "Replace In-Place"],
         ["bilingual", "Bilingual"]
-      ]) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "gpt-seg-btn";
-        b.textContent = txt;
-        b.addEventListener("click", () => {
-          this.configStore.save({ displayMode: val });
-          this._renderSettingsState();
-          if (this.translator.state === "translated") {
-            this.translator.showOriginal();
-            this.translator.showTranslated();
-          }
-        });
-        this.uiModeBtns[val] = b;
-        modeSeg.appendChild(b);
+      ],
+      (val) => {
+        configStore.save({ displayMode: val });
+        onRefreshState();
+        if (translator.state === "translated") {
+          translator.showOriginal();
+          translator.showTranslated();
+        }
       }
-      modeRow.append(modeLabel, modeSeg);
-      const presetRow = document.createElement("div");
-      presetRow.className = "gpt-row";
-      const presetLabel = document.createElement("div");
-      presetLabel.className = "gpt-label";
-      presetLabel.textContent = "Model Strategy";
-      const presetSeg = document.createElement("div");
-      presetSeg.className = "gpt-seg";
-      this.uiPresetBtns = {};
-      for (const [val, txt] of [
+    );
+    modeRow.append(modeLabel, modeCtrl.el);
+    const langGroup = createGlassGroup("Language & View", [langRow, modeRow], { icon: "globe" });
+    const presetRow = document.createElement("div");
+    presetRow.className = "gpt-group-row";
+    const presetLabel = document.createElement("div");
+    presetLabel.className = "gpt-field-label";
+    presetLabel.textContent = "Model Strategy";
+    const presetCtrl = createSegmentedControl(
+      [
         ["balanced", "Balanced (500 RPD)"],
         ["quality", "Quality Cascade"],
         ["custom", "Custom Chain"]
-      ]) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "gpt-seg-btn";
-        b.textContent = txt;
-        b.addEventListener("click", () => {
-          this.configStore.save({ modelPreset: val });
-          this._renderSettingsState();
-        });
-        this.uiPresetBtns[val] = b;
-        presetSeg.appendChild(b);
+      ],
+      (val) => {
+        configStore.save({ modelPreset: val });
+        onRefreshState();
       }
-      this.uiPresetHint = document.createElement("div");
-      this.uiPresetHint.className = "gpt-hint";
-      presetRow.append(presetLabel, presetSeg, this.uiPresetHint);
-      const styleRow = document.createElement("div");
-      styleRow.className = "gpt-row";
-      const styleLabel = document.createElement("div");
-      styleLabel.className = "gpt-label";
-      styleLabel.textContent = "Translation Style";
-      const styleSeg = document.createElement("div");
-      styleSeg.className = "gpt-seg";
-      this.uiStyleBtns = {};
-      for (const [val, txt] of [
+    );
+    const uiPresetHint = document.createElement("div");
+    uiPresetHint.className = "gpt-chain-pill";
+    presetRow.append(presetLabel, presetCtrl.el, uiPresetHint);
+    const styleRow = document.createElement("div");
+    styleRow.className = "gpt-group-row";
+    const styleLabel = document.createElement("div");
+    styleLabel.className = "gpt-field-label";
+    styleLabel.textContent = "Translation Style";
+    const styleCtrl = createSegmentedControl(
+      [
         ["natural", "Natural"],
         ["literal", "Literal"],
         ["concise", "Concise"]
-      ]) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "gpt-seg-btn";
-        b.textContent = txt;
-        b.addEventListener("click", () => {
-          this.configStore.save({ style: val });
-          this._renderSettingsState();
-        });
-        this.uiStyleBtns[val] = b;
-        styleSeg.appendChild(b);
+      ],
+      (val) => {
+        configStore.save({ style: val });
+        onRefreshState();
       }
-      this.uiCustomPrompt = document.createElement("input");
-      this.uiCustomPrompt.type = "text";
-      this.uiCustomPrompt.className = "gpt-input";
-      this.uiCustomPrompt.placeholder = "Optional note (e.g. Keep anime honorifics)";
-      this.uiCustomPrompt.addEventListener("change", () => {
-        this.configStore.save({ customPrompt: this.uiCustomPrompt.value.trim() });
-      });
-      styleRow.append(styleLabel, styleSeg, this.uiCustomPrompt);
-      const autoHostSw = this._createSwitch(
-        `Auto-translate ${location.hostname || "this site"}`,
-        (checked) => {
-          const host = location.hostname;
-          const set = new Set(this.configStore.get().autoTranslateHosts);
-          if (checked) set.add(host);
-          else set.delete(host);
-          this.configStore.save({ autoTranslateHosts: Array.from(set) });
-        }
-      );
-      this.uiAutoHostChk = autoHostSw.chk;
-      const hidePillSw = this._createSwitch(
-        `Hide floating button on ${location.hostname || "this site"}`,
-        (checked) => {
-          const host = location.hostname;
-          const set = new Set(this.configStore.get().hiddenPillHosts);
-          if (checked) set.add(host);
-          else set.delete(host);
-          this.configStore.save({ hiddenPillHosts: Array.from(set) });
-          this._syncPillVisibility();
-        }
-      );
-      this.uiHidePillChk = hidePillSw.chk;
-      panel.append(actionRow, langRow, modeRow, presetRow, styleRow, autoHostSw.lbl, hidePillSw.lbl);
-      return panel;
-    }
-    _buildKeysPanel() {
-      const panel = document.createElement("div");
-      panel.className = "gpt-panel";
-      const keyRow = document.createElement("div");
-      keyRow.className = "gpt-row";
-      const keyLabel = document.createElement("div");
-      keyLabel.className = "gpt-label";
-      keyLabel.textContent = "Gemini API Keys (One Per Line)";
-      const keyHint = document.createElement("div");
-      keyHint.className = "gpt-hint";
-      keyHint.textContent = 'Supports "Label: AIza..." or bare keys. Keys from separate Google projects multiply daily quota.';
-      this.uiKeysTextarea = document.createElement("textarea");
-      this.uiKeysTextarea.className = "gpt-textarea";
-      this.uiKeysTextarea.placeholder = "Account1: AIzaSy...\nAccount2: AIzaSy...";
-      const keyBtns = document.createElement("div");
-      keyBtns.className = "gpt-btn-row";
-      const saveKeysBtn = document.createElement("button");
-      saveKeysBtn.type = "button";
-      saveKeysBtn.className = "gpt-btn primary";
-      saveKeysBtn.textContent = "Save Keys";
-      saveKeysBtn.addEventListener("click", () => {
-        const parsed = parseApiKeys(this.uiKeysTextarea.value);
-        this.configStore.save({ apiKeys: parsed });
-        this.quotaStore.clearKeyInvalid(parsed.map((k) => k.id));
-        this._renderSettingsState();
-        this.showToast(`Saved ${parsed.length} API key(s).`);
-      });
-      const resetQuotaBtn = document.createElement("button");
-      resetQuotaBtn.type = "button";
-      resetQuotaBtn.className = "gpt-btn danger";
-      resetQuotaBtn.textContent = "Reset Quota";
-      resetQuotaBtn.addEventListener("click", () => {
-        this.quotaStore.resetAll();
-        this._renderSettingsState();
-        this.showToast("Quota counters reset.");
-      });
-      keyBtns.append(saveKeysBtn, resetQuotaBtn);
-      keyRow.append(keyLabel, keyHint, this.uiKeysTextarea, keyBtns);
-      const quotaRow = document.createElement("div");
-      quotaRow.className = "gpt-row";
-      const quotaLabel = document.createElement("div");
-      quotaLabel.className = "gpt-label";
-      quotaLabel.textContent = "Live Key & Quota Status (Resets Midnight PT)";
-      this.uiQuotaList = document.createElement("div");
-      this.uiQuotaList.className = "gpt-card-list";
-      quotaRow.append(quotaLabel, this.uiQuotaList);
-      const chainRow = document.createElement("div");
-      chainRow.className = "gpt-row";
-      const chainHeader = document.createElement("div");
-      chainHeader.className = "gpt-row-inline";
-      const chainLabel = document.createElement("div");
-      chainLabel.className = "gpt-label";
-      chainLabel.textContent = "Custom Model Fallback Order";
-      const fetchModelsBtn = document.createElement("button");
-      fetchModelsBtn.type = "button";
-      fetchModelsBtn.className = "gpt-btn sm";
-      fetchModelsBtn.textContent = "Fetch Models";
-      fetchModelsBtn.addEventListener("click", async () => {
-        const keys = this.configStore.get().apiKeys;
-        if (!keys.length) {
-          this.showToast("Save an API key first.", "warn");
-          return;
-        }
-        fetchModelsBtn.disabled = true;
-        fetchModelsBtn.textContent = "Fetching...";
-        try {
-          const models = await this.client.fetchAvailableModels(keys[0].key);
-          const merged = [...DEFAULT_KNOWN_MODELS];
-          const seen = new Set(merged.map((m) => m.id));
-          for (const m of models) {
-            if (!seen.has(m.id)) {
-              seen.add(m.id);
-              merged.push(m);
-            }
-          }
-          this.configStore.save({ knownModels: merged });
-          this._renderSettingsState();
-          this.showToast(`Found ${models.length} Gemini models.`);
-        } catch (err) {
-          this.showToast(`Model fetch failed: ${err.message}`, "error");
-        } finally {
-          fetchModelsBtn.disabled = false;
-          fetchModelsBtn.textContent = "Fetch Models";
-        }
-      });
-      chainHeader.append(chainLabel, fetchModelsBtn);
-      this.uiModelChainList = document.createElement("div");
-      this.uiModelChainList.className = "gpt-card-list";
-      const addRow = document.createElement("div");
-      addRow.className = "gpt-btn-row";
-      this.uiAddModelSelect = document.createElement("select");
-      this.uiAddModelSelect.className = "gpt-select";
-      const addModelWrap = this._wrapSelect(this.uiAddModelSelect);
-      addModelWrap.style.flex = "1";
-      const addModelBtn = document.createElement("button");
-      addModelBtn.type = "button";
-      addModelBtn.className = "gpt-btn sm";
-      addModelBtn.textContent = "+ Add";
-      addModelBtn.addEventListener("click", () => {
-        const id = this.uiAddModelSelect.value;
-        if (!id) return;
-        const chain = [...this.configStore.get().customModelChain];
-        if (!chain.includes(id)) {
-          chain.push(id);
-          this.configStore.save({ customModelChain: chain, modelPreset: "custom" });
-          this._renderSettingsState();
-        }
-      });
-      addRow.append(addModelWrap, addModelBtn);
-      chainRow.append(chainHeader, this.uiModelChainList, addRow);
-      panel.append(keyRow, quotaRow, chainRow);
-      return panel;
-    }
-    _buildAdvancedPanel() {
-      const panel = document.createElement("div");
-      panel.className = "gpt-panel";
-      const makeNumInput = (labelText, key, min, max) => {
-        const row = document.createElement("div");
-        row.className = "gpt-row-inline";
-        const lbl = document.createElement("span");
-        lbl.textContent = labelText;
-        const inp = document.createElement("input");
-        inp.type = "number";
-        inp.className = "gpt-input";
-        inp.style.width = "110px";
-        inp.min = String(min);
-        inp.max = String(max);
-        inp.addEventListener("change", () => {
-          const val = Math.max(min, Math.min(max, Number(inp.value) || min));
-          inp.value = String(val);
-          this.configStore.save({ [key]: val });
-        });
-        row.append(lbl, inp);
-        return { row, inp };
-      };
-      const maxChars = makeNumInput("Batch max chars", "batchMaxChars", 2e3, 1e5);
-      const maxItems = makeNumInput("Batch max items", "batchMaxItems", 20, 1500);
-      const conc = makeNumInput("Concurrency (1–4)", "concurrency", 1, 4);
-      this.uiAdvChars = maxChars.inp;
-      this.uiAdvItems = maxItems.inp;
-      this.uiAdvConc = conc.inp;
-      const makeSwitch = (text, key) => this._createSwitch(text, (checked) => {
-        this.configStore.save({ [key]: checked });
-      });
-      const skipEn = makeSwitch("Skip already-English text", "skipSameLang");
-      const trAttr = makeSwitch("Translate placeholder / title / alt", "translateAttributes");
-      const obsDyn = makeSwitch("Auto-translate dynamic DOM changes (extra requests)", "observeDynamic");
-      const enCache = makeSwitch("Enable persistent translation cache", "enableCache");
-      this.uiAdvSkipEn = skipEn.chk;
-      this.uiAdvAttr = trAttr.chk;
-      this.uiAdvObserveDynamic = obsDyn.chk;
-      this.uiAdvCache = enCache.chk;
-      const cacheRow = document.createElement("div");
-      cacheRow.className = "gpt-row-inline";
-      this.uiCacheStatus = document.createElement("span");
-      this.uiCacheStatus.className = "gpt-hint";
-      const clearCacheBtn = document.createElement("button");
-      clearCacheBtn.type = "button";
-      clearCacheBtn.className = "gpt-btn sm danger";
-      clearCacheBtn.textContent = "Clear Cache";
-      clearCacheBtn.addEventListener("click", () => {
-        this.cache.clear();
-        this._renderSettingsState();
-        this.showToast("Translation cache cleared.");
-      });
-      cacheRow.append(this.uiCacheStatus, clearCacheBtn);
-      const jsonRow = document.createElement("div");
-      jsonRow.className = "gpt-row";
-      const jsonLbl = document.createElement("div");
-      jsonLbl.className = "gpt-label";
-      jsonLbl.textContent = "Config Export / Import JSON (Desktop ↔ Mobile)";
-      this.uiJsonTextarea = document.createElement("textarea");
-      this.uiJsonTextarea.className = "gpt-textarea";
-      this.uiJsonTextarea.placeholder = "Paste exported JSON here to import...";
-      const jsonBtns = document.createElement("div");
-      jsonBtns.className = "gpt-btn-row";
-      const exportBtn = document.createElement("button");
-      exportBtn.type = "button";
-      exportBtn.className = "gpt-btn";
-      exportBtn.textContent = "Export & Copy";
-      exportBtn.addEventListener("click", async () => {
-        const json = this.configStore.exportJson();
-        this.uiJsonTextarea.value = json;
-        try {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(json);
-            this.showToast("Config JSON copied to clipboard.");
-            return;
-          }
-        } catch (_) {
-        }
-        this.uiJsonTextarea.select();
-        this.showToast("Config JSON generated below.");
-      });
-      const importBtn = document.createElement("button");
-      importBtn.type = "button";
-      importBtn.className = "gpt-btn primary";
-      importBtn.textContent = "Import JSON";
-      importBtn.addEventListener("click", () => {
-        try {
-          this.configStore.importJson(this.uiJsonTextarea.value);
-          this._renderSettingsState();
-          this._syncPillVisibility();
-          this.showToast("Config imported successfully.");
-        } catch (err) {
-          this.showToast(`Invalid JSON: ${err.message}`, "error");
-        }
-      });
-      jsonBtns.append(exportBtn, importBtn);
-      jsonRow.append(jsonLbl, this.uiJsonTextarea, jsonBtns);
-      panel.append(
-        maxChars.row,
-        maxItems.row,
-        conc.row,
-        skipEn.lbl,
-        trAttr.lbl,
-        obsDyn.lbl,
-        enCache.lbl,
-        cacheRow,
-        jsonRow
-      );
-      return panel;
-    }
-    switchTab(tabId) {
-      this.activeTab = tabId;
-      for (const [id, btn] of Object.entries(this.tabButtons)) {
-        btn.classList.toggle("active", id === tabId);
-      }
-      for (const [id, panel] of Object.entries(this.panels)) {
-        panel.classList.toggle("active", id === tabId);
-      }
-      this._renderSettingsState();
-    }
-    openDrawer(tabId = null) {
-      if (tabId) this.switchTab(tabId);
-      else this._renderSettingsState();
-      this.backdrop.classList.add("open");
-    }
-    closeDrawer() {
-      this.backdrop.classList.remove("open");
-    }
-    updateProgress(progress) {
-      this.progress = progress;
-      if (!this.pill) return;
-      const { completed, total, state } = progress;
-      this.pillDot.className = `gpt-dot ${state}`;
-      this.pill.classList.toggle("translating", state === "translating");
-      this.pill.classList.toggle("active", state === "translating" || state === "translated");
+    );
+    const uiCustomPrompt = document.createElement("input");
+    uiCustomPrompt.type = "text";
+    uiCustomPrompt.className = "gpt-input";
+    uiCustomPrompt.placeholder = "Optional note (e.g. Keep anime honorifics)";
+    uiCustomPrompt.addEventListener("change", () => {
+      configStore.save({ customPrompt: uiCustomPrompt.value.trim() });
+    });
+    styleRow.append(styleLabel, styleCtrl.el, uiCustomPrompt);
+    const intelGroup = createGlassGroup("Intelligence & Tone", [presetRow, styleRow], {
+      icon: "sparkle"
+    });
+    const autoHostSw = createSwitch(
+      `Auto-translate ${location.hostname || "this site"}`,
+      (checked) => {
+        const host = location.hostname;
+        const set = new Set(configStore.get().autoTranslateHosts);
+        if (checked) set.add(host);
+        else set.delete(host);
+        configStore.save({ autoTranslateHosts: Array.from(set) });
+      },
+      { grouped: true }
+    );
+    const hidePillSw = createSwitch(
+      `Hide floating button on ${location.hostname || "this site"}`,
+      (checked) => {
+        const host = location.hostname;
+        const set = new Set(configStore.get().hiddenPillHosts);
+        if (checked) set.add(host);
+        else set.delete(host);
+        configStore.save({ hiddenPillHosts: Array.from(set) });
+        onSyncPillVisibility();
+      },
+      { grouped: true }
+    );
+    const siteGroup = createGlassGroup("This Website", [autoHostSw.lbl, hidePillSw.lbl], {
+      flush: true
+    });
+    panel.append(heroCard, langGroup.wrap, intelGroup.wrap, siteGroup.wrap);
+    const sync = (cfg, state, progress = { completed: 0, total: 0 }) => {
+      heroOrb.className = `gpt-hero-orb ${state}`;
+      const hostLabel = location.hostname || "Current page";
+      heroSub.textContent = `${hostLabel} · → ${cfg.targetLang}`;
       if (state === "translating") {
-        this.pillLabel.textContent = total > 0 ? `Translating ${completed}/${total}` : "Scanning...";
-        if (this.pillProgressFill) {
-          if (total > 0) {
-            this.pillProgressFill.classList.remove("indeterminate");
-            const pct = Math.max(8, Math.min(100, Math.round(completed / total * 100)));
-            this.pillProgressFill.style.width = `${pct}%`;
-          } else {
-            this.pillProgressFill.classList.add("indeterminate");
-            this.pillProgressFill.style.width = "42%";
+        heroTitle.textContent = progress.total > 0 ? `Translating batch ${progress.completed} of ${progress.total}…` : "Scanning page elements…";
+        primaryLabel.nodeValue = "Stop & Show Original";
+      } else if (state === "translated") {
+        heroTitle.textContent = "Page translated";
+        primaryLabel.nodeValue = "Show Original";
+      } else if (state === "original") {
+        heroTitle.textContent = "Showing original text";
+        primaryLabel.nodeValue = "Show Translated";
+      } else {
+        heroTitle.textContent = "Ready to translate";
+        primaryLabel.nodeValue = "Translate Page";
+      }
+      if (TARGET_LANGUAGES.includes(cfg.targetLang) && cfg.targetLang !== "Custom") {
+        uiLangSelect.value = cfg.targetLang;
+        uiCustomLang.style.display = "none";
+      } else {
+        uiLangSelect.value = "Custom";
+        uiCustomLang.style.display = "block";
+        uiCustomLang.value = cfg.targetLang;
+      }
+      modeCtrl.setActive(cfg.displayMode);
+      presetCtrl.setActive(cfg.modelPreset);
+      styleCtrl.setActive(cfg.style);
+      uiPresetHint.textContent = configStore.getActiveModelChain().join(" → ");
+      uiCustomPrompt.value = cfg.customPrompt || "";
+      const host = location.hostname;
+      autoHostSw.chk.checked = cfg.autoTranslateHosts.includes(host);
+      hidePillSw.chk.checked = cfg.hiddenPillHosts.includes(host);
+    };
+    return {
+      el: panel,
+      refs: {
+        uiPrimaryBtn,
+        uiRetranslateBtn,
+        uiAutoHostChk: autoHostSw.chk,
+        uiHidePillChk: hidePillSw.chk,
+        uiModeBtns: modeCtrl.buttons,
+        uiPresetBtns: presetCtrl.buttons,
+        uiStyleBtns: styleCtrl.buttons
+      },
+      sync
+    };
+  }
+
+  // src/ui/panels/keys-panel.js
+  function createKeysPanel(ctx) {
+    const { configStore, quotaStore, client, onToast, onRefreshState } = ctx;
+    const panel = document.createElement("div");
+    panel.className = "gpt-panel";
+    const summaryBar = document.createElement("div");
+    summaryBar.className = "gpt-summary-bar";
+    const summaryLeft = document.createElement("span");
+    const summaryRight = document.createElement("strong");
+    summaryBar.append(summaryLeft, summaryRight);
+    const keyHint = document.createElement("div");
+    keyHint.className = "gpt-hint";
+    keyHint.textContent = 'One key per line: "Label: AIza..." or bare keys. Separate Google projects multiply daily quota.';
+    const uiKeysTextarea = document.createElement("textarea");
+    uiKeysTextarea.className = "gpt-textarea";
+    uiKeysTextarea.placeholder = "Account1: AIzaSy...\nAccount2: AIzaSy...";
+    const keyBtns = document.createElement("div");
+    keyBtns.className = "gpt-btn-row";
+    const saveKeysBtn = document.createElement("button");
+    saveKeysBtn.type = "button";
+    saveKeysBtn.className = "gpt-btn primary";
+    saveKeysBtn.textContent = "Save Keys";
+    saveKeysBtn.addEventListener("click", () => {
+      const parsed = parseApiKeys(uiKeysTextarea.value);
+      configStore.save({ apiKeys: parsed });
+      quotaStore.clearKeyInvalid(parsed.map((k) => k.id));
+      onRefreshState();
+      onToast(`Saved ${parsed.length} API key(s).`);
+    });
+    const resetQuotaBtn = document.createElement("button");
+    resetQuotaBtn.type = "button";
+    resetQuotaBtn.className = "gpt-btn danger";
+    resetQuotaBtn.textContent = "Reset Quota";
+    resetQuotaBtn.addEventListener("click", () => {
+      quotaStore.resetAll();
+      onRefreshState();
+      onToast("Quota counters reset.");
+    });
+    keyBtns.append(saveKeysBtn, resetQuotaBtn);
+    const vaultGroup = createGlassGroup(
+      "Gemini API Key Vault",
+      [summaryBar, keyHint, uiKeysTextarea, keyBtns],
+      { icon: "key" }
+    );
+    const quotaGroup = document.createElement("div");
+    quotaGroup.className = "gpt-group";
+    const quotaLabel = document.createElement("div");
+    quotaLabel.className = "gpt-group-title";
+    quotaLabel.textContent = "Live Key & Quota Status (Resets Midnight PT)";
+    const uiQuotaList = document.createElement("div");
+    uiQuotaList.className = "gpt-card-list";
+    quotaGroup.append(quotaLabel, uiQuotaList);
+    const chainSection = document.createElement("div");
+    chainSection.className = "gpt-group";
+    const chainHeader = document.createElement("div");
+    chainHeader.className = "gpt-row-inline";
+    const chainLabel = document.createElement("div");
+    chainLabel.className = "gpt-group-title";
+    chainLabel.textContent = "Custom Model Fallback Order";
+    const fetchModelsBtn = document.createElement("button");
+    fetchModelsBtn.type = "button";
+    fetchModelsBtn.className = "gpt-btn sm";
+    const fetchLabel = document.createTextNode("Fetch Models");
+    fetchModelsBtn.append(createSvgIcon("refresh", 13), fetchLabel);
+    fetchModelsBtn.addEventListener("click", async () => {
+      const keys = configStore.get().apiKeys;
+      if (!keys.length) {
+        onToast("Save an API key first.", "warn");
+        return;
+      }
+      fetchModelsBtn.disabled = true;
+      fetchLabel.nodeValue = "Fetching...";
+      try {
+        const models = await client.fetchAvailableModels(keys[0].key);
+        const merged = [...DEFAULT_KNOWN_MODELS];
+        const seen = new Set(merged.map((m) => m.id));
+        for (const m of models) {
+          if (!seen.has(m.id)) {
+            seen.add(m.id);
+            merged.push(m);
           }
         }
-      } else {
-        if (this.pillProgressFill) {
-          this.pillProgressFill.classList.remove("indeterminate");
-          this.pillProgressFill.style.width = "0%";
-        }
-        if (state === "translated") {
-          this.pillLabel.textContent = "Original";
-        } else if (state === "original") {
-          this.pillLabel.textContent = "Translated";
-        } else {
-          this.pillLabel.textContent = "Translate";
-        }
+        configStore.save({ knownModels: merged });
+        onRefreshState();
+        onToast(`Found ${models.length} Gemini models.`);
+      } catch (err) {
+        onToast(`Model fetch failed: ${err.message}`, "error");
+      } finally {
+        fetchModelsBtn.disabled = false;
+        fetchLabel.nodeValue = "Fetch Models";
       }
-    }
-    _renderSettingsState() {
-      const cfg = this.configStore.get();
-      const st = this.translator.state;
-      if (this.uiStatusChip) {
-        const presetNames = { balanced: "Balanced", quality: "Quality", custom: "Custom" };
-        const presetName = presetNames[cfg.modelPreset] || "Balanced";
-        if (cfg.apiKeys.length === 0) {
-          this.uiStatusChip.textContent = "No API key · Tap to add";
-          this.uiStatusChip.classList.add("warn");
-        } else {
-          const keyWord = cfg.apiKeys.length === 1 ? "key" : "keys";
-          this.uiStatusChip.textContent = `${cfg.apiKeys.length} ${keyWord} · ${presetName}`;
-          this.uiStatusChip.classList.remove("warn");
-        }
+    });
+    chainHeader.append(chainLabel, fetchModelsBtn);
+    const uiModelChainList = document.createElement("div");
+    uiModelChainList.className = "gpt-card-list";
+    const addRow = document.createElement("div");
+    addRow.className = "gpt-btn-row";
+    const uiAddModelSelect = document.createElement("select");
+    uiAddModelSelect.className = "gpt-select";
+    const addModelWrap = wrapSelect(uiAddModelSelect);
+    addModelWrap.style.flex = "1";
+    const addModelBtn = document.createElement("button");
+    addModelBtn.type = "button";
+    addModelBtn.className = "gpt-btn sm";
+    addModelBtn.textContent = "+ Add";
+    addModelBtn.addEventListener("click", () => {
+      const id = uiAddModelSelect.value;
+      if (!id) return;
+      const chain = [...configStore.get().customModelChain];
+      if (!chain.includes(id)) {
+        chain.push(id);
+        configStore.save({ customModelChain: chain, modelPreset: "custom" });
+        onRefreshState();
       }
-      if (st === "translating") this.uiPrimaryBtn.textContent = "Stop & Show Original";
-      else if (st === "translated") this.uiPrimaryBtn.textContent = "Show Original";
-      else if (st === "original") this.uiPrimaryBtn.textContent = "Show Translated";
-      else this.uiPrimaryBtn.textContent = "Translate Page";
-      if (TARGET_LANGUAGES.includes(cfg.targetLang) && cfg.targetLang !== "Custom") {
-        this.uiLangSelect.value = cfg.targetLang;
-        this.uiCustomLang.style.display = "none";
-      } else {
-        this.uiLangSelect.value = "Custom";
-        this.uiCustomLang.style.display = "block";
-        this.uiCustomLang.value = cfg.targetLang;
-      }
-      for (const [val, btn] of Object.entries(this.uiModeBtns)) {
-        btn.classList.toggle("active", cfg.displayMode === val);
-      }
-      for (const [val, btn] of Object.entries(this.uiPresetBtns)) {
-        btn.classList.toggle("active", cfg.modelPreset === val);
-      }
-      for (const [val, btn] of Object.entries(this.uiStyleBtns)) {
-        btn.classList.toggle("active", cfg.style === val);
-      }
-      this.uiPresetHint.textContent = `Active chain: ${this.configStore.getActiveModelChain().join(" → ")}`;
-      this.uiCustomPrompt.value = cfg.customPrompt || "";
-      const host = location.hostname;
-      this.uiAutoHostChk.checked = cfg.autoTranslateHosts.includes(host);
-      this.uiHidePillChk.checked = cfg.hiddenPillHosts.includes(host);
-      if (this.activeTab === "keys") {
-        this.uiKeysTextarea.value = formatApiKeysText(cfg.apiKeys);
-        this._renderQuotaCards();
-        this._renderModelChain();
-      }
-      if (this.activeTab === "advanced") {
-        this.uiAdvChars.value = String(cfg.batchMaxChars);
-        this.uiAdvItems.value = String(cfg.batchMaxItems);
-        this.uiAdvConc.value = String(cfg.concurrency);
-        this.uiAdvSkipEn.checked = Boolean(cfg.skipSameLang);
-        this.uiAdvAttr.checked = Boolean(cfg.translateAttributes);
-        this.uiAdvObserveDynamic.checked = Boolean(cfg.observeDynamic);
-        this.uiAdvCache.checked = Boolean(cfg.enableCache);
-        this.uiCacheStatus.textContent = `Cached entries: ${this.cache.size()}`;
-      }
-    }
-    _renderQuotaCards() {
-      const cfg = this.configStore.get();
-      const ptDate = this.quotaStore.ensureToday();
-      const chain = this.configStore.getActiveModelChain();
+    });
+    addRow.append(addModelWrap, addModelBtn);
+    chainSection.append(chainHeader, uiModelChainList, addRow);
+    panel.append(vaultGroup.wrap, quotaGroup, chainSection);
+    const renderQuotaCards = (cfg) => {
+      const ptDate = quotaStore.ensureToday();
+      const chain = configStore.getActiveModelChain();
       const now = Date.now();
-      this.uiQuotaList.textContent = "";
+      uiQuotaList.textContent = "";
+      const primaryModelMeta = (cfg.knownModels || []).find((m) => m.id === chain[0]);
+      const baseRpd = primaryModelMeta && primaryModelMeta.defaultRpd || 20;
+      summaryLeft.textContent = `${cfg.apiKeys.length} active key(s) · Primary: ${chain[0] || "-"}`;
+      summaryRight.textContent = `${cfg.apiKeys.length * baseRpd} req/day`;
       if (cfg.apiKeys.length === 0) {
         const empty = document.createElement("div");
-        empty.className = "gpt-hint";
-        empty.textContent = "No keys saved yet.";
-        this.uiQuotaList.appendChild(empty);
+        empty.className = "gpt-card";
+        const emptyHint = document.createElement("div");
+        emptyHint.className = "gpt-hint";
+        emptyHint.textContent = "No API keys saved yet. Paste one above to enable translation.";
+        empty.appendChild(emptyHint);
+        uiQuotaList.appendChild(empty);
         return;
       }
       for (const k of cfg.apiKeys) {
@@ -4905,11 +5136,14 @@
         const top = document.createElement("div");
         top.className = "gpt-row-inline";
         const name = document.createElement("strong");
-        name.textContent = `${k.label} (${maskKey(k.key)})`;
-        top.appendChild(name);
+        name.textContent = k.label;
+        const keyPill = document.createElement("span");
+        keyPill.className = "gpt-key-pill";
+        keyPill.textContent = maskKey(k.key);
+        top.append(name, keyPill);
         card.appendChild(top);
         for (const modelId of chain) {
-          const stat = this.quotaStore.getStat(k.id, modelId);
+          const stat = quotaStore.getStat(k.id, modelId);
           const meta = (cfg.knownModels || []).find((m) => m.id === modelId);
           const rpdLimit = meta && meta.defaultRpd || 20;
           const item = document.createElement("div");
@@ -4957,12 +5191,11 @@
           }
           card.appendChild(item);
         }
-        this.uiQuotaList.appendChild(card);
+        uiQuotaList.appendChild(card);
       }
-    }
-    _renderModelChain() {
-      const cfg = this.configStore.get();
-      this.uiModelChainList.textContent = "";
+    };
+    const renderModelChain = (cfg) => {
+      uiModelChainList.textContent = "";
       cfg.customModelChain.forEach((modelId, idx) => {
         const row = document.createElement("div");
         row.className = "gpt-model-row";
@@ -4987,8 +5220,8 @@
         up.addEventListener("click", () => {
           const arr = [...cfg.customModelChain];
           [arr[idx - 1], arr[idx]] = [arr[idx], arr[idx - 1]];
-          this.configStore.save({ customModelChain: arr, modelPreset: "custom" });
-          this._renderSettingsState();
+          configStore.save({ customModelChain: arr, modelPreset: "custom" });
+          onRefreshState();
         });
         const down = document.createElement("button");
         down.type = "button";
@@ -4999,8 +5232,8 @@
         down.addEventListener("click", () => {
           const arr = [...cfg.customModelChain];
           [arr[idx], arr[idx + 1]] = [arr[idx + 1], arr[idx]];
-          this.configStore.save({ customModelChain: arr, modelPreset: "custom" });
-          this._renderSettingsState();
+          configStore.save({ customModelChain: arr, modelPreset: "custom" });
+          onRefreshState();
         });
         const del = document.createElement("button");
         del.type = "button";
@@ -5010,24 +5243,472 @@
         del.disabled = cfg.customModelChain.length <= 1;
         del.addEventListener("click", () => {
           const arr = cfg.customModelChain.filter((_, i) => i !== idx);
-          this.configStore.save({ customModelChain: arr, modelPreset: "custom" });
-          this._renderSettingsState();
+          configStore.save({ customModelChain: arr, modelPreset: "custom" });
+          onRefreshState();
         });
         btns.append(up, down, del);
         row.append(info, btns);
-        this.uiModelChainList.appendChild(row);
+        uiModelChainList.appendChild(row);
       });
-      this.uiAddModelSelect.textContent = "";
+      uiAddModelSelect.textContent = "";
       for (const m of cfg.knownModels || []) {
         const opt = document.createElement("option");
         opt.value = m.id;
         opt.textContent = `${m.id} (${m.defaultRpd || "?"} RPD)`;
-        this.uiAddModelSelect.appendChild(opt);
+        uiAddModelSelect.appendChild(opt);
+      }
+    };
+    const sync = (cfg) => {
+      uiKeysTextarea.value = formatApiKeysText(cfg.apiKeys);
+      renderQuotaCards(cfg);
+      renderModelChain(cfg);
+    };
+    return { el: panel, sync };
+  }
+
+  // src/ui/panels/advanced-panel.js
+  function createAdvancedPanel(ctx) {
+    const { configStore, cache, onToast, onRefreshState, onSyncPillVisibility } = ctx;
+    const panel = document.createElement("div");
+    panel.className = "gpt-panel";
+    const makeNumInput = (labelText, key, min, max) => {
+      const row = document.createElement("div");
+      row.className = "gpt-row-inline";
+      const lbl = document.createElement("span");
+      lbl.textContent = labelText;
+      const inp = document.createElement("input");
+      inp.type = "number";
+      inp.className = "gpt-input";
+      inp.style.width = "106px";
+      inp.min = String(min);
+      inp.max = String(max);
+      inp.addEventListener("change", () => {
+        const val = Math.max(min, Math.min(max, Number(inp.value) || min));
+        inp.value = String(val);
+        configStore.save({ [key]: val });
+      });
+      row.append(lbl, inp);
+      return { row, inp };
+    };
+    const maxChars = makeNumInput("Batch max chars", "batchMaxChars", 2e3, 1e5);
+    const maxItems = makeNumInput("Batch max items", "batchMaxItems", 20, 1500);
+    const conc = makeNumInput("Concurrency (1–4)", "concurrency", 1, 4);
+    const batchGroup = createGlassGroup(
+      "Batching & Concurrency",
+      [maxChars.row, maxItems.row, conc.row],
+      { flush: true }
+    );
+    const makeBehaviorSwitch = (text, key) => createSwitch(
+      text,
+      (checked) => {
+        configStore.save({ [key]: checked });
+      },
+      { grouped: true }
+    );
+    const skipEn = makeBehaviorSwitch("Skip already-English text", "skipSameLang");
+    const trAttr = makeBehaviorSwitch("Translate placeholder / title / alt", "translateAttributes");
+    const obsDyn = makeBehaviorSwitch(
+      "Auto-translate dynamic DOM changes (extra requests)",
+      "observeDynamic"
+    );
+    const enCache = makeBehaviorSwitch("Enable persistent translation cache", "enableCache");
+    const behaviorGroup = createGlassGroup(
+      "Translation Behavior",
+      [skipEn.lbl, trAttr.lbl, obsDyn.lbl, enCache.lbl],
+      { flush: true }
+    );
+    const cacheRow = document.createElement("div");
+    cacheRow.className = "gpt-row-inline";
+    const uiCacheStatus = document.createElement("span");
+    uiCacheStatus.className = "gpt-hint";
+    const clearCacheBtn = document.createElement("button");
+    clearCacheBtn.type = "button";
+    clearCacheBtn.className = "gpt-btn sm danger";
+    clearCacheBtn.append(createSvgIcon("trash", 13), document.createTextNode("Clear Cache"));
+    clearCacheBtn.addEventListener("click", () => {
+      cache.clear();
+      onRefreshState();
+      onToast("Translation cache cleared.");
+    });
+    cacheRow.append(uiCacheStatus, clearCacheBtn);
+    const cacheGroup = createGlassGroup("Translation Cache", [cacheRow]);
+    const uiJsonTextarea = document.createElement("textarea");
+    uiJsonTextarea.className = "gpt-textarea";
+    uiJsonTextarea.placeholder = "Paste exported JSON here to import...";
+    const jsonBtns = document.createElement("div");
+    jsonBtns.className = "gpt-btn-row";
+    const exportBtn = document.createElement("button");
+    exportBtn.type = "button";
+    exportBtn.className = "gpt-btn";
+    exportBtn.append(createSvgIcon("copy", 14), document.createTextNode("Export & Copy"));
+    exportBtn.addEventListener("click", async () => {
+      const json = configStore.exportJson();
+      uiJsonTextarea.value = json;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(json);
+          onToast("Config JSON copied to clipboard.");
+          return;
+        }
+      } catch (_) {
+      }
+      uiJsonTextarea.select();
+      onToast("Config JSON generated below.");
+    });
+    const importBtn = document.createElement("button");
+    importBtn.type = "button";
+    importBtn.className = "gpt-btn primary";
+    importBtn.append(createSvgIcon("download", 14), document.createTextNode("Import JSON"));
+    importBtn.addEventListener("click", () => {
+      try {
+        configStore.importJson(uiJsonTextarea.value);
+        onRefreshState();
+        onSyncPillVisibility();
+        onToast("Config imported successfully.");
+      } catch (err) {
+        onToast(`Invalid JSON: ${err.message}`, "error");
+      }
+    });
+    jsonBtns.append(exportBtn, importBtn);
+    const syncGroup = createGlassGroup(
+      "Config Sync (Desktop ↔ Mobile)",
+      [uiJsonTextarea, jsonBtns]
+    );
+    panel.append(batchGroup.wrap, behaviorGroup.wrap, cacheGroup.wrap, syncGroup.wrap);
+    const sync = (cfg) => {
+      maxChars.inp.value = String(cfg.batchMaxChars);
+      maxItems.inp.value = String(cfg.batchMaxItems);
+      conc.inp.value = String(cfg.concurrency);
+      skipEn.chk.checked = Boolean(cfg.skipSameLang);
+      trAttr.chk.checked = Boolean(cfg.translateAttributes);
+      obsDyn.chk.checked = Boolean(cfg.observeDynamic);
+      enCache.chk.checked = Boolean(cfg.enableCache);
+      uiCacheStatus.textContent = `Cached entries: ${cache.size()}`;
+    };
+    return { el: panel, sync };
+  }
+
+  // src/ui/index.js
+  var TAB_ORDER = ["translate", "keys", "advanced"];
+  var TranslatorUI = class {
+    constructor(configStore, quotaStore, cache, client, translator) {
+      this.configStore = configStore;
+      this.quotaStore = quotaStore;
+      this.cache = cache;
+      this.client = client;
+      this.translator = translator;
+      this.host = null;
+      this.shadow = null;
+      this.backdrop = null;
+      this.drawer = null;
+      this.tabsEl = null;
+      this.toastEl = null;
+      this.toastTimer = null;
+      this.activeTab = "translate";
+      this.progress = { completed: 0, total: 0, state: "idle" };
+      this.pillCtrl = new PillController(configStore, {
+        onToggleTranslate: () => this.translator.toggle(),
+        onOpenDrawer: () => this.openDrawer()
+      });
+    }
+    get pill() {
+      return this.pillCtrl.el;
+    }
+    get pillActionBtn() {
+      return this.pillCtrl.actionBtn;
+    }
+    get pillGearBtn() {
+      return this.pillCtrl.gearBtn;
+    }
+    get isExpanded() {
+      return this.pillCtrl.isExpanded;
+    }
+    set isExpanded(val) {
+      this.pillCtrl.isExpanded = val;
+    }
+    get autoDockTimer() {
+      return this.pillCtrl.autoDockTimer;
+    }
+    set autoDockTimer(val) {
+      this.pillCtrl.autoDockTimer = val;
+    }
+    get scrollFadeTimer() {
+      return this.pillCtrl.scrollFadeTimer;
+    }
+    set scrollFadeTimer(val) {
+      this.pillCtrl.scrollFadeTimer = val;
+    }
+    mount() {
+      if (this.host) return;
+      const rootTarget = document.documentElement || document.body;
+      if (!rootTarget) return;
+      this.host = document.createElement("div");
+      this.host.id = "gpt-root-host";
+      this.host.style.setProperty("position", "fixed", "important");
+      this.host.style.setProperty("top", "0", "important");
+      this.host.style.setProperty("left", "0", "important");
+      this.host.style.setProperty("width", "0", "important");
+      this.host.style.setProperty("height", "0", "important");
+      this.host.style.setProperty("z-index", "2147483647", "important");
+      this.host.style.setProperty("pointer-events", "none", "important");
+      this.host.style.setProperty("display", "block", "important");
+      this.host.style.setProperty("visibility", "visible", "important");
+      this.host.style.setProperty("opacity", "1", "important");
+      this.shadow = this.host.attachShadow({ mode: "open" });
+      let appliedSheet = false;
+      try {
+        if (typeof CSSStyleSheet === "function" && "adoptedStyleSheets" in this.shadow) {
+          const sheet = new CSSStyleSheet();
+          sheet.replaceSync(UI_CSS);
+          this.shadow.adoptedStyleSheets = [sheet];
+          appliedSheet = true;
+        }
+      } catch (_) {
+        appliedSheet = false;
+      }
+      if (!appliedSheet) {
+        const styleEl = document.createElement("style");
+        styleEl.textContent = UI_CSS;
+        this.shadow.appendChild(styleEl);
+      }
+      this._buildDOM();
+      rootTarget.appendChild(this.host);
+      this._registerMenuCommands();
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", () => this.pillCtrl.position());
+      }
+    }
+    _buildDOM() {
+      this.pillCtrl.mount(this.shadow);
+      this.backdrop = document.createElement("div");
+      this.backdrop.className = "gpt-backdrop";
+      this.drawer = document.createElement("div");
+      this.drawer.className = "gpt-drawer";
+      const ambient = document.createElement("div");
+      ambient.className = "gpt-ambient";
+      ambient.setAttribute("aria-hidden", "true");
+      const grabberWrap = document.createElement("div");
+      grabberWrap.className = "gpt-grabber-wrap";
+      const grabber = document.createElement("div");
+      grabber.className = "gpt-grabber";
+      grabberWrap.appendChild(grabber);
+      const header = document.createElement("div");
+      header.className = "gpt-header";
+      const titleGroup = document.createElement("div");
+      titleGroup.className = "gpt-title-group";
+      const brandBadge = document.createElement("div");
+      brandBadge.className = "gpt-brand-badge";
+      brandBadge.appendChild(createSvgIcon("sparkle", 17));
+      const titleStack = document.createElement("div");
+      titleStack.className = "gpt-title-stack";
+      const title = document.createElement("div");
+      title.className = "gpt-title";
+      title.textContent = "Gemini Translator";
+      this.uiStatusChip = document.createElement("button");
+      this.uiStatusChip.type = "button";
+      this.uiStatusChip.className = "gpt-status-chip";
+      this.uiStatusChip.textContent = "0 keys · Balanced";
+      this.uiStatusChip.addEventListener("click", () => this.switchTab("keys"));
+      titleStack.append(title, this.uiStatusChip);
+      titleGroup.append(brandBadge, titleStack);
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "gpt-close";
+      closeBtn.setAttribute("aria-label", "Close settings");
+      closeBtn.appendChild(createSvgIcon("close", 15));
+      closeBtn.addEventListener("click", () => this.closeDrawer());
+      header.append(titleGroup, closeBtn);
+      this.tabsEl = document.createElement("div");
+      this.tabsEl.className = "gpt-tabs";
+      this.tabsEl.style.setProperty("--tab-index", "0");
+      const tabIndicator = document.createElement("div");
+      tabIndicator.className = "gpt-tab-indicator";
+      tabIndicator.setAttribute("aria-hidden", "true");
+      this.tabsEl.appendChild(tabIndicator);
+      this.tabButtons = {};
+      for (const [id, label] of [
+        ["translate", "Translate"],
+        ["keys", "Keys & Models"],
+        ["advanced", "Advanced"]
+      ]) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "gpt-tab";
+        b.textContent = label;
+        b.addEventListener("click", () => this.switchTab(id));
+        this.tabButtons[id] = b;
+        this.tabsEl.appendChild(b);
+      }
+      this.bodyEl = document.createElement("div");
+      this.bodyEl.className = "gpt-body";
+      const ctx = {
+        configStore: this.configStore,
+        quotaStore: this.quotaStore,
+        cache: this.cache,
+        client: this.client,
+        translator: this.translator,
+        onCloseDrawer: () => this.closeDrawer(),
+        onRefreshState: () => this._renderSettingsState(),
+        onToast: (msg, kind) => this.showToast(msg, kind),
+        onSyncPillVisibility: () => this._syncPillVisibility()
+      };
+      const translatePanel = createTranslatePanel(ctx);
+      const keysPanel = createKeysPanel(ctx);
+      const advancedPanel = createAdvancedPanel(ctx);
+      Object.assign(this, translatePanel.refs);
+      this.panelCtrls = {
+        translate: translatePanel,
+        keys: keysPanel,
+        advanced: advancedPanel
+      };
+      this.bodyEl.append(translatePanel.el, keysPanel.el, advancedPanel.el);
+      this.drawer.append(ambient, grabberWrap, header, this.tabsEl, this.bodyEl);
+      this.backdrop.appendChild(this.drawer);
+      this.toastEl = document.createElement("div");
+      this.toastEl.className = "gpt-toast";
+      this.shadow.append(this.backdrop, this.toastEl);
+      this._bindDrawerInteractions(grabberWrap, header);
+      this.switchTab("translate");
+    }
+    _bindDrawerInteractions(grabberWrap, headerEl) {
+      this.backdrop.addEventListener("click", (e) => {
+        if (e.target === this.backdrop) this.closeDrawer();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && this.backdrop && this.backdrop.classList.contains("open")) {
+          this.closeDrawer();
+        }
+      });
+      this.drawer.addEventListener("pointermove", (e) => {
+        if (e.pointerType !== "mouse") return;
+        const rect = this.drawer.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          this.drawer.style.setProperty("--glint-x", `${Math.round(e.clientX - rect.left)}px`);
+          this.drawer.style.setProperty("--glint-y", `${Math.round(e.clientY - rect.top)}px`);
+        }
+      });
+      let sheetDragging = false;
+      let sheetPointerId = null;
+      let sheetStartY = 0;
+      let sheetDeltaY = 0;
+      const onStartDrag = (e) => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        if (e.target && e.target.closest && e.target.closest("button")) return;
+        sheetDragging = true;
+        sheetPointerId = e.pointerId;
+        sheetStartY = e.clientY;
+        sheetDeltaY = 0;
+      };
+      const onMoveDrag = (e) => {
+        if (!sheetDragging || e.pointerId !== sheetPointerId) return;
+        const dy = e.clientY - sheetStartY;
+        if (dy <= 0) {
+          sheetDeltaY = 0;
+          this.drawer.style.transform = "";
+          return;
+        }
+        if (dy > 8 && !this.drawer.classList.contains("dragging")) {
+          this.drawer.classList.add("dragging");
+        }
+        sheetDeltaY = dy;
+        this.drawer.style.transform = `translateY(${dy}px)`;
+      };
+      const onEndDrag = (e) => {
+        if (!sheetDragging || e.pointerId !== sheetPointerId) return;
+        sheetDragging = false;
+        sheetPointerId = null;
+        this.drawer.classList.remove("dragging");
+        this.drawer.style.transform = "";
+        if (sheetDeltaY >= 72) {
+          this.closeDrawer();
+        }
+        sheetDeltaY = 0;
+      };
+      for (const handle of [grabberWrap, headerEl]) {
+        handle.addEventListener("pointerdown", onStartDrag);
+      }
+      this.drawer.addEventListener("pointermove", onMoveDrag);
+      this.drawer.addEventListener("pointerup", onEndDrag);
+      this.drawer.addEventListener("pointercancel", onEndDrag);
+    }
+    expandPill(autoDockMs = 4500) {
+      this.pillCtrl.expand(autoDockMs);
+    }
+    dockPill() {
+      this.pillCtrl.dock();
+    }
+    _positionPill() {
+      this.pillCtrl.position();
+    }
+    _syncPillVisibility() {
+      this.pillCtrl.syncVisibility();
+    }
+    switchTab(tabId) {
+      this.activeTab = tabId;
+      const idx = Math.max(0, TAB_ORDER.indexOf(tabId));
+      if (this.tabsEl) {
+        this.tabsEl.style.setProperty("--tab-index", String(idx));
+      }
+      for (const [id, btn] of Object.entries(this.tabButtons)) {
+        btn.classList.toggle("active", id === tabId);
+      }
+      for (const [id, ctrl] of Object.entries(this.panelCtrls)) {
+        ctrl.el.classList.toggle("active", id === tabId);
+      }
+      this._renderSettingsState();
+    }
+    openDrawer(tabId = null) {
+      if (tabId) this.switchTab(tabId);
+      else this._renderSettingsState();
+      this.drawer.classList.remove("dragging");
+      this.drawer.style.transform = "";
+      this.backdrop.classList.add("open");
+    }
+    closeDrawer() {
+      this.drawer.classList.remove("dragging");
+      this.drawer.style.transform = "";
+      this.backdrop.classList.remove("open");
+    }
+    updateProgress(progress) {
+      this.progress = progress;
+      this.pillCtrl.updateProgress(progress);
+      if (this.panelCtrls && this.backdrop && this.backdrop.classList.contains("open")) {
+        this.panelCtrls.translate.sync(this.configStore.get(), this.translator.state, progress);
+      }
+    }
+    _renderSettingsState() {
+      const cfg = this.configStore.get();
+      const st = this.translator.state;
+      if (this.uiStatusChip) {
+        const presetNames = { balanced: "Balanced", quality: "Quality", custom: "Custom" };
+        const presetName = presetNames[cfg.modelPreset] || "Balanced";
+        if (cfg.apiKeys.length === 0) {
+          this.uiStatusChip.textContent = "No API key · Tap to add";
+          this.uiStatusChip.classList.add("warn");
+        } else {
+          const keyWord = cfg.apiKeys.length === 1 ? "key" : "keys";
+          this.uiStatusChip.textContent = `${cfg.apiKeys.length} ${keyWord} · ${presetName}`;
+          this.uiStatusChip.classList.remove("warn");
+        }
+      }
+      if (this.activeTab === "translate") {
+        this.panelCtrls.translate.sync(cfg, st, this.progress);
+      } else if (this.activeTab === "keys") {
+        this.panelCtrls.keys.sync(cfg);
+      } else if (this.activeTab === "advanced") {
+        this.panelCtrls.advanced.sync(cfg);
       }
     }
     showToast(msg, kind = "info") {
       if (!this.toastEl) return;
-      this.toastEl.textContent = msg;
+      this.toastEl.textContent = "";
+      const dot = document.createElement("span");
+      dot.className = kind === "error" ? "gpt-dot" : kind === "warn" ? "gpt-dot original" : "gpt-dot translated";
+      if (kind === "error") {
+        dot.style.background = "var(--lg-err)";
+        dot.style.boxShadow = "0 0 8px rgba(251, 113, 133, 0.5)";
+      }
+      this.toastEl.append(dot, document.createTextNode(msg));
       this.toastEl.className = `gpt-toast show ${kind || "info"}`;
       if (this.toastTimer) clearTimeout(this.toastTimer);
       const duration = kind === "error" || kind === "warn" ? 6500 : 3200;

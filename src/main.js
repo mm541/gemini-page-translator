@@ -18,7 +18,7 @@ import {
   snapshotElementTree,
 } from './inline-blocks.js';
 import { DomTranslator } from './dom-translator.js';
-import { TranslatorUI } from './ui.js';
+import { TranslatorUI } from './ui/index.js';
 
 export function bootstrap() {
   if (window.top !== window.self) return;

@@ -1,0 +1,254 @@
+import { TARGET_LANGUAGES } from '../../constants.js';
+import { createSvgIcon } from '../icons.js';
+import { wrapSelect, createSwitch, createSegmentedControl, createGlassGroup } from '../primitives.js';
+
+export function createTranslatePanel(ctx) {
+  const { configStore, translator, onCloseDrawer, onRefreshState, onSyncPillVisibility } = ctx;
+  const panel = document.createElement('div');
+  panel.className = 'gpt-panel';
+
+  // 1. Hero Action Card
+  const heroCard = document.createElement('div');
+  heroCard.className = 'gpt-hero-card';
+
+  const heroStatus = document.createElement('div');
+  heroStatus.className = 'gpt-hero-status';
+  const heroOrb = document.createElement('span');
+  heroOrb.className = 'gpt-hero-orb';
+
+  const heroCopy = document.createElement('div');
+  heroCopy.className = 'gpt-hero-copy';
+  const heroTitle = document.createElement('div');
+  heroTitle.className = 'gpt-hero-title';
+  heroTitle.textContent = 'Ready to translate';
+  const heroSub = document.createElement('div');
+  heroSub.className = 'gpt-hero-sub';
+  heroSub.textContent = `${location.hostname || 'Current page'} · → English`;
+  heroCopy.append(heroTitle, heroSub);
+  heroStatus.append(heroOrb, heroCopy);
+
+  const actionRow = document.createElement('div');
+  actionRow.className = 'gpt-btn-row';
+  const uiPrimaryBtn = document.createElement('button');
+  uiPrimaryBtn.type = 'button';
+  uiPrimaryBtn.className = 'gpt-btn primary';
+  const primaryLabel = document.createTextNode('Translate Page');
+  uiPrimaryBtn.append(createSvgIcon('sparkle', 15), primaryLabel);
+  uiPrimaryBtn.addEventListener('click', () => {
+    onCloseDrawer();
+    translator.toggle();
+  });
+
+  const uiRetranslateBtn = document.createElement('button');
+  uiRetranslateBtn.type = 'button';
+  uiRetranslateBtn.className = 'gpt-btn';
+  uiRetranslateBtn.append(createSvgIcon('refresh', 14), document.createTextNode('Re-translate'));
+  uiRetranslateBtn.addEventListener('click', () => {
+    onCloseDrawer();
+    translator.retranslate();
+  });
+  actionRow.append(uiPrimaryBtn, uiRetranslateBtn);
+  heroCard.append(heroStatus, actionRow);
+
+  // 2. Language & View Group
+  const langRow = document.createElement('div');
+  langRow.className = 'gpt-group-row';
+  const langLabel = document.createElement('div');
+  langLabel.className = 'gpt-field-label';
+  langLabel.textContent = 'Target Language';
+
+  const uiLangSelect = document.createElement('select');
+  uiLangSelect.className = 'gpt-select';
+  for (const l of TARGET_LANGUAGES) {
+    const opt = document.createElement('option');
+    opt.value = l;
+    opt.textContent = l;
+    uiLangSelect.appendChild(opt);
+  }
+  const uiCustomLang = document.createElement('input');
+  uiCustomLang.type = 'text';
+  uiCustomLang.className = 'gpt-input';
+  uiCustomLang.placeholder = 'Enter custom language (e.g. Bengali)';
+  uiCustomLang.style.display = 'none';
+
+  uiLangSelect.addEventListener('change', () => {
+    if (uiLangSelect.value === 'Custom') {
+      uiCustomLang.style.display = 'block';
+      uiCustomLang.focus();
+    } else {
+      uiCustomLang.style.display = 'none';
+      configStore.save({ targetLang: uiLangSelect.value });
+      onRefreshState();
+    }
+  });
+  uiCustomLang.addEventListener('change', () => {
+    const v = uiCustomLang.value.trim();
+    if (v) {
+      configStore.save({ targetLang: v });
+      onRefreshState();
+    }
+  });
+  langRow.append(langLabel, wrapSelect(uiLangSelect), uiCustomLang);
+
+  const modeRow = document.createElement('div');
+  modeRow.className = 'gpt-group-row';
+  const modeLabel = document.createElement('div');
+  modeLabel.className = 'gpt-field-label';
+  modeLabel.textContent = 'Display Mode';
+  const modeCtrl = createSegmentedControl(
+    [
+      ['replace', 'Replace In-Place'],
+      ['bilingual', 'Bilingual'],
+    ],
+    (val) => {
+      configStore.save({ displayMode: val });
+      onRefreshState();
+      if (translator.state === 'translated') {
+        translator.showOriginal();
+        translator.showTranslated();
+      }
+    }
+  );
+  modeRow.append(modeLabel, modeCtrl.el);
+
+  const langGroup = createGlassGroup('Language & View', [langRow, modeRow], { icon: 'globe' });
+
+  // 3. Intelligence & Tone Group
+  const presetRow = document.createElement('div');
+  presetRow.className = 'gpt-group-row';
+  const presetLabel = document.createElement('div');
+  presetLabel.className = 'gpt-field-label';
+  presetLabel.textContent = 'Model Strategy';
+  const presetCtrl = createSegmentedControl(
+    [
+      ['balanced', 'Balanced (500 RPD)'],
+      ['quality', 'Quality Cascade'],
+      ['custom', 'Custom Chain'],
+    ],
+    (val) => {
+      configStore.save({ modelPreset: val });
+      onRefreshState();
+    }
+  );
+  const uiPresetHint = document.createElement('div');
+  uiPresetHint.className = 'gpt-chain-pill';
+  presetRow.append(presetLabel, presetCtrl.el, uiPresetHint);
+
+  const styleRow = document.createElement('div');
+  styleRow.className = 'gpt-group-row';
+  const styleLabel = document.createElement('div');
+  styleLabel.className = 'gpt-field-label';
+  styleLabel.textContent = 'Translation Style';
+  const styleCtrl = createSegmentedControl(
+    [
+      ['natural', 'Natural'],
+      ['literal', 'Literal'],
+      ['concise', 'Concise'],
+    ],
+    (val) => {
+      configStore.save({ style: val });
+      onRefreshState();
+    }
+  );
+  const uiCustomPrompt = document.createElement('input');
+  uiCustomPrompt.type = 'text';
+  uiCustomPrompt.className = 'gpt-input';
+  uiCustomPrompt.placeholder = 'Optional note (e.g. Keep anime honorifics)';
+  uiCustomPrompt.addEventListener('change', () => {
+    configStore.save({ customPrompt: uiCustomPrompt.value.trim() });
+  });
+  styleRow.append(styleLabel, styleCtrl.el, uiCustomPrompt);
+
+  const intelGroup = createGlassGroup('Intelligence & Tone', [presetRow, styleRow], {
+    icon: 'sparkle',
+  });
+
+  // 4. This Website Switches
+  const autoHostSw = createSwitch(
+    `Auto-translate ${location.hostname || 'this site'}`,
+    (checked) => {
+      const host = location.hostname;
+      const set = new Set(configStore.get().autoTranslateHosts);
+      if (checked) set.add(host);
+      else set.delete(host);
+      configStore.save({ autoTranslateHosts: Array.from(set) });
+    },
+    { grouped: true }
+  );
+
+  const hidePillSw = createSwitch(
+    `Hide floating button on ${location.hostname || 'this site'}`,
+    (checked) => {
+      const host = location.hostname;
+      const set = new Set(configStore.get().hiddenPillHosts);
+      if (checked) set.add(host);
+      else set.delete(host);
+      configStore.save({ hiddenPillHosts: Array.from(set) });
+      onSyncPillVisibility();
+    },
+    { grouped: true }
+  );
+
+  const siteGroup = createGlassGroup('This Website', [autoHostSw.lbl, hidePillSw.lbl], {
+    flush: true,
+  });
+
+  panel.append(heroCard, langGroup.wrap, intelGroup.wrap, siteGroup.wrap);
+
+  const sync = (cfg, state, progress = { completed: 0, total: 0 }) => {
+    heroOrb.className = `gpt-hero-orb ${state}`;
+    const hostLabel = location.hostname || 'Current page';
+    heroSub.textContent = `${hostLabel} · → ${cfg.targetLang}`;
+
+    if (state === 'translating') {
+      heroTitle.textContent =
+        progress.total > 0
+          ? `Translating batch ${progress.completed} of ${progress.total}…`
+          : 'Scanning page elements…';
+      primaryLabel.nodeValue = 'Stop & Show Original';
+    } else if (state === 'translated') {
+      heroTitle.textContent = 'Page translated';
+      primaryLabel.nodeValue = 'Show Original';
+    } else if (state === 'original') {
+      heroTitle.textContent = 'Showing original text';
+      primaryLabel.nodeValue = 'Show Translated';
+    } else {
+      heroTitle.textContent = 'Ready to translate';
+      primaryLabel.nodeValue = 'Translate Page';
+    }
+
+    if (TARGET_LANGUAGES.includes(cfg.targetLang) && cfg.targetLang !== 'Custom') {
+      uiLangSelect.value = cfg.targetLang;
+      uiCustomLang.style.display = 'none';
+    } else {
+      uiLangSelect.value = 'Custom';
+      uiCustomLang.style.display = 'block';
+      uiCustomLang.value = cfg.targetLang;
+    }
+
+    modeCtrl.setActive(cfg.displayMode);
+    presetCtrl.setActive(cfg.modelPreset);
+    styleCtrl.setActive(cfg.style);
+
+    uiPresetHint.textContent = configStore.getActiveModelChain().join(' → ');
+    uiCustomPrompt.value = cfg.customPrompt || '';
+
+    const host = location.hostname;
+    autoHostSw.chk.checked = cfg.autoTranslateHosts.includes(host);
+    hidePillSw.chk.checked = cfg.hiddenPillHosts.includes(host);
+  };
+
+  return {
+    el: panel,
+    refs: {
+      uiPrimaryBtn,
+      uiRetranslateBtn,
+      uiAutoHostChk: autoHostSw.chk,
+      uiHidePillChk: hidePillSw.chk,
+      uiModeBtns: modeCtrl.buttons,
+      uiPresetBtns: presetCtrl.buttons,
+      uiStyleBtns: styleCtrl.buttons,
+    },
+    sync,
+  };
+}

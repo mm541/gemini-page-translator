@@ -1,0 +1,415 @@
+import { UI_CSS } from './styles/index.js';
+import { createSvgIcon } from './icons.js';
+import { PillController } from './pill.js';
+import { createTranslatePanel } from './panels/translate-panel.js';
+import { createKeysPanel } from './panels/keys-panel.js';
+import { createAdvancedPanel } from './panels/advanced-panel.js';
+
+const TAB_ORDER = ['translate', 'keys', 'advanced'];
+
+export class TranslatorUI {
+  constructor(configStore, quotaStore, cache, client, translator) {
+    this.configStore = configStore;
+    this.quotaStore = quotaStore;
+    this.cache = cache;
+    this.client = client;
+    this.translator = translator;
+
+    this.host = null;
+    this.shadow = null;
+    this.backdrop = null;
+    this.drawer = null;
+    this.tabsEl = null;
+    this.toastEl = null;
+    this.toastTimer = null;
+    this.activeTab = 'translate';
+    this.progress = { completed: 0, total: 0, state: 'idle' };
+
+    this.pillCtrl = new PillController(configStore, {
+      onToggleTranslate: () => this.translator.toggle(),
+      onOpenDrawer: () => this.openDrawer(),
+    });
+  }
+
+  get pill() {
+    return this.pillCtrl.el;
+  }
+  get pillActionBtn() {
+    return this.pillCtrl.actionBtn;
+  }
+  get pillGearBtn() {
+    return this.pillCtrl.gearBtn;
+  }
+  get isExpanded() {
+    return this.pillCtrl.isExpanded;
+  }
+  set isExpanded(val) {
+    this.pillCtrl.isExpanded = val;
+  }
+  get autoDockTimer() {
+    return this.pillCtrl.autoDockTimer;
+  }
+  set autoDockTimer(val) {
+    this.pillCtrl.autoDockTimer = val;
+  }
+  get scrollFadeTimer() {
+    return this.pillCtrl.scrollFadeTimer;
+  }
+  set scrollFadeTimer(val) {
+    this.pillCtrl.scrollFadeTimer = val;
+  }
+
+  mount() {
+    if (this.host) return;
+    const rootTarget = document.documentElement || document.body;
+    if (!rootTarget) return;
+
+    this.host = document.createElement('div');
+    this.host.id = 'gpt-root-host';
+    this.host.style.setProperty('position', 'fixed', 'important');
+    this.host.style.setProperty('top', '0', 'important');
+    this.host.style.setProperty('left', '0', 'important');
+    this.host.style.setProperty('width', '0', 'important');
+    this.host.style.setProperty('height', '0', 'important');
+    this.host.style.setProperty('z-index', '2147483647', 'important');
+    this.host.style.setProperty('pointer-events', 'none', 'important');
+    this.host.style.setProperty('display', 'block', 'important');
+    this.host.style.setProperty('visibility', 'visible', 'important');
+    this.host.style.setProperty('opacity', '1', 'important');
+    this.shadow = this.host.attachShadow({ mode: 'open' });
+
+    let appliedSheet = false;
+    try {
+      if (typeof CSSStyleSheet === 'function' && 'adoptedStyleSheets' in this.shadow) {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(UI_CSS);
+        this.shadow.adoptedStyleSheets = [sheet];
+        appliedSheet = true;
+      }
+    } catch (_) {
+      appliedSheet = false;
+    }
+    if (!appliedSheet) {
+      const styleEl = document.createElement('style');
+      styleEl.textContent = UI_CSS;
+      this.shadow.appendChild(styleEl);
+    }
+
+    this._buildDOM();
+    rootTarget.appendChild(this.host);
+    this._registerMenuCommands();
+
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', () => this.pillCtrl.position());
+    }
+  }
+
+  _buildDOM() {
+    this.pillCtrl.mount(this.shadow);
+
+    this.backdrop = document.createElement('div');
+    this.backdrop.className = 'gpt-backdrop';
+
+    this.drawer = document.createElement('div');
+    this.drawer.className = 'gpt-drawer';
+
+    const ambient = document.createElement('div');
+    ambient.className = 'gpt-ambient';
+    ambient.setAttribute('aria-hidden', 'true');
+
+    const grabberWrap = document.createElement('div');
+    grabberWrap.className = 'gpt-grabber-wrap';
+    const grabber = document.createElement('div');
+    grabber.className = 'gpt-grabber';
+    grabberWrap.appendChild(grabber);
+
+    const header = document.createElement('div');
+    header.className = 'gpt-header';
+
+    const titleGroup = document.createElement('div');
+    titleGroup.className = 'gpt-title-group';
+    const brandBadge = document.createElement('div');
+    brandBadge.className = 'gpt-brand-badge';
+    brandBadge.appendChild(createSvgIcon('sparkle', 17));
+
+    const titleStack = document.createElement('div');
+    titleStack.className = 'gpt-title-stack';
+    const title = document.createElement('div');
+    title.className = 'gpt-title';
+    title.textContent = 'Gemini Translator';
+
+    this.uiStatusChip = document.createElement('button');
+    this.uiStatusChip.type = 'button';
+    this.uiStatusChip.className = 'gpt-status-chip';
+    this.uiStatusChip.textContent = '0 keys · Balanced';
+    this.uiStatusChip.addEventListener('click', () => this.switchTab('keys'));
+
+    titleStack.append(title, this.uiStatusChip);
+    titleGroup.append(brandBadge, titleStack);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'gpt-close';
+    closeBtn.setAttribute('aria-label', 'Close settings');
+    closeBtn.appendChild(createSvgIcon('close', 15));
+    closeBtn.addEventListener('click', () => this.closeDrawer());
+    header.append(titleGroup, closeBtn);
+
+    // Sliding Liquid Glass Tab Bar
+    this.tabsEl = document.createElement('div');
+    this.tabsEl.className = 'gpt-tabs';
+    this.tabsEl.style.setProperty('--tab-index', '0');
+
+    const tabIndicator = document.createElement('div');
+    tabIndicator.className = 'gpt-tab-indicator';
+    tabIndicator.setAttribute('aria-hidden', 'true');
+    this.tabsEl.appendChild(tabIndicator);
+
+    this.tabButtons = {};
+    for (const [id, label] of [
+      ['translate', 'Translate'],
+      ['keys', 'Keys & Models'],
+      ['advanced', 'Advanced'],
+    ]) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'gpt-tab';
+      b.textContent = label;
+      b.addEventListener('click', () => this.switchTab(id));
+      this.tabButtons[id] = b;
+      this.tabsEl.appendChild(b);
+    }
+
+    this.bodyEl = document.createElement('div');
+    this.bodyEl.className = 'gpt-body';
+
+    const ctx = {
+      configStore: this.configStore,
+      quotaStore: this.quotaStore,
+      cache: this.cache,
+      client: this.client,
+      translator: this.translator,
+      onCloseDrawer: () => this.closeDrawer(),
+      onRefreshState: () => this._renderSettingsState(),
+      onToast: (msg, kind) => this.showToast(msg, kind),
+      onSyncPillVisibility: () => this._syncPillVisibility(),
+    };
+
+    const translatePanel = createTranslatePanel(ctx);
+    const keysPanel = createKeysPanel(ctx);
+    const advancedPanel = createAdvancedPanel(ctx);
+
+    Object.assign(this, translatePanel.refs);
+    this.panelCtrls = {
+      translate: translatePanel,
+      keys: keysPanel,
+      advanced: advancedPanel,
+    };
+    this.bodyEl.append(translatePanel.el, keysPanel.el, advancedPanel.el);
+
+    this.drawer.append(ambient, grabberWrap, header, this.tabsEl, this.bodyEl);
+    this.backdrop.appendChild(this.drawer);
+
+    this.toastEl = document.createElement('div');
+    this.toastEl.className = 'gpt-toast';
+
+    this.shadow.append(this.backdrop, this.toastEl);
+
+    this._bindDrawerInteractions(grabberWrap, header);
+    this.switchTab('translate');
+  }
+
+  _bindDrawerInteractions(grabberWrap, headerEl) {
+    this.backdrop.addEventListener('click', (e) => {
+      if (e.target === this.backdrop) this.closeDrawer();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.backdrop && this.backdrop.classList.contains('open')) {
+        this.closeDrawer();
+      }
+    });
+
+    this.drawer.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      const rect = this.drawer.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        this.drawer.style.setProperty('--glint-x', `${Math.round(e.clientX - rect.left)}px`);
+        this.drawer.style.setProperty('--glint-y', `${Math.round(e.clientY - rect.top)}px`);
+      }
+    });
+
+    // Mobile swipe-down dismiss on grabber or header
+    let sheetDragging = false;
+    let sheetPointerId = null;
+    let sheetStartY = 0;
+    let sheetDeltaY = 0;
+
+    const onStartDrag = (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.target && e.target.closest && e.target.closest('button')) return;
+      sheetDragging = true;
+      sheetPointerId = e.pointerId;
+      sheetStartY = e.clientY;
+      sheetDeltaY = 0;
+    };
+
+    const onMoveDrag = (e) => {
+      if (!sheetDragging || e.pointerId !== sheetPointerId) return;
+      const dy = e.clientY - sheetStartY;
+      if (dy <= 0) {
+        sheetDeltaY = 0;
+        this.drawer.style.transform = '';
+        return;
+      }
+      if (dy > 8 && !this.drawer.classList.contains('dragging')) {
+        this.drawer.classList.add('dragging');
+      }
+      sheetDeltaY = dy;
+      this.drawer.style.transform = `translateY(${dy}px)`;
+    };
+
+    const onEndDrag = (e) => {
+      if (!sheetDragging || e.pointerId !== sheetPointerId) return;
+      sheetDragging = false;
+      sheetPointerId = null;
+      this.drawer.classList.remove('dragging');
+      this.drawer.style.transform = '';
+      if (sheetDeltaY >= 72) {
+        this.closeDrawer();
+      }
+      sheetDeltaY = 0;
+    };
+
+    for (const handle of [grabberWrap, headerEl]) {
+      handle.addEventListener('pointerdown', onStartDrag);
+    }
+    this.drawer.addEventListener('pointermove', onMoveDrag);
+    this.drawer.addEventListener('pointerup', onEndDrag);
+    this.drawer.addEventListener('pointercancel', onEndDrag);
+  }
+
+  expandPill(autoDockMs = 4500) {
+    this.pillCtrl.expand(autoDockMs);
+  }
+
+  dockPill() {
+    this.pillCtrl.dock();
+  }
+
+  _positionPill() {
+    this.pillCtrl.position();
+  }
+
+  _syncPillVisibility() {
+    this.pillCtrl.syncVisibility();
+  }
+
+  switchTab(tabId) {
+    this.activeTab = tabId;
+    const idx = Math.max(0, TAB_ORDER.indexOf(tabId));
+    if (this.tabsEl) {
+      this.tabsEl.style.setProperty('--tab-index', String(idx));
+    }
+    for (const [id, btn] of Object.entries(this.tabButtons)) {
+      btn.classList.toggle('active', id === tabId);
+    }
+    for (const [id, ctrl] of Object.entries(this.panelCtrls)) {
+      ctrl.el.classList.toggle('active', id === tabId);
+    }
+    this._renderSettingsState();
+  }
+
+  openDrawer(tabId = null) {
+    if (tabId) this.switchTab(tabId);
+    else this._renderSettingsState();
+    this.drawer.classList.remove('dragging');
+    this.drawer.style.transform = '';
+    this.backdrop.classList.add('open');
+  }
+
+  closeDrawer() {
+    this.drawer.classList.remove('dragging');
+    this.drawer.style.transform = '';
+    this.backdrop.classList.remove('open');
+  }
+
+  updateProgress(progress) {
+    this.progress = progress;
+    this.pillCtrl.updateProgress(progress);
+    if (this.panelCtrls && this.backdrop && this.backdrop.classList.contains('open')) {
+      this.panelCtrls.translate.sync(this.configStore.get(), this.translator.state, progress);
+    }
+  }
+
+  _renderSettingsState() {
+    const cfg = this.configStore.get();
+    const st = this.translator.state;
+
+    if (this.uiStatusChip) {
+      const presetNames = { balanced: 'Balanced', quality: 'Quality', custom: 'Custom' };
+      const presetName = presetNames[cfg.modelPreset] || 'Balanced';
+      if (cfg.apiKeys.length === 0) {
+        this.uiStatusChip.textContent = 'No API key · Tap to add';
+        this.uiStatusChip.classList.add('warn');
+      } else {
+        const keyWord = cfg.apiKeys.length === 1 ? 'key' : 'keys';
+        this.uiStatusChip.textContent = `${cfg.apiKeys.length} ${keyWord} · ${presetName}`;
+        this.uiStatusChip.classList.remove('warn');
+      }
+    }
+
+    if (this.activeTab === 'translate') {
+      this.panelCtrls.translate.sync(cfg, st, this.progress);
+    } else if (this.activeTab === 'keys') {
+      this.panelCtrls.keys.sync(cfg);
+    } else if (this.activeTab === 'advanced') {
+      this.panelCtrls.advanced.sync(cfg);
+    }
+  }
+
+  showToast(msg, kind = 'info') {
+    if (!this.toastEl) return;
+    this.toastEl.textContent = '';
+    const dot = document.createElement('span');
+    dot.className =
+      kind === 'error'
+        ? 'gpt-dot'
+        : kind === 'warn'
+        ? 'gpt-dot original'
+        : 'gpt-dot translated';
+    if (kind === 'error') {
+      dot.style.background = 'var(--lg-err)';
+      dot.style.boxShadow = '0 0 8px rgba(251, 113, 133, 0.5)';
+    }
+    this.toastEl.append(dot, document.createTextNode(msg));
+    this.toastEl.className = `gpt-toast show ${kind || 'info'}`;
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    const duration = kind === 'error' || kind === 'warn' ? 6500 : 3200;
+    this.toastTimer = setTimeout(() => {
+      this.toastEl.classList.remove('show');
+    }, duration);
+  }
+
+  _registerMenuCommands() {
+    if (typeof GM_registerMenuCommand !== 'function') return;
+    try {
+      GM_registerMenuCommand('Translate / Toggle Page', () => {
+        this.translator.toggle();
+      });
+      GM_registerMenuCommand('Open Settings', () => {
+        this.openDrawer();
+      });
+      GM_registerMenuCommand('Show / Hide Floating Button on This Site', () => {
+        const host = location.hostname;
+        const set = new Set(this.configStore.get().hiddenPillHosts);
+        if (set.has(host)) set.delete(host);
+        else set.add(host);
+        this.configStore.save({ hiddenPillHosts: Array.from(set) });
+        this._syncPillVisibility();
+      });
+    } catch (_) {
+      // Ignore
+    }
+  }
+}
