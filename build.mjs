@@ -10,7 +10,6 @@ const META_PATH = path.join(SRC_DIR, 'meta.txt');
 const PKG_PATH = path.join(__dirname, 'package.json');
 const DIST_DIR = path.join(__dirname, 'dist');
 const OUT_PATH = path.join(DIST_DIR, 'gemini-page-translator.user.js');
-const MIRROR_PATH = path.resolve(__dirname, '..', 'gemini-page-translator.user.js');
 
 const isWatch = process.argv.includes('--watch');
 const isDev = process.argv.includes('--dev');
@@ -53,10 +52,6 @@ export function buildHeader() {
 
 function verifyAndReport() {
   execFileSync(process.execPath, ['--check', OUT_PATH], { stdio: 'inherit' });
-  const parentDir = path.dirname(MIRROR_PATH);
-  if (path.basename(parentDir) === 'scripts' && fs.existsSync(parentDir)) {
-    fs.copyFileSync(OUT_PATH, MIRROR_PATH);
-  }
   const content = fs.readFileSync(OUT_PATH, 'utf8');
   const lines = content.split('\n').length - 1;
   const kb = (Buffer.byteLength(content, 'utf8') / 1024).toFixed(1);
