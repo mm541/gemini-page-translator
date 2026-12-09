@@ -2577,10 +2577,11 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
 
   it('gmRequestPromise uses responseType: "stream" + onloadstart getReader() for live MV3 SSE chunks', async (t) => {
     const encoder = new TextEncoder();
-    const { api, dom, setRequestHandler } = loadUserscriptInJsdom(
+    const { api, dom, window, setRequestHandler } = loadUserscriptInJsdom(
       '<!doctype html><html><body><p>Hello</p></body></html>'
     );
     t.after(() => dom.window.close());
+    window.GM_xmlhttpRequest.RESPONSE_TYPE_STREAM = 'stream';
 
     const seenGmOpts = [];
     const emittedItemsBeforeEnd = [];
@@ -2620,7 +2621,7 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
           },
         });
 
-        // Simulate a premature onload firing mid-stream: must be ignored when streamReaderActive is true
+        // Simulate a premature onload firing mid-stream: must be ignored until EOF / grace
         setTimeout(() => {
           opts.onload?.({
             status: 200,
@@ -2686,5 +2687,206 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
       [201, 'NIM-live-0'],
       [202, 'NIM-live-1'],
     ]);
+  });
+
+  it('gmRequestPromise handles missing RESPONSE_TYPE_STREAM, status:0 onloadstart -> onreadystatechange, stalled MV3 stream fallback, unclosed EOF grace, and onabort', async () => {
+    const { gmRequestPromise } = await import('./src/client/http.js');
+    const prevGM = globalThis.GM_xmlhttpRequest;
+    const encoder = new TextEncoder();
+
+    try {
+      // 1. Missing RESPONSE_TYPE_STREAM (Violentmonkey/older manager): never sends responseType: 'stream'
+      gmRequestPromise.resetStreamSupport();
+      const optsNoStream = [];
+      const chunks1 = [];
+      globalThis.GM_xmlhttpRequest = (opts) => {
+        optsNoStream.push(opts);
+        setTimeout(() => {
+          opts.onprogress?.({ responseText: 'chunk-a ' });
+          opts.onload?.({ status: 200, responseText: 'chunk-a chunk-b' });
+        }, 5);
+        return { abort() {} };
+      };
+      const r1 = await gmRequestPromise({
+        url: 'https://integrate.api.nvidia.com/v1/chat/completions',
+        method: 'POST',
+        data: '{}',
+        onChunk: (c) => chunks1.push(c),
+      });
+      assert.equal(optsNoStream[0].responseType, undefined);
+      assert.equal(r1.responseText, 'chunk-a chunk-b');
+      assert.deepEqual(chunks1, ['chunk-a ', 'chunk-b']);
+
+      // 2. status: 0 at onloadstart -> onreadystatechange readyState 2 with status 200 exposes stream
+      gmRequestPromise.resetStreamSupport();
+      const chunks2 = [];
+      globalThis.GM_xmlhttpRequest = Object.assign(
+        (opts) => {
+          setTimeout(() => {
+            opts.onloadstart?.({ status: 0, response: null });
+          }, 2);
+          setTimeout(() => {
+            let i = 0;
+            const parts = ['part-1|', 'part-2'];
+            opts.onreadystatechange?.({
+              readyState: 2,
+              status: 200,
+              responseHeaders: 'content-type: text/event-stream',
+              response: {
+                getReader() {
+                  return {
+                    async read() {
+                      if (i < parts.length) {
+                        return { done: false, value: encoder.encode(parts[i++]) };
+                      }
+                      return { done: true, value: undefined };
+                    },
+                    cancel: async () => {},
+                  };
+                },
+              },
+            });
+          }, 6);
+          return { abort() {} };
+        },
+        { RESPONSE_TYPE_STREAM: 'stream' }
+      );
+      const r2 = await gmRequestPromise({
+        url: 'https://integrate.api.nvidia.com/v1/chat/completions',
+        method: 'POST',
+        data: '{}',
+        onChunk: (c) => chunks2.push(c),
+      });
+      assert.equal(r2.status, 200);
+      assert.equal(r2.responseText, 'part-1|part-2');
+      assert.deepEqual(chunks2, ['part-1|', 'part-2']);
+
+      // 3. Stalled MV3 stream (0 bytes after onloadstart) auto-falls back to plain GM_xmlhttpRequest and caches gmStreamBroken
+      gmRequestPromise.resetStreamSupport();
+      const seenResponseTypes = [];
+      let readerCancelled = false;
+      globalThis.GM_xmlhttpRequest = Object.assign(
+        (opts) => {
+          seenResponseTypes.push(opts.responseType);
+          if (opts.responseType === 'stream') {
+            setTimeout(() => {
+              opts.onloadstart?.({
+                status: 200,
+                response: {
+                  getReader() {
+                    return {
+                      read: () => new Promise(() => {}),
+                      cancel: async () => {
+                        readerCancelled = true;
+                      },
+                    };
+                  },
+                },
+              });
+            }, 3);
+          } else {
+            setTimeout(() => {
+              opts.onload?.({ status: 200, responseText: 'plain-fallback-ok' });
+            }, 5);
+          }
+          return { abort() {} };
+        },
+        { RESPONSE_TYPE_STREAM: 'stream' }
+      );
+      const r3 = await gmRequestPromise({
+        url: 'https://integrate.api.nvidia.com/v1/chat/completions',
+        method: 'POST',
+        data: '{}',
+        streamStartTimeoutMs: 30,
+        timeout: 500,
+        onChunk: () => {},
+      });
+      assert.equal(r3.responseText, 'plain-fallback-ok');
+      assert.equal(readerCancelled, true);
+      assert.deepEqual(seenResponseTypes, ['stream', undefined]);
+
+      // Subsequent call remembers gmStreamBroken and skips responseType: 'stream' immediately
+      const r3b = await gmRequestPromise({
+        url: 'https://integrate.api.nvidia.com/v1/chat/completions',
+        method: 'POST',
+        data: '{}',
+        onChunk: () => {},
+      });
+      assert.equal(r3b.responseText, 'plain-fallback-ok');
+      assert.deepEqual(seenResponseTypes, ['stream', undefined, undefined]);
+
+      // 4. Unclosed EOF after onload (reader.read never returns done: true) finishes via streamEofGraceMs
+      gmRequestPromise.resetStreamSupport();
+      const chunks4 = [];
+      let eofCancelled = false;
+      globalThis.GM_xmlhttpRequest = Object.assign(
+        (opts) => {
+          let readCount = 0;
+          setTimeout(() => {
+            opts.onloadstart?.({
+              status: 200,
+              response: {
+                getReader() {
+                  return {
+                    read() {
+                      if (readCount++ === 0) {
+                        return Promise.resolve({ done: false, value: encoder.encode('hello-eof') });
+                      }
+                      return new Promise(() => {});
+                    },
+                    cancel: async () => {
+                      eofCancelled = true;
+                    },
+                  };
+                },
+              },
+            });
+            setTimeout(() => {
+              opts.onload?.({ status: 200, responseText: '' });
+            }, 8);
+          }, 2);
+          return { abort() {} };
+        },
+        { RESPONSE_TYPE_STREAM: 'stream' }
+      );
+      const r4 = await gmRequestPromise({
+        url: 'https://integrate.api.nvidia.com/v1/chat/completions',
+        method: 'POST',
+        data: '{}',
+        streamEofGraceMs: 25,
+        timeout: 5000,
+        onChunk: (c) => chunks4.push(c),
+      });
+      assert.equal(r4.status, 200);
+      assert.equal(r4.responseText, 'hello-eof');
+      assert.equal(eofCancelled, true);
+      assert.deepEqual(chunks4, ['hello-eof']);
+
+      // 5. Unexpected onabort rejects promptly instead of hanging until watchdog timeout
+      gmRequestPromise.resetStreamSupport();
+      globalThis.GM_xmlhttpRequest = Object.assign(
+        (opts) => {
+          setTimeout(() => {
+            opts.onabort?.();
+          }, 5);
+          return { abort() {} };
+        },
+        { RESPONSE_TYPE_STREAM: 'stream' }
+      );
+      await assert.rejects(
+        () =>
+          gmRequestPromise({
+            url: 'https://integrate.api.nvidia.com/v1/chat/completions',
+            method: 'POST',
+            data: '{}',
+            timeout: 10000,
+            onChunk: () => {},
+          }),
+        /Request aborted/
+      );
+    } finally {
+      gmRequestPromise.resetStreamSupport();
+      globalThis.GM_xmlhttpRequest = prevGM;
+    }
   });
 });
