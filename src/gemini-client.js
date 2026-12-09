@@ -246,6 +246,12 @@ export class GeminiClient {
 
       attempts += 1;
       const { keyObj, modelId, pairKey, tierIndex = 0, tierMode = 'waterfall' } = slot;
+      const totalPairs = Math.max(
+        1,
+        (this.configStore.get().apiKeys.length || 1) * this.configStore.getActiveModelChain().length
+      );
+      const hasFallback = attemptedPairs.size + 1 < totalPairs;
+      const requestTimeoutMs = hasFallback ? 22000 : 45000;
 
       try {
         const url = `${GEMINI_API_BASE}/models/${encodeURIComponent(modelId)}:generateContent`;
@@ -259,7 +265,7 @@ export class GeminiClient {
             'x-goog-api-key': keyObj.key,
           },
           data: JSON.stringify(payload),
-          timeout: 120000,
+          timeout: requestTimeoutMs,
           signal,
         });
 
@@ -407,7 +413,7 @@ export class GeminiClient {
               this.thinkingOverrides
             );
             if (current && current.thinkingLevel === 'MINIMAL') {
-              this.thinkingOverrides[modelId] = 'LOW';
+              this.thinkingOverrides[modelId] = modelId.startsWith('gemma-') ? 'NONE' : 'LOW';
               continue;
             }
             if (current) {
@@ -435,18 +441,27 @@ export class GeminiClient {
 
         // 5xx or other transient status
         attemptedPairs.add(pairKey);
-        this.quotaStore.recordTransientError(keyObj.id, modelId, 10000, errMsg);
+        const cooldownMs = res.status === 503 ? 30000 : 10000;
+        this.quotaStore.recordTransientError(keyObj.id, modelId, cooldownMs, errMsg);
+        if (res.status === 503 && attemptedPairs.size < totalPairs && typeof onStatus === 'function') {
+          onStatus(`${modelId} busy — switching model...`);
+        }
       } catch (err) {
         if (err && err.isAbort) throw err;
         lastFailureReason = (err && err.message) || 'Request failed';
         console.error('[Gemini Page Translator]', 'Request exception:', err);
         attemptedPairs.add(pairKey);
+        const isSlowOrTimeout = Boolean(err && err.isTimeout);
+        const cooldownMs = isSlowOrTimeout ? 30000 : 10000;
         this.quotaStore.recordTransientError(
           keyObj.id,
           modelId,
-          10000,
+          cooldownMs,
           lastFailureReason
         );
+        if (isSlowOrTimeout && attemptedPairs.size < totalPairs && typeof onStatus === 'function') {
+          onStatus(`${modelId} slow — switching model...`);
+        }
       } finally {
         this.scheduler.releaseSlot(pairKey);
       }
@@ -496,7 +511,8 @@ export class GeminiClient {
       const isGemma = id.startsWith('gemma-');
       let thinkingLevel = known ? known.thinkingLevel : 'LOW';
       if (!known) {
-        if (isGemma) thinkingLevel = 'NONE';
+        if (id.startsWith('gemma-4')) thinkingLevel = 'MINIMAL';
+        else if (isGemma) thinkingLevel = 'NONE';
         else if (id.includes('flash-lite')) thinkingLevel = 'MINIMAL';
         else if (id.includes('gemini-2.5')) thinkingLevel = 'BUDGET_0';
       }

@@ -11,13 +11,13 @@ export const DEFAULT_KNOWN_MODELS = [
     id: 'gemma-4-31b-it',
     name: 'Gemma 4 31B',
     defaultRpd: 14000,
-    thinkingLevel: 'NONE',
+    thinkingLevel: 'MINIMAL',
   },
   {
     id: 'gemma-4-26b-a4b-it',
     name: 'Gemma 4 26B MoE',
     defaultRpd: 14000,
-    thinkingLevel: 'NONE',
+    thinkingLevel: 'MINIMAL',
   },
   {
     id: 'gemini-3.5-flash-lite',

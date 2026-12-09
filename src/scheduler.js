@@ -163,6 +163,9 @@ export function resolveThinkingConfig(modelId, knownModels = DEFAULT_KNOWN_MODEL
   }
 
   const lower = String(modelId || '').toLowerCase();
+  if (lower.startsWith('gemma-4')) {
+    return { thinkingLevel: 'MINIMAL' };
+  }
   if (lower.startsWith('gemma-')) {
     return null;
   }
@@ -338,25 +341,77 @@ export function gmRequestPromise(opts) {
   }
 
   return new Promise((resolve, reject) => {
+    let settled = false;
     let aborted = false;
-    const tryFallbackOrReject = (err) => {
-      if (aborted) return;
-      if (canFetchFallback) {
-        fetchRequestPromise(opts).then(resolve, reject);
-        return;
+    let watchdogTimer = null;
+    let onAbort = null;
+    let req = null;
+
+    const cleanup = () => {
+      if (watchdogTimer) {
+        clearTimeout(watchdogTimer);
+        watchdogTimer = null;
       }
+      if (opts.signal && onAbort) {
+        opts.signal.removeEventListener('abort', onAbort);
+      }
+    };
+
+    const settleResolve = (val) => {
+      if (settled || aborted) return;
+      settled = true;
+      cleanup();
+      resolve(val);
+    };
+
+    const settleReject = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       reject(err);
     };
 
-    const req = GM_xmlhttpRequest({
+    const tryFallbackOrReject = (err) => {
+      if (settled || aborted) return;
+      if (canFetchFallback) {
+        settled = true;
+        cleanup();
+        fetchRequestPromise(opts).then(resolve, reject);
+        return;
+      }
+      settleReject(err);
+    };
+
+    const timeoutMs = opts.timeout || 60000;
+
+    if (opts.signal) {
+      onAbort = () => {
+        if (settled) return;
+        aborted = true;
+        try {
+          if (req && typeof req.abort === 'function') req.abort();
+        } catch (_) {
+          // Ignore
+        }
+        const e = new Error('Aborted');
+        e.isAbort = true;
+        settleReject(e);
+      };
+      if (opts.signal.aborted) {
+        onAbort();
+        return;
+      }
+      opts.signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    req = GM_xmlhttpRequest({
       method: opts.method || 'POST',
       url: opts.url,
       headers: opts.headers || {},
       data: opts.data,
-      timeout: opts.timeout || 60000,
+      timeout: timeoutMs,
       onload: (res) => {
-        if (aborted) return;
-        resolve(res);
+        settleResolve(res);
       },
       onerror: (err) => {
         const e = new Error((err && err.error) || 'Network error');
@@ -366,27 +421,22 @@ export function gmRequestPromise(opts) {
       ontimeout: () => {
         const e = new Error('Request timed out');
         e.isTimeout = true;
-        tryFallbackOrReject(e);
+        settleReject(e);
       },
     });
 
-    if (opts.signal) {
-      const onAbort = () => {
-        aborted = true;
+    if (!settled) {
+      watchdogTimer = setTimeout(() => {
+        if (settled) return;
         try {
           if (req && typeof req.abort === 'function') req.abort();
         } catch (_) {
           // Ignore
         }
-        const e = new Error('Aborted');
-        e.isAbort = true;
-        reject(e);
-      };
-      if (opts.signal.aborted) {
-        onAbort();
-      } else {
-        opts.signal.addEventListener('abort', onAbort, { once: true });
-      }
+        const e = new Error('Request timed out');
+        e.isTimeout = true;
+        settleReject(e);
+      }, timeoutMs + 1500);
     }
   });
 }

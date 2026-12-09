@@ -1773,18 +1773,19 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     const knownById = new Map(api.DEFAULT_KNOWN_MODELS.map((m) => [m.id, m]));
     assert.deepEqual(
       { rpd: knownById.get('gemma-4-31b-it').defaultRpd, think: knownById.get('gemma-4-31b-it').thinkingLevel },
-      { rpd: 14000, think: 'NONE' }
+      { rpd: 14000, think: 'MINIMAL' }
     );
     assert.deepEqual(
       { rpd: knownById.get('gemma-4-26b-a4b-it').defaultRpd, think: knownById.get('gemma-4-26b-a4b-it').thinkingLevel },
-      { rpd: 14000, think: 'NONE' }
+      { rpd: 14000, think: 'MINIMAL' }
     );
     assert.deepEqual(
       { rpd: knownById.get('gemini-3.1-flash-lite').defaultRpd, think: knownById.get('gemini-3.1-flash-lite').thinkingLevel },
       { rpd: 500, think: 'MINIMAL' }
     );
-    assert.equal(api.resolveThinkingConfig('gemma-4-31b-it'), null);
-    assert.equal(api.resolveThinkingConfig('gemma-4-26b-a4b-it'), null);
+    assert.equal(api.resolveThinkingConfig('gemma-4-31b-it').thinkingLevel, 'MINIMAL');
+    assert.equal(api.resolveThinkingConfig('gemma-4-26b-a4b-it').thinkingLevel, 'MINIMAL');
+    assert.equal(api.resolveThinkingConfig('gemma-3-27b-it'), null);
 
     // 2. Legacy saved config without new models auto-merges defaults while keeping custom models
     window.GM_setValue('gpt_config_v1', {
@@ -1852,7 +1853,10 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     });
 
     assert.deepEqual(usedModels, ['gemma-4-31b-it', 'gemma-4-26b-a4b-it', 'gemma-4-31b-it']);
-    assert.deepEqual(sentThinkingConfigs, [null, null, null]);
+    assert.deepEqual(
+      sentThinkingConfigs.map((c) => c && c.thinkingLevel),
+      ['MINIMAL', 'MINIMAL', 'MINIMAL']
+    );
     assert.equal(switchEvents.length, 0, 'Alternating within primary duo must not emit fallback toast');
 
     // Exhaust both Gemma 4 models with 429 RPD -> falls back to Flash-Lite tier and emits onModelSwitch
@@ -1931,8 +1935,8 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
       return { abort() {} };
     });
     const fetched = await client.fetchAvailableModels(keys[0].key);
-    assert.ok(fetched.some((m) => m.id === 'gemma-4-31b-it' && m.defaultRpd === 14000 && m.thinkingLevel === 'NONE'));
-    assert.ok(fetched.some((m) => m.id === 'gemma-4-custom-27b' && m.defaultRpd === 14000 && m.thinkingLevel === 'NONE'));
+    assert.ok(fetched.some((m) => m.id === 'gemma-4-31b-it' && m.defaultRpd === 14000 && m.thinkingLevel === 'MINIMAL'));
+    assert.ok(fetched.some((m) => m.id === 'gemma-4-custom-27b' && m.defaultRpd === 14000 && m.thinkingLevel === 'MINIMAL'));
     assert.ok(fetched.some((m) => m.id === 'gemini-3.1-flash-lite' && m.defaultRpd === 500 && m.thinkingLevel === 'MINIMAL'));
 
     // 6. Translate panel 1-tap chips & Model dropdown update preset, selectedModel, and status chip
@@ -1971,5 +1975,120 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     assert.equal(cfgStore.get().modelPreset, 'single');
     assert.equal(cfgStore.get().selectedModel, 'gemini-3.1-flash-lite');
     assert.equal(statusChip.textContent, '1 key · Gemini 3.1 Flash-Lite');
+  });
+
+  it('prevents infinite hang via gmRequestPromise JS watchdog, handles 503 failover cleanly, and downgrades Gemma 400 thinking directly to NONE', async (t) => {
+    const { gmRequestPromise } = await import('./src/scheduler.js');
+    const prevGM = globalThis.GM_xmlhttpRequest;
+    const prevFetch = globalThis.fetch;
+
+    let abortedMock = false;
+    let fetchCalls = 0;
+    globalThis.fetch = async () => {
+      fetchCalls += 1;
+      return { status: 200, headers: { get: () => null }, text: async () => '{}' };
+    };
+
+    try {
+      // 1. JS watchdog catches hung GM_xmlhttpRequest that never fires any callback
+      globalThis.GM_xmlhttpRequest = () => ({
+        abort() {
+          abortedMock = true;
+        },
+      });
+      await assert.rejects(
+        () =>
+          gmRequestPromise({
+            url: 'https://generativelanguage.googleapis.com/v1beta/models',
+            method: 'GET',
+            headers: {},
+            timeout: 20,
+          }),
+        (err) => err.isTimeout === true
+      );
+      assert.equal(abortedMock, true);
+      assert.equal(fetchCalls, 0);
+
+      // 2. ontimeout does NOT double-wait by calling fetch()
+      globalThis.GM_xmlhttpRequest = (opts) => {
+        setTimeout(() => opts.ontimeout && opts.ontimeout(), 0);
+        return { abort() {} };
+      };
+      await assert.rejects(
+        () =>
+          gmRequestPromise({
+            url: 'https://generativelanguage.googleapis.com/v1beta/models',
+            method: 'POST',
+            headers: {},
+            timeout: 1000,
+          }),
+        (err) => err.isTimeout === true
+      );
+      assert.equal(fetchCalls, 0);
+    } finally {
+      globalThis.GM_xmlhttpRequest = prevGM;
+      globalThis.fetch = prevFetch;
+    }
+
+    // 3. 503 busy Gemma 4 fails over immediately to next model with status notice & 400 thinking downgrades straight to NONE
+    const { api, dom, setRequestHandler } = loadUserscriptInJsdom();
+    t.after(() => dom.window.close());
+
+    const cfgStore = new api.ConfigStore();
+    const keys = api.parseApiKeys('Main: AIzaFailoverKey1');
+    cfgStore.save({ apiKeys: keys, modelPreset: 'gemma' });
+    const qs = new api.QuotaStore();
+    const sched = new api.KeyModelScheduler(cfgStore, qs);
+    const client = new api.GeminiClient(cfgStore, qs, sched);
+
+    const statuses = [];
+    const seen = [];
+    setRequestHandler((opts) => {
+      const m = opts.url.match(/\/models\/([^:]+):generateContent/);
+      const modelId = decodeURIComponent(m[1]);
+      const reqBody = JSON.parse(opts.data);
+      seen.push({ modelId, thinking: reqBody.generationConfig.thinkingConfig || null });
+
+      if (modelId === 'gemma-4-31b-it') {
+        assert.equal(opts.timeout, 22000);
+        opts.onload({
+          status: 503,
+          responseText: JSON.stringify({ error: { message: 'This model is currently experiencing high demand.' } }),
+        });
+        return { abort() {} };
+      }
+      if (modelId === 'gemma-4-26b-a4b-it' && reqBody.generationConfig.thinkingConfig) {
+        opts.onload({
+          status: 400,
+          responseText: JSON.stringify({ error: { message: 'thinkingLevel MINIMAL unsupported' } }),
+        });
+        return { abort() {} };
+      }
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: { parts: [{ text: JSON.stringify({ translations: [{ id: 0, text: 'Recovered' }] }) }] },
+            },
+          ],
+        }),
+      });
+      return { abort() {} };
+    });
+
+    const out = await client.translateBatch([{ id: 1, text: 'Hola' }], 'Title', {
+      onStatus: (msg) => statuses.push(msg),
+    });
+    assert.equal(out.get(1), 'Recovered');
+    assert.deepEqual(
+      seen.map((s) => s.modelId),
+      ['gemma-4-31b-it', 'gemma-4-26b-a4b-it', 'gemma-4-26b-a4b-it']
+    );
+    assert.equal(seen[1].thinking && seen[1].thinking.thinkingLevel, 'MINIMAL');
+    assert.equal(seen[2].thinking, null, 'Gemma 400 on MINIMAL should downgrade directly to NONE');
+    assert.ok(statuses.some((s) => /gemma-4-31b-it busy/i.test(s)));
+    assert.ok(qs.getStat(keys[0].id, 'gemma-4-31b-it').rpmCooldownUntil > Date.now() + 20000);
   });
 });

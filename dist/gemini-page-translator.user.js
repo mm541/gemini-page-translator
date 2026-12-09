@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.3.1
+// @version      1.3.2
 // @description  Whole-page structure-preserving translator powered by Gemini & Gemma 4 (31B/26B alternating duo, 3.5 & 3.1 Flash-Lite, 3.8 Flash, 4 Hydrogen) with multi-key round-robin, model waterfall, and Edge Android mobile UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -33,13 +33,13 @@
       id: "gemma-4-31b-it",
       name: "Gemma 4 31B",
       defaultRpd: 14e3,
-      thinkingLevel: "NONE"
+      thinkingLevel: "MINIMAL"
     },
     {
       id: "gemma-4-26b-a4b-it",
       name: "Gemma 4 26B MoE",
       defaultRpd: 14e3,
-      thinkingLevel: "NONE"
+      thinkingLevel: "MINIMAL"
     },
     {
       id: "gemini-3.5-flash-lite",
@@ -872,6 +872,9 @@
       return { thinkingLevel: meta.thinkingLevel };
     }
     const lower = String(modelId || "").toLowerCase();
+    if (lower.startsWith("gemma-4")) {
+      return { thinkingLevel: "MINIMAL" };
+    }
     if (lower.startsWith("gemma-")) {
       return null;
     }
@@ -1010,24 +1013,69 @@
       return Promise.reject(new Error("GM_xmlhttpRequest is unavailable."));
     }
     return new Promise((resolve, reject) => {
+      let settled = false;
       let aborted = false;
+      let watchdogTimer = null;
+      let onAbort = null;
+      let req = null;
+      const cleanup = () => {
+        if (watchdogTimer) {
+          clearTimeout(watchdogTimer);
+          watchdogTimer = null;
+        }
+        if (opts.signal && onAbort) {
+          opts.signal.removeEventListener("abort", onAbort);
+        }
+      };
+      const settleResolve = (val) => {
+        if (settled || aborted) return;
+        settled = true;
+        cleanup();
+        resolve(val);
+      };
+      const settleReject = (err) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      };
       const tryFallbackOrReject = (err) => {
-        if (aborted) return;
+        if (settled || aborted) return;
         if (canFetchFallback) {
+          settled = true;
+          cleanup();
           fetchRequestPromise(opts).then(resolve, reject);
           return;
         }
-        reject(err);
+        settleReject(err);
       };
-      const req = GM_xmlhttpRequest({
+      const timeoutMs = opts.timeout || 6e4;
+      if (opts.signal) {
+        onAbort = () => {
+          if (settled) return;
+          aborted = true;
+          try {
+            if (req && typeof req.abort === "function") req.abort();
+          } catch (_) {
+          }
+          const e = new Error("Aborted");
+          e.isAbort = true;
+          settleReject(e);
+        };
+        if (opts.signal.aborted) {
+          onAbort();
+          return;
+        }
+        opts.signal.addEventListener("abort", onAbort, { once: true });
+      }
+      req = GM_xmlhttpRequest({
         method: opts.method || "POST",
         url: opts.url,
         headers: opts.headers || {},
         data: opts.data,
-        timeout: opts.timeout || 6e4,
+        timeout: timeoutMs,
         onload: (res) => {
-          if (aborted) return;
-          resolve(res);
+          settleResolve(res);
         },
         onerror: (err) => {
           const e = new Error(err && err.error || "Network error");
@@ -1037,25 +1085,20 @@
         ontimeout: () => {
           const e = new Error("Request timed out");
           e.isTimeout = true;
-          tryFallbackOrReject(e);
+          settleReject(e);
         }
       });
-      if (opts.signal) {
-        const onAbort = () => {
-          aborted = true;
+      if (!settled) {
+        watchdogTimer = setTimeout(() => {
+          if (settled) return;
           try {
             if (req && typeof req.abort === "function") req.abort();
           } catch (_) {
           }
-          const e = new Error("Aborted");
-          e.isAbort = true;
-          reject(e);
-        };
-        if (opts.signal.aborted) {
-          onAbort();
-        } else {
-          opts.signal.addEventListener("abort", onAbort, { once: true });
-        }
+          const e = new Error("Request timed out");
+          e.isTimeout = true;
+          settleReject(e);
+        }, timeoutMs + 1500);
       }
     });
   }
@@ -1274,6 +1317,12 @@ ${userPayloadText}` : userPayloadText
         }
         attempts += 1;
         const { keyObj, modelId, pairKey, tierIndex = 0, tierMode = "waterfall" } = slot;
+        const totalPairs = Math.max(
+          1,
+          (this.configStore.get().apiKeys.length || 1) * this.configStore.getActiveModelChain().length
+        );
+        const hasFallback = attemptedPairs.size + 1 < totalPairs;
+        const requestTimeoutMs = hasFallback ? 22e3 : 45e3;
         try {
           const url = `${GEMINI_API_BASE}/models/${encodeURIComponent(modelId)}:generateContent`;
           const payload = this._buildPayload(wireItems, pageTitle, modelId);
@@ -1285,7 +1334,7 @@ ${userPayloadText}` : userPayloadText
               "x-goog-api-key": keyObj.key
             },
             data: JSON.stringify(payload),
-            timeout: 12e4,
+            timeout: requestTimeoutMs,
             signal
           });
           if (res.status >= 200 && res.status < 300) {
@@ -1402,7 +1451,7 @@ ${userPayloadText}` : userPayloadText
                 this.thinkingOverrides
               );
               if (current && current.thinkingLevel === "MINIMAL") {
-                this.thinkingOverrides[modelId] = "LOW";
+                this.thinkingOverrides[modelId] = modelId.startsWith("gemma-") ? "NONE" : "LOW";
                 continue;
               }
               if (current) {
@@ -1426,18 +1475,27 @@ ${userPayloadText}` : userPayloadText
             continue;
           }
           attemptedPairs.add(pairKey);
-          this.quotaStore.recordTransientError(keyObj.id, modelId, 1e4, errMsg);
+          const cooldownMs = res.status === 503 ? 3e4 : 1e4;
+          this.quotaStore.recordTransientError(keyObj.id, modelId, cooldownMs, errMsg);
+          if (res.status === 503 && attemptedPairs.size < totalPairs && typeof onStatus === "function") {
+            onStatus(`${modelId} busy — switching model...`);
+          }
         } catch (err) {
           if (err && err.isAbort) throw err;
           lastFailureReason = err && err.message || "Request failed";
           console.error("[Gemini Page Translator]", "Request exception:", err);
           attemptedPairs.add(pairKey);
+          const isSlowOrTimeout = Boolean(err && err.isTimeout);
+          const cooldownMs = isSlowOrTimeout ? 3e4 : 1e4;
           this.quotaStore.recordTransientError(
             keyObj.id,
             modelId,
-            1e4,
+            cooldownMs,
             lastFailureReason
           );
+          if (isSlowOrTimeout && attemptedPairs.size < totalPairs && typeof onStatus === "function") {
+            onStatus(`${modelId} slow — switching model...`);
+          }
         } finally {
           this.scheduler.releaseSlot(pairKey);
         }
@@ -1477,7 +1535,8 @@ ${userPayloadText}` : userPayloadText
         const isGemma = id.startsWith("gemma-");
         let thinkingLevel = known ? known.thinkingLevel : "LOW";
         if (!known) {
-          if (isGemma) thinkingLevel = "NONE";
+          if (id.startsWith("gemma-4")) thinkingLevel = "MINIMAL";
+          else if (isGemma) thinkingLevel = "NONE";
           else if (id.includes("flash-lite")) thinkingLevel = "MINIMAL";
           else if (id.includes("gemini-2.5")) thinkingLevel = "BUDGET_0";
         }
