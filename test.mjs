@@ -409,6 +409,58 @@ describe('Scheduler & GeminiClient', () => {
     assert.equal(next2.modelId, 'gemini-3.5-flash-lite');
   });
 
+  it('alternates keys strictly on every call in Duo mode & prefers idle keys under concurrency', (t) => {
+    const { api, dom } = loadUserscriptInJsdom();
+    t.after(() => dom.window.close());
+
+    // 1. 2 NVIDIA NIM keys + NIM Duo (Super <-> Bolt)
+    const now = 1_700_000_000_000;
+    const cfgStore = new api.ConfigStore();
+    const nimKeys = api.parseApiKeys('N1: nvapi-key-one\nN2: nvapi-key-two');
+    cfgStore.save({ apiKeys: nimKeys, modelPreset: 'nim' });
+    const qs = new api.QuotaStore(() => now);
+    const sched = new api.KeyModelScheduler(cfgStore, qs, () => now);
+
+    const seqNim = [];
+    for (let i = 0; i < 4; i++) {
+      const slot = sched.acquireSlot();
+      seqNim.push([slot.keyObj.label, slot.modelId]);
+      sched.releaseSlot(slot.pairKey);
+    }
+    assert.deepEqual(seqNim, [
+      ['N1', 'nvidia/nemotron-3.5-super-vl-120b-a12b'],
+      ['N2', 'nvidia/nemotron-3.5-bolt-e4b'],
+      ['N1', 'nvidia/nemotron-3.5-bolt-e4b'],
+      ['N2', 'nvidia/nemotron-3.5-super-vl-120b-a12b'],
+    ]);
+
+    // Concurrent slots must pick different keys AND different models
+    const c1 = sched.acquireSlot();
+    const c2 = sched.acquireSlot();
+    assert.notEqual(c1.keyObj.id, c2.keyObj.id, 'Concurrent Duo slots must use different keys');
+    assert.notEqual(c1.modelId, c2.modelId, 'Concurrent Duo slots must use different models');
+    sched.releaseSlot(c1.pairKey);
+    sched.releaseSlot(c2.pairKey);
+
+    // 2. 3 Gemini keys + Flash-Lite Duo (3.5 <-> 3.1) -> coprime counts hit all 6 pairs evenly
+    const gemKeys = api.parseApiKeys('G1: AIzaKey1\nG2: AIzaKey2\nG3: AIzaKey3');
+    cfgStore.save({ apiKeys: gemKeys, modelPreset: 'lite' });
+    const seqGem = [];
+    for (let i = 0; i < 6; i++) {
+      const slot = sched.acquireSlot();
+      seqGem.push([slot.keyObj.label, slot.modelId]);
+      sched.releaseSlot(slot.pairKey);
+    }
+    assert.deepEqual(seqGem, [
+      ['G1', 'gemini-3.5-flash-lite'],
+      ['G2', 'gemini-3.1-flash-lite'],
+      ['G3', 'gemini-3.5-flash-lite'],
+      ['G1', 'gemini-3.1-flash-lite'],
+      ['G2', 'gemini-3.5-flash-lite'],
+      ['G3', 'gemini-3.1-flash-lite'],
+    ]);
+  });
+
   it('handles 401 invalid key, 400 thinkingConfig downgrade, and 429 RPD exhaustion', async (t) => {
     const { api, dom, setRequestHandler } = loadUserscriptInJsdom();
     t.after(() => dom.window.close());

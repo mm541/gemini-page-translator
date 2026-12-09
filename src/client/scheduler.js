@@ -1,5 +1,16 @@
 import { DEFAULT_PROVIDER_ID, resolveModelProvider } from '../providers/index.js';
 
+function gcd(a, b) {
+  let x = Math.abs(a) || 1;
+  let y = Math.abs(b) || 1;
+  while (y) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x;
+}
+
 export class KeyModelScheduler {
   constructor(configStore, quotaStore, nowFn = () => Date.now()) {
     this.configStore = configStore;
@@ -37,18 +48,40 @@ export class KeyModelScheduler {
       return keys.filter((k) => (k.provider || DEFAULT_PROVIDER_ID) === providerId);
     };
 
+    const isKeyInFlight = (keyId) => {
+      const prefix = `${keyId}::`;
+      for (const pk of this.inFlightPairs) {
+        if (pk.startsWith(prefix)) return true;
+      }
+      return false;
+    };
+
     for (let tierIndex = 0; tierIndex < tiers.length; tierIndex++) {
       const tier = tiers[tierIndex];
       const models = Array.isArray(tier.models) ? tier.models : [];
       if (models.length === 0) continue;
 
       if (tier.mode === 'alternate' && models.length > 1) {
-        const startModelIdx = this.quotaStore.getModelRrIndex(tier.poolKey) % models.length;
+        let keyPoolCount = 1;
+        for (const m of models) {
+          const pkList = getProviderKeys(m);
+          if (pkList.length > 0) {
+            keyPoolCount = pkList.length;
+            break;
+          }
+        }
+        const modelCount = models.length;
+        const step = this.quotaStore.getModelRrIndex(tier.poolKey);
+        const g = gcd(keyPoolCount, modelCount);
+        const lcm = (keyPoolCount * modelCount) / g;
+        const shift = g > 1 ? Math.floor((step % (keyPoolCount * modelCount)) / lcm) : 0;
+        const startModelIdx = (step + shift) % modelCount;
+        const startKeyIdx = step % keyPoolCount;
 
-        // Pass 1: prefer (key, model) pairs not currently inFlight so parallel batches fan across models
-        for (let pass = 0; pass < 2; pass++) {
-          for (let mOffset = 0; mOffset < models.length; mOffset++) {
-            const modelIdx = (startModelIdx + mOffset) % models.length;
+        // Pass 0: idle key & active rotation; Pass 1: idle (key, model) pair; Pass 2: any healthy pair
+        for (let pass = 0; pass < 3; pass++) {
+          for (let mOffset = 0; mOffset < modelCount; mOffset++) {
+            const modelIdx = (startModelIdx + mOffset) % modelCount;
             const modelId = models[modelIdx];
             if (this.unavailableModels.has(modelId)) continue;
             hasAvailableModel = true;
@@ -57,9 +90,9 @@ export class KeyModelScheduler {
             if (providerKeys.length === 0) continue;
             hasMatchingKey = true;
 
-            const startKeyIdx = this.quotaStore.getRrIndex(modelId) % providerKeys.length;
+            const pKeyStart = startKeyIdx % providerKeys.length;
             for (let kOffset = 0; kOffset < providerKeys.length; kOffset++) {
-              const idx = (startKeyIdx + kOffset) % providerKeys.length;
+              const idx = (pKeyStart + kOffset) % providerKeys.length;
               const keyObj = providerKeys[idx];
               const pairKey = this.quotaStore.getPairKey(keyObj.id, modelId);
 
@@ -81,12 +114,11 @@ export class KeyModelScheduler {
 
               if (attemptedPairs.has(pairKey)) continue;
 
-              if (pass === 0 && this.inFlightPairs.has(pairKey)) {
-                continue;
-              }
+              if (pass === 0 && isKeyInFlight(keyObj.id)) continue;
+              if (pass === 1 && this.inFlightPairs.has(pairKey)) continue;
 
               this.quotaStore.setRrIndex(modelId, (idx + 1) % providerKeys.length);
-              this.quotaStore.setModelRrIndex(tier.poolKey, (modelIdx + 1) % models.length);
+              this.quotaStore.setModelRrIndex(tier.poolKey, (step + 1) % (keyPoolCount * modelCount));
               this.inFlightPairs.add(pairKey);
               return { keyObj, modelId, pairKey, tierIndex, tierMode: 'alternate' };
             }
@@ -103,8 +135,8 @@ export class KeyModelScheduler {
 
           const startIdx = this.quotaStore.getRrIndex(modelId) % providerKeys.length;
 
-          // Pass 1: prefer keys not currently inFlight for this model; Pass 2: allow busy healthy keys
-          for (let pass = 0; pass < 2; pass++) {
+          // Pass 0: prefer completely idle keys; Pass 1: idle (key, model) pairs; Pass 2: allow busy healthy keys
+          for (let pass = 0; pass < 3; pass++) {
             for (let offset = 0; offset < providerKeys.length; offset++) {
               const idx = (startIdx + offset) % providerKeys.length;
               const keyObj = providerKeys[idx];
@@ -128,9 +160,8 @@ export class KeyModelScheduler {
 
               if (attemptedPairs.has(pairKey)) continue;
 
-              if (pass === 0 && this.inFlightPairs.has(pairKey)) {
-                continue;
-              }
+              if (pass === 0 && isKeyInFlight(keyObj.id)) continue;
+              if (pass === 1 && this.inFlightPairs.has(pairKey)) continue;
 
               this.quotaStore.setRrIndex(modelId, (idx + 1) % providerKeys.length);
               this.inFlightPairs.add(pairKey);

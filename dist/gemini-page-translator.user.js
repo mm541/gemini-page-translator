@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.7.6
+// @version      1.7.7
 // @description  Whole-page structure-preserving translator powered by Gemini (Flash-Lite Duo 3.5 & 3.1, 3.8 Flash, 4 Hydrogen) & NVIDIA NIM (Nemotron 3.5 Super/Bolt Duo, 3 Ultra 550B) with multi-key rotation and mobile Liquid Glass UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -1291,6 +1291,16 @@ ${userPayloadText}` : userPayloadText
   };
 
   // src/client/scheduler.js
+  function gcd(a, b) {
+    let x = Math.abs(a) || 1;
+    let y = Math.abs(b) || 1;
+    while (y) {
+      const t = x % y;
+      x = y;
+      y = t;
+    }
+    return x;
+  }
   var KeyModelScheduler = class {
     constructor(configStore, quotaStore, nowFn = () => Date.now()) {
       this.configStore = configStore;
@@ -1320,24 +1330,45 @@ ${userPayloadText}` : userPayloadText
         const providerId = resolveModelProvider(modelId, cfg.knownModels);
         return keys.filter((k) => (k.provider || DEFAULT_PROVIDER_ID) === providerId);
       };
+      const isKeyInFlight = (keyId) => {
+        const prefix = `${keyId}::`;
+        for (const pk of this.inFlightPairs) {
+          if (pk.startsWith(prefix)) return true;
+        }
+        return false;
+      };
       for (let tierIndex = 0; tierIndex < tiers.length; tierIndex++) {
         const tier = tiers[tierIndex];
         const models = Array.isArray(tier.models) ? tier.models : [];
         if (models.length === 0) continue;
         if (tier.mode === "alternate" && models.length > 1) {
-          const startModelIdx = this.quotaStore.getModelRrIndex(tier.poolKey) % models.length;
-          for (let pass = 0; pass < 2; pass++) {
-            for (let mOffset = 0; mOffset < models.length; mOffset++) {
-              const modelIdx = (startModelIdx + mOffset) % models.length;
+          let keyPoolCount = 1;
+          for (const m of models) {
+            const pkList = getProviderKeys(m);
+            if (pkList.length > 0) {
+              keyPoolCount = pkList.length;
+              break;
+            }
+          }
+          const modelCount = models.length;
+          const step = this.quotaStore.getModelRrIndex(tier.poolKey);
+          const g = gcd(keyPoolCount, modelCount);
+          const lcm = keyPoolCount * modelCount / g;
+          const shift = g > 1 ? Math.floor(step % (keyPoolCount * modelCount) / lcm) : 0;
+          const startModelIdx = (step + shift) % modelCount;
+          const startKeyIdx = step % keyPoolCount;
+          for (let pass = 0; pass < 3; pass++) {
+            for (let mOffset = 0; mOffset < modelCount; mOffset++) {
+              const modelIdx = (startModelIdx + mOffset) % modelCount;
               const modelId = models[modelIdx];
               if (this.unavailableModels.has(modelId)) continue;
               hasAvailableModel = true;
               const providerKeys = getProviderKeys(modelId);
               if (providerKeys.length === 0) continue;
               hasMatchingKey = true;
-              const startKeyIdx = this.quotaStore.getRrIndex(modelId) % providerKeys.length;
+              const pKeyStart = startKeyIdx % providerKeys.length;
               for (let kOffset = 0; kOffset < providerKeys.length; kOffset++) {
-                const idx = (startKeyIdx + kOffset) % providerKeys.length;
+                const idx = (pKeyStart + kOffset) % providerKeys.length;
                 const keyObj = providerKeys[idx];
                 const pairKey = this.quotaStore.getPairKey(keyObj.id, modelId);
                 const stat = this.quotaStore.getStat(keyObj.id, modelId);
@@ -1354,11 +1385,10 @@ ${userPayloadText}` : userPayloadText
                   continue;
                 }
                 if (attemptedPairs.has(pairKey)) continue;
-                if (pass === 0 && this.inFlightPairs.has(pairKey)) {
-                  continue;
-                }
+                if (pass === 0 && isKeyInFlight(keyObj.id)) continue;
+                if (pass === 1 && this.inFlightPairs.has(pairKey)) continue;
                 this.quotaStore.setRrIndex(modelId, (idx + 1) % providerKeys.length);
-                this.quotaStore.setModelRrIndex(tier.poolKey, (modelIdx + 1) % models.length);
+                this.quotaStore.setModelRrIndex(tier.poolKey, (step + 1) % (keyPoolCount * modelCount));
                 this.inFlightPairs.add(pairKey);
                 return { keyObj, modelId, pairKey, tierIndex, tierMode: "alternate" };
               }
@@ -1372,7 +1402,7 @@ ${userPayloadText}` : userPayloadText
             if (providerKeys.length === 0) continue;
             hasMatchingKey = true;
             const startIdx = this.quotaStore.getRrIndex(modelId) % providerKeys.length;
-            for (let pass = 0; pass < 2; pass++) {
+            for (let pass = 0; pass < 3; pass++) {
               for (let offset = 0; offset < providerKeys.length; offset++) {
                 const idx = (startIdx + offset) % providerKeys.length;
                 const keyObj = providerKeys[idx];
@@ -1391,9 +1421,8 @@ ${userPayloadText}` : userPayloadText
                   continue;
                 }
                 if (attemptedPairs.has(pairKey)) continue;
-                if (pass === 0 && this.inFlightPairs.has(pairKey)) {
-                  continue;
-                }
+                if (pass === 0 && isKeyInFlight(keyObj.id)) continue;
+                if (pass === 1 && this.inFlightPairs.has(pairKey)) continue;
                 this.quotaStore.setRrIndex(modelId, (idx + 1) % providerKeys.length);
                 this.inFlightPairs.add(pairKey);
                 return { keyObj, modelId, pairKey, tierIndex, tierMode: "waterfall" };
