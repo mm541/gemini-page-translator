@@ -126,7 +126,7 @@ export function createKeysPanel(ctx) {
   addRow.className = 'gpt-btn-row';
   const uiAddModelSelect = document.createElement('select');
   uiAddModelSelect.className = 'gpt-select';
-  const addModelWrap = wrapSelect(uiAddModelSelect);
+  const addModelWrap = wrapSelect(uiAddModelSelect, { title: 'Add Model to Chain' });
   addModelWrap.style.flex = '1';
   const addModelBtn = document.createElement('button');
   addModelBtn.type = 'button';
@@ -370,6 +370,7 @@ export function createKeysPanel(ctx) {
       opt.textContent = `${m.id} (${m.defaultRpd || '?'} RPD)`;
       uiAddModelSelect.appendChild(opt);
     }
+    addModelWrap.syncSelect();
   };
 
   const sync = (cfg) => {

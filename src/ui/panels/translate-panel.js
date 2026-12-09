@@ -139,7 +139,8 @@ export function createTranslatePanel(ctx) {
       onRefreshState();
     }
   });
-  langInline.append(langLabel, wrapSelect(uiLangSelect));
+  const langSelectWrap = wrapSelect(uiLangSelect, { title: 'Target Language' });
+  langInline.append(langLabel, langSelectWrap);
   langRow.append(langInline, uiCustomLang);
 
   const modeRow = document.createElement('div');
@@ -188,7 +189,8 @@ export function createTranslatePanel(ctx) {
       onRefreshState();
     }
   });
-  modelInline.append(presetLabel, wrapSelect(uiModelSelect));
+  const modelSelectWrap = wrapSelect(uiModelSelect, { title: 'Select Model' });
+  modelInline.append(presetLabel, modelSelectWrap);
 
   const quickChipsDef = [
     { label: 'Lite Duo', preset: 'lite' },
@@ -390,6 +392,8 @@ export function createTranslatePanel(ctx) {
     const host = location.hostname;
     autoHostSw.chk.checked = cfg.autoTranslateHosts.includes(host);
     hidePillSw.chk.checked = cfg.hiddenPillHosts.includes(host);
+    langSelectWrap.syncSelect();
+    modelSelectWrap.syncSelect();
   };
 
   return {

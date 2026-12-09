@@ -42,6 +42,12 @@ export const SVG_SPECS = {
       ['path', { d: 'M18 6L6 18' }],
     ],
   },
+  check: {
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: '2.2',
+    nodes: [['path', { d: 'M5 13l4 4L19 7' }]],
+  },
   refresh: {
     fill: 'none',
     stroke: 'currentColor',

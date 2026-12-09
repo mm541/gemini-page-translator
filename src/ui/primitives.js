@@ -1,13 +1,67 @@
 import { createSvgIcon } from './icons.js';
+import { openGlassPicker } from './picker.js';
 
-export function wrapSelect(selectEl) {
+export function wrapSelect(selectEl, { title = 'Select' } = {}) {
   const wrap = document.createElement('div');
   wrap.className = 'gpt-select-wrap';
+
+  selectEl.classList.add('gpt-select-native');
+  selectEl.tabIndex = -1;
+  selectEl.setAttribute('aria-hidden', 'true');
+
+  const trigger = document.createElement('button');
+  trigger.type = 'button';
+  trigger.className = 'gpt-select-trigger';
+  trigger.setAttribute('aria-haspopup', 'listbox');
+  trigger.setAttribute('aria-expanded', 'false');
+  const labelHint = selectEl.getAttribute('aria-label') || title;
+  if (labelHint) {
+    trigger.setAttribute('aria-label', labelHint);
+  }
+
+  const valSpan = document.createElement('span');
+  valSpan.className = 'gpt-select-value';
+
   const chev = document.createElement('span');
   chev.className = 'gpt-select-chevron';
   chev.setAttribute('aria-hidden', 'true');
   chev.appendChild(createSvgIcon('chevronDown', 14));
-  wrap.append(selectEl, chev);
+
+  trigger.append(valSpan, chev);
+
+  const syncSelect = () => {
+    const opts = Array.from(selectEl.querySelectorAll('option'));
+    const match =
+      (selectEl.selectedOptions && selectEl.selectedOptions[0]) ||
+      opts.find((o) => o.value === selectEl.value) ||
+      opts[0];
+    valSpan.textContent = match ? match.textContent || match.label || match.value : '';
+  };
+
+  selectEl.addEventListener('change', syncSelect);
+
+  trigger.addEventListener('click', () => {
+    syncSelect();
+    openGlassPicker({
+      selectEl,
+      triggerEl: trigger,
+      title: labelHint || title,
+      onSelect: () => {
+        syncSelect();
+        const EvCtor =
+          (selectEl.ownerDocument &&
+            selectEl.ownerDocument.defaultView &&
+            selectEl.ownerDocument.defaultView.Event) ||
+          Event;
+        selectEl.dispatchEvent(new EvCtor('change', { bubbles: true }));
+      },
+    });
+  });
+
+  syncSelect();
+  wrap.append(selectEl, trigger);
+  wrap.syncSelect = syncSelect;
+  wrap.trigger = trigger;
   return wrap;
 }
 

@@ -223,32 +223,275 @@ export const CONTROLS_CSS = `
     word-break: break-word;
   }
 
-  /* Inputs, Wrapped Selects & Textareas */
+  /* Inputs, Liquid Glass Select Trigger & Popover/Bottom-Sheet Picker */
   .gpt-select-wrap {
     position: relative;
     display: inline-flex;
     align-items: center;
     width: 100%;
+    min-width: 0;
   }
   .gpt-inline-field .gpt-select-wrap {
     width: auto;
     min-width: 150px;
     max-width: 66%;
   }
-  .gpt-select-chevron {
+  .gpt-select-native {
     position: absolute;
-    right: 11px;
-    top: 50%;
-    transform: translateY(-50%);
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    padding: 0;
+    border: 0;
     pointer-events: none;
+  }
+  .gpt-select-trigger {
+    width: 100%;
+    appearance: none;
+    -webkit-appearance: none;
+    background: var(--lg-well);
+    box-shadow: var(--lg-well-shadow);
+    color: var(--lg-text);
+    border: 1px solid transparent;
+    border-radius: 999px;
+    min-height: 36px;
+    padding: 7px 11px 7px 13px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    outline: none;
+    text-align: left;
+    min-width: 0;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+  }
+  .gpt-select-trigger:hover {
+    background: var(--lg-card-hover);
+  }
+  .gpt-select-trigger.open,
+  .gpt-select-trigger:focus-visible {
+    border-color: var(--lg-accent);
+    box-shadow: 0 0 0 3px var(--lg-accent-glow);
+  }
+  .gpt-select-value {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .gpt-select-chevron {
     color: var(--lg-muted);
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    flex-shrink: 0;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), color 0.18s ease;
+  }
+  .gpt-select-trigger.open .gpt-select-chevron {
+    transform: rotate(180deg);
+    color: var(--lg-accent);
+  }
+
+  .gpt-picker-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 4;
+    pointer-events: auto;
+    background: transparent;
+  }
+  .gpt-picker-menu {
+    position: fixed;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--lg-top-sheen), var(--lg-surface-elevated);
+    backdrop-filter: blur(42px) saturate(185%);
+    -webkit-backdrop-filter: blur(42px) saturate(185%);
+    border-radius: 18px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.56), 0 6px 20px rgba(0, 0, 0, 0.30);
+    color: var(--lg-text);
+    animation: gpt-panel-in 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .gpt-picker-menu::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: var(--lg-rim-grad);
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .gpt-picker-grabber,
+  .gpt-picker-head {
+    display: none;
+  }
+  .gpt-picker-list {
+    position: relative;
+    z-index: 1;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--lg-hairline) transparent;
+  }
+  .gpt-picker-list::-webkit-scrollbar {
+    width: 4px;
+  }
+  .gpt-picker-list::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .gpt-picker-list::-webkit-scrollbar-thumb {
+    background: var(--lg-hairline);
+    border-radius: 999px;
+  }
+  .gpt-picker-group-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--lg-muted);
+    padding: 8px 10px 4px;
+  }
+  .gpt-picker-group-label:not(:first-child) {
+    margin-top: 4px;
+    padding-top: 10px;
+    border-top: 1px solid var(--lg-hairline);
+  }
+  .gpt-picker-option {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--lg-text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    padding: 8px 10px;
+    min-height: 36px;
+    border-radius: 11px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .gpt-picker-option:hover,
+  .gpt-picker-option.focused {
+    background: var(--lg-card-hover);
+  }
+  .gpt-picker-option.selected {
+    background: rgba(41, 151, 255, 0.15);
+    color: var(--lg-text);
+    font-weight: 600;
+  }
+  .gpt-picker-opt-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .gpt-picker-opt-check {
+    color: var(--lg-accent);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    flex-shrink: 0;
+  }
+  .gpt-picker-option.selected .gpt-picker-opt-check {
+    opacity: 1;
+  }
+
+  @media (max-width: 640px) {
+    .gpt-picker-backdrop {
+      background: var(--lg-backdrop);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      display: flex;
+      align-items: flex-end;
+      justify-content: stretch;
+    }
+    .gpt-picker-menu {
+      position: relative !important;
+      inset: auto !important;
+      width: 100% !important;
+      max-height: 74dvh !important;
+      border-radius: 26px 26px 0 0;
+      padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    }
+    .gpt-picker-menu::before {
+      padding: 1px 1px 0 1px;
+    }
+    .gpt-picker-grabber {
+      display: block;
+      width: 36px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--lg-muted);
+      opacity: 0.38;
+      margin: 10px auto 2px;
+      flex-shrink: 0;
+    }
+    .gpt-picker-head {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 16px 10px;
+      border-bottom: 1px solid var(--lg-hairline);
+      flex-shrink: 0;
+    }
+    .gpt-picker-title {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--lg-text);
+    }
+    .gpt-picker-close {
+      appearance: none;
+      border: 0;
+      background: var(--lg-well);
+      box-shadow: inset 0 0 0 0.5px var(--lg-hairline);
+      color: var(--lg-muted);
+      width: 30px;
+      height: 30px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .gpt-picker-list {
+      padding: 8px 10px;
+      gap: 3px;
+    }
+    .gpt-picker-option {
+      min-height: 46px;
+      padding: 10px 12px;
+      font-size: 14.5px;
+      border-radius: 13px;
+    }
   }
 
   .gpt-input,
-  .gpt-select,
   .gpt-textarea {
     width: 100%;
     background: var(--lg-well);
@@ -262,24 +505,12 @@ export const CONTROLS_CSS = `
     outline: none;
     transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
   }
-  .gpt-select {
-    appearance: none;
-    -webkit-appearance: none;
-    padding-right: 32px;
-    cursor: pointer;
-    border-radius: 999px;
-    padding-top: 7px;
-    padding-bottom: 7px;
-    font-size: 13px;
-    font-weight: 500;
-  }
   .gpt-input::placeholder,
   .gpt-textarea::placeholder {
     color: var(--lg-muted);
     opacity: 0.78;
   }
   .gpt-input:focus,
-  .gpt-select:focus,
   .gpt-textarea:focus {
     border-color: var(--lg-accent);
     box-shadow: 0 0 0 3px var(--lg-accent-glow);
@@ -692,6 +923,10 @@ export const CONTROLS_CSS = `
     .gpt-pill-btn,
     .gpt-pill-gear,
     .gpt-util-btn,
+    .gpt-select-trigger,
+    .gpt-select-chevron,
+    .gpt-picker-menu,
+    .gpt-picker-option,
     .gpt-backdrop,
     .gpt-drawer,
     .gpt-toast,

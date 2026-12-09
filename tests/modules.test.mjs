@@ -99,6 +99,7 @@ describe('ESM source modules', () => {
         'createGlassGroup',
       ],
       '../src/ui/pill.js': ['PillController'],
+      '../src/ui/picker.js': ['openGlassPicker', 'closeGlassPicker'],
       '../src/ui/panels/translate-panel.js': ['createTranslatePanel'],
       '../src/ui/panels/keys-panel.js': ['createKeysPanel'],
       '../src/ui/panels/advanced-panel.js': ['createAdvancedPanel'],

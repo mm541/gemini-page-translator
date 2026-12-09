@@ -1,6 +1,7 @@
 import { UI_CSS } from './styles/index.js';
 import { createSvgIcon } from './icons.js';
 import { PillController } from './pill.js';
+import { closeGlassPicker } from './picker.js';
 import { createTranslatePanel } from './panels/translate-panel.js';
 import { createKeysPanel } from './panels/keys-panel.js';
 import { createAdvancedPanel } from './panels/advanced-panel.js';
@@ -284,6 +285,9 @@ export class TranslatorUI {
     });
 
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.shadow && closeGlassPicker(this.shadow)) {
+        return;
+      }
       if (e.key === 'Escape' && this.backdrop && this.backdrop.classList.contains('open')) {
         this.closeDrawer();
       }
@@ -356,6 +360,7 @@ export class TranslatorUI {
   }
 
   switchTab(tabId) {
+    closeGlassPicker(this.shadow);
     this.activeTab = tabId;
     const idx = Math.max(0, TAB_ORDER.indexOf(tabId));
     if (this.tabsEl) {
@@ -379,6 +384,7 @@ export class TranslatorUI {
   }
 
   closeDrawer() {
+    closeGlassPicker(this.shadow);
     this.drawer.classList.remove('dragging');
     this.drawer.style.transform = '';
     this.backdrop.classList.remove('open');

@@ -335,4 +335,53 @@ describe('Shadow DOM & Liquid Glass UI', () => {
     assert.equal(cache.get('English', 'natural', 'Bonjour tout le monde'), 'Fresh Hello Everyone');
     assert.equal(translator.bypassCacheForRun, false);
   });
+
+  it('replaces native select popups with Liquid Glass picker popover/bottom-sheet across Translate & Keys', async (t) => {
+    const { api, dom, window, document } = loadUserscriptInJsdom();
+    const cfgStore = new api.ConfigStore();
+    const qs = new api.QuotaStore();
+    const cache = new api.TranslationCache(() => 100);
+    const sched = new api.KeyModelScheduler(cfgStore, qs);
+    const client = new api.GeminiClient(cfgStore, qs, sched);
+    const fakeTranslator = { state: 'idle', toggle: () => {}, retranslate: () => {}, clearSession: () => {} };
+
+    const ui = new api.TranslatorUI(cfgStore, qs, cache, client, fakeTranslator);
+    ui.mount();
+    t.after(() => {
+      ui.closeDrawer();
+      ui.dockPill();
+      if (ui.scrollFadeTimer) clearTimeout(ui.scrollFadeTimer);
+      dom.window.close();
+    });
+
+    const sr = ui.shadow;
+    ui.openDrawer('translate');
+
+    // Model select trigger renders selected label and opens grouped Liquid Glass picker
+    const triggers = sr.querySelectorAll('.gpt-select-trigger');
+    assert.ok(triggers.length >= 2, 'Custom Liquid Glass select triggers must render');
+    const modelTrigger = ui.uiModelSelect.parentElement.querySelector('.gpt-select-trigger');
+    assert.ok(modelTrigger);
+    assert.match(modelTrigger.textContent, /Balanced/);
+
+    modelTrigger.click();
+    const pickerBackdrop = sr.querySelector('.gpt-picker-backdrop');
+    assert.ok(pickerBackdrop, 'Liquid Glass picker backdrop must mount inside shadowRoot');
+    assert.equal(sr.querySelectorAll('.gpt-picker-group-label').length, 2, 'Smart Presets & Single Models groups must render');
+
+    // Escape closes picker WITHOUT closing the underlying Settings drawer
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert.equal(sr.querySelector('.gpt-picker-backdrop'), null);
+    assert.equal(ui.backdrop.classList.contains('open'), true, 'Drawer must stay open when closing picker with Esc');
+
+    // Selecting an option updates underlying <select>, ConfigStore, and trigger text
+    modelTrigger.click();
+    const nimOpt = sr.querySelector('.gpt-picker-option[data-value="preset:nim"]');
+    assert.ok(nimOpt);
+    nimOpt.click();
+    assert.equal(ui.uiModelSelect.value, 'preset:nim');
+    assert.equal(cfgStore.get().modelPreset, 'nim');
+    assert.match(modelTrigger.textContent, /NVIDIA NIM Duo/);
+    assert.equal(sr.querySelector('.gpt-picker-backdrop'), null);
+  });
 });
