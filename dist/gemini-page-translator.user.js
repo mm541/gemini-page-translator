@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.4.2
+// @version      1.5.0
 // @description  Whole-page structure-preserving translator powered by Gemini (Flash-Lite Duo 3.5 & 3.1, 3.8 Flash, 4 Hydrogen) with multi-key round-robin, model waterfall, and Edge Android mobile UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -31,30 +31,35 @@
   var DEFAULT_KNOWN_MODELS = [
     {
       id: "gemini-3.5-flash-lite",
+      provider: "gemini",
       name: "Gemini 3.5 Flash-Lite",
       defaultRpd: 500,
       thinkingLevel: "MINIMAL"
     },
     {
       id: "gemini-3.1-flash-lite",
+      provider: "gemini",
       name: "Gemini 3.1 Flash-Lite",
       defaultRpd: 500,
       thinkingLevel: "MINIMAL"
     },
     {
       id: "gemini-3.8-flash",
+      provider: "gemini",
       name: "Gemini 3.8 Flash",
       defaultRpd: 20,
       thinkingLevel: "LOW"
     },
     {
       id: "gemini-4-hydrogen",
+      provider: "gemini",
       name: "Gemini 4 Hydrogen",
       defaultRpd: 20,
       thinkingLevel: "LOW"
     },
     {
       id: "gemini-3.6-flash",
+      provider: "gemini",
       name: "Gemini 3.6 Flash",
       defaultRpd: 20,
       thinkingLevel: "LOW"
@@ -223,6 +228,312 @@
     }
   }
 
+  // src/providers/gemini.js
+  var GEMINI_PROVIDER_ID = "gemini";
+  function resolveThinkingConfig(modelId, knownModels = DEFAULT_KNOWN_MODELS, sessionOverrides = {}) {
+    const override = sessionOverrides[modelId];
+    if (override === "NONE") return null;
+    if (override === "LOW") return { thinkingLevel: "LOW" };
+    if (override === "MINIMAL") return { thinkingLevel: "MINIMAL" };
+    const meta = (knownModels || []).find((m) => m.id === modelId);
+    if (meta && meta.thinkingLevel) {
+      if (meta.thinkingLevel === "NONE") return null;
+      if (meta.thinkingLevel === "BUDGET_0") return { thinkingBudget: 0 };
+      return { thinkingLevel: meta.thinkingLevel };
+    }
+    const lower = String(modelId || "").toLowerCase();
+    if (lower.includes("flash-lite")) {
+      return { thinkingLevel: "MINIMAL" };
+    }
+    if (lower.includes("gemini-2.5")) {
+      return { thinkingBudget: 0 };
+    }
+    if (lower.includes("gemini-3") || lower.includes("gemini-4")) {
+      return { thinkingLevel: "LOW" };
+    }
+    return null;
+  }
+  var SAFETY_BLOCK_REASONS = /* @__PURE__ */ new Set([
+    "SAFETY",
+    "PROHIBITED_CONTENT",
+    "BLOCKLIST",
+    "RECITATION"
+  ]);
+  function extractResponseText(data) {
+    const candidate = data && Array.isArray(data.candidates) ? data.candidates[0] : null;
+    const blockReason = data && data.promptFeedback && data.promptFeedback.blockReason;
+    if (!candidate) {
+      if (blockReason) {
+        const e = new Error(`Blocked by Gemini safety filter (${blockReason})`);
+        e.isSafetyBlock = true;
+        throw e;
+      }
+      throw new Error("Gemini returned no candidates.");
+    }
+    const finishReason = candidate.finishReason || "";
+    const parts = candidate.content && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];
+    const text = parts.filter((p) => p && !p.thought && typeof p.text === "string").map((p) => p.text).join("");
+    const cleaned = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+    if (!cleaned && SAFETY_BLOCK_REASONS.has(finishReason)) {
+      const e = new Error(`Blocked by Gemini filter (${finishReason})`);
+      e.isSafetyBlock = true;
+      throw e;
+    }
+    return { text: cleaned, finishReason };
+  }
+  function classify429Error(errJson, errMsg) {
+    const details = errJson && errJson.error && Array.isArray(errJson.error.details) ? errJson.error.details : [];
+    let sawRpm = false;
+    for (const d of details) {
+      const violations = d && Array.isArray(d.violations) ? d.violations : [];
+      for (const v of violations) {
+        const desc = `${v && v.quotaId || ""} ${v && v.quotaMetric || ""}`;
+        if (/PerDay|RequestsPerDay/i.test(desc)) return "RPD";
+        if (/PerMinute|RequestsPerMinute|TokensPerMinute/i.test(desc)) sawRpm = true;
+      }
+    }
+    if (sawRpm) return "RPM";
+    const msg = String(errMsg || "");
+    if (/RequestsPerDay|PerDay|daily\s+(?:limit|quota)|per\s+day/i.test(msg) && !/PerMinute|per\s+minute/i.test(msg)) {
+      return "RPD";
+    }
+    return "RPM";
+  }
+  function parseRetryDelayMs(errJson, headersStr) {
+    const details = errJson && errJson.error && Array.isArray(errJson.error.details) ? errJson.error.details : [];
+    for (const d of details) {
+      if (d && typeof d.retryDelay === "string") {
+        const m = d.retryDelay.match(/^(\d+(?:\.\d+)?)s$/i);
+        if (m) return Math.max(5e3, Math.ceil(parseFloat(m[1]) * 1e3) + 1e3);
+      }
+    }
+    if (typeof headersStr === "string") {
+      const m = headersStr.match(/retry-after:\s*(\d+)/i);
+      if (m) return Math.max(5e3, parseInt(m[1], 10) * 1e3 + 1e3);
+    }
+    return 62e3;
+  }
+  var geminiProvider = {
+    id: GEMINI_PROVIDER_ID,
+    name: "Google Gemini",
+    apiBase: GEMINI_API_BASE,
+    buildRequest({ items, modelId, keyObj, cfg, systemInstruction, state = {} }) {
+      const userPayloadText = JSON.stringify({
+        items: items.map((it) => ({ id: it.id, text: it.text }))
+      });
+      const generationConfig = {
+        temperature: 0.2
+      };
+      if (!(state.omitResponseSchema && state.omitResponseSchema.has(modelId))) {
+        generationConfig.responseMimeType = "application/json";
+        generationConfig.responseSchema = {
+          type: "OBJECT",
+          properties: {
+            translations: {
+              type: "ARRAY",
+              items: {
+                type: "OBJECT",
+                properties: {
+                  id: { type: "INTEGER" },
+                  text: { type: "STRING" }
+                },
+                required: ["id", "text"]
+              }
+            }
+          },
+          required: ["translations"]
+        };
+      }
+      if (!(state.omitMaxOutputTokens && state.omitMaxOutputTokens.has(modelId))) {
+        generationConfig.maxOutputTokens = 6e4;
+      }
+      const thinkingCfg = resolveThinkingConfig(
+        modelId,
+        cfg && cfg.knownModels || DEFAULT_KNOWN_MODELS,
+        state.thinkingOverrides || {}
+      );
+      if (thinkingCfg) {
+        generationConfig.thinkingConfig = thinkingCfg;
+      }
+      const omitSys = Boolean(state.omitSystemInstruction && state.omitSystemInstruction.has(modelId));
+      const body = {
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: omitSys ? `${systemInstruction}
+
+Translate this JSON payload and return ONLY valid JSON:
+${userPayloadText}` : userPayloadText
+              }
+            ]
+          }
+        ],
+        generationConfig
+      };
+      if (!omitSys) {
+        body.systemInstruction = {
+          parts: [{ text: systemInstruction }]
+        };
+      }
+      if (!(state.omitSafetySettings && state.omitSafetySettings.has(modelId))) {
+        body.safetySettings = [
+          { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
+          { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
+          { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
+          { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" }
+        ];
+      }
+      return {
+        url: `${GEMINI_API_BASE}/models/${encodeURIComponent(modelId)}:generateContent`,
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": keyObj ? keyObj.key : ""
+        },
+        body
+      };
+    },
+    parseResponse(responseText) {
+      const data = JSON.parse(responseText);
+      return extractResponseText(data);
+    },
+    classifyError({ status, responseText, responseHeaders, modelId, cfg, state = {} }) {
+      let errJson = null;
+      try {
+        errJson = JSON.parse(responseText || "{}");
+      } catch (_) {
+        errJson = null;
+      }
+      const errMsg = errJson && errJson.error && errJson.error.message || `HTTP ${status}`;
+      if (status === 429) {
+        return {
+          kind: "rate_limit",
+          scope: classify429Error(errJson, errMsg),
+          retryMs: parseRetryDelayMs(errJson, responseHeaders || ""),
+          message: errMsg
+        };
+      }
+      if (status === 400) {
+        if (/API_KEY_INVALID|API key not valid/i.test(errMsg)) {
+          return { kind: "invalid_key", message: errMsg };
+        }
+        if (/maxOutputTokens|max_output_tokens/i.test(errMsg) && state.omitMaxOutputTokens && !state.omitMaxOutputTokens.has(modelId)) {
+          state.omitMaxOutputTokens.add(modelId);
+          return { kind: "retry_with_override", message: errMsg };
+        }
+        if (/safety|HARM_CATEGORY/i.test(errMsg) && state.omitSafetySettings && !state.omitSafetySettings.has(modelId)) {
+          state.omitSafetySettings.add(modelId);
+          return { kind: "retry_with_override", message: errMsg };
+        }
+        if (/system.?instruction|developer instruction/i.test(errMsg) && state.omitSystemInstruction && !state.omitSystemInstruction.has(modelId)) {
+          state.omitSystemInstruction.add(modelId);
+          return { kind: "retry_with_override", message: errMsg };
+        }
+        if (/response.?schema|response.?mime|json mode|structured output/i.test(errMsg) && state.omitResponseSchema && !state.omitResponseSchema.has(modelId)) {
+          state.omitResponseSchema.add(modelId);
+          return { kind: "retry_with_override", message: errMsg };
+        }
+        if (/thinking/i.test(errMsg) && state.thinkingOverrides) {
+          const current = resolveThinkingConfig(
+            modelId,
+            cfg && cfg.knownModels || DEFAULT_KNOWN_MODELS,
+            state.thinkingOverrides
+          );
+          if (current && current.thinkingLevel === "MINIMAL") {
+            state.thinkingOverrides[modelId] = "LOW";
+            return { kind: "retry_with_override", message: errMsg };
+          }
+          if (current) {
+            state.thinkingOverrides[modelId] = "NONE";
+            return { kind: "retry_with_override", message: errMsg };
+          }
+        }
+        return { kind: "model_unavailable", message: errMsg };
+      }
+      if (status === 401 || status === 403) {
+        return { kind: "invalid_key", message: errMsg };
+      }
+      if (status === 404) {
+        return { kind: "model_unavailable", message: errMsg };
+      }
+      return {
+        kind: "transient",
+        status,
+        cooldownMs: status === 503 ? 3e4 : 1e4,
+        message: errMsg
+      };
+    },
+    async fetchAvailableModels({ apiKey, requestFn }) {
+      const res = await requestFn({
+        method: "GET",
+        url: `${GEMINI_API_BASE}/models?pageSize=100`,
+        headers: {
+          "x-goog-api-key": apiKey
+        },
+        timeout: 2e4
+      });
+      if (res.status < 200 || res.status >= 300) {
+        let msg = `HTTP ${res.status}`;
+        try {
+          const parsed = JSON.parse(res.responseText || "{}");
+          if (parsed && parsed.error && parsed.error.message) msg = parsed.error.message;
+        } catch (_) {
+        }
+        throw new Error(msg);
+      }
+      const data = JSON.parse(res.responseText || "{}");
+      const models = Array.isArray(data.models) ? data.models : [];
+      const existingById = new Map(DEFAULT_KNOWN_MODELS.map((m) => [m.id, m]));
+      const filtered = [];
+      for (const m of models) {
+        if (!m || typeof m.name !== "string") continue;
+        const methods = Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
+        if (!methods.includes("generateContent")) continue;
+        if (!m.name.startsWith("models/gemini-")) continue;
+        const id = m.name.slice("models/".length);
+        if (/(embedding|imagen|veo|tts|audio|aqa|robotics|computer-use)/i.test(id)) continue;
+        const known = existingById.get(id);
+        let thinkingLevel = known ? known.thinkingLevel : "LOW";
+        if (!known) {
+          if (id.includes("flash-lite")) thinkingLevel = "MINIMAL";
+          else if (id.includes("gemini-2.5")) thinkingLevel = "BUDGET_0";
+        }
+        filtered.push({
+          id,
+          provider: GEMINI_PROVIDER_ID,
+          name: m.displayName || (known ? known.name : id),
+          defaultRpd: known ? known.defaultRpd : id.includes("flash-lite") ? 500 : 20,
+          thinkingLevel
+        });
+      }
+      return filtered;
+    }
+  };
+
+  // src/providers/index.js
+  var DEFAULT_PROVIDER_ID = GEMINI_PROVIDER_ID;
+  var PROVIDERS = /* @__PURE__ */ new Map([[geminiProvider.id, geminiProvider]]);
+  function registerProvider(provider) {
+    if (!provider || typeof provider.id !== "string" || !provider.id.trim()) {
+      throw new Error("Provider must define a non-empty string id.");
+    }
+    const cleanId = provider.id.trim();
+    PROVIDERS.set(cleanId, provider);
+    return provider;
+  }
+  function getProvider(providerId) {
+    return PROVIDERS.get(providerId || DEFAULT_PROVIDER_ID) || geminiProvider;
+  }
+  function resolveModelProvider(modelId, knownModels = []) {
+    const meta = (knownModels || []).find((m) => m && m.id === modelId);
+    if (meta && typeof meta.provider === "string" && meta.provider.trim()) {
+      return meta.provider.trim();
+    }
+    return DEFAULT_PROVIDER_ID;
+  }
+
   // src/storage.js
   var ConfigStore = class {
     constructor() {
@@ -264,7 +575,8 @@
         return {
           id: k.id || deriveKeyId(cleanKey),
           key: cleanKey,
-          label: k.label && String(k.label).trim() || `Key ${idx + 1}`
+          label: k.label && String(k.label).trim() || `Key ${idx + 1}`,
+          provider: k.provider && String(k.provider).trim() || DEFAULT_PROVIDER_ID
         };
       });
       const baseKnown = DEFAULT_KNOWN_MODELS.map((m) => ({ ...m }));
@@ -273,7 +585,11 @@
         if (!m || typeof m.id !== "string") return false;
         const id = m.id.trim();
         return id && !defaultIds.has(id) && !id.toLowerCase().startsWith("gemma-");
-      }).map((m) => ({ ...m, id: m.id.trim() })) : [];
+      }).map((m) => ({
+        ...m,
+        id: m.id.trim(),
+        provider: m.provider && String(m.provider).trim() || DEFAULT_PROVIDER_ID
+      })) : [];
       merged.knownModels = [...baseKnown, ...extras];
       if (!Array.isArray(merged.customModelChain)) {
         merged.customModelChain = [...DEFAULT_CONFIG.customModelChain];
@@ -724,7 +1040,7 @@
     }
   };
 
-  // src/scheduler.js
+  // src/client/scheduler.js
   var KeyModelScheduler = class {
     constructor(configStore, quotaStore, nowFn = () => Date.now()) {
       this.configStore = configStore;
@@ -747,8 +1063,13 @@
       const now = this.nowFn();
       let minCooldownUntil = Infinity;
       let hasAvailableModel = false;
+      let hasMatchingKey = false;
       let hasNonInvalidKey = false;
       let hasNonRpdExhausted = false;
+      const getProviderKeys = (modelId) => {
+        const providerId = resolveModelProvider(modelId, cfg.knownModels);
+        return keys.filter((k) => (k.provider || DEFAULT_PROVIDER_ID) === providerId);
+      };
       for (let tierIndex = 0; tierIndex < tiers.length; tierIndex++) {
         const tier = tiers[tierIndex];
         const models = Array.isArray(tier.models) ? tier.models : [];
@@ -761,10 +1082,13 @@
               const modelId = models[modelIdx];
               if (this.unavailableModels.has(modelId)) continue;
               hasAvailableModel = true;
-              const startKeyIdx = this.quotaStore.getRrIndex(modelId) % keys.length;
-              for (let kOffset = 0; kOffset < keys.length; kOffset++) {
-                const idx = (startKeyIdx + kOffset) % keys.length;
-                const keyObj = keys[idx];
+              const providerKeys = getProviderKeys(modelId);
+              if (providerKeys.length === 0) continue;
+              hasMatchingKey = true;
+              const startKeyIdx = this.quotaStore.getRrIndex(modelId) % providerKeys.length;
+              for (let kOffset = 0; kOffset < providerKeys.length; kOffset++) {
+                const idx = (startKeyIdx + kOffset) % providerKeys.length;
+                const keyObj = providerKeys[idx];
                 const pairKey = this.quotaStore.getPairKey(keyObj.id, modelId);
                 const stat = this.quotaStore.getStat(keyObj.id, modelId);
                 if (stat.invalid) continue;
@@ -783,7 +1107,7 @@
                 if (pass === 0 && this.inFlightPairs.has(pairKey)) {
                   continue;
                 }
-                this.quotaStore.setRrIndex(modelId, (idx + 1) % keys.length);
+                this.quotaStore.setRrIndex(modelId, (idx + 1) % providerKeys.length);
                 this.quotaStore.setModelRrIndex(tier.poolKey, (modelIdx + 1) % models.length);
                 this.inFlightPairs.add(pairKey);
                 return { keyObj, modelId, pairKey, tierIndex, tierMode: "alternate" };
@@ -794,11 +1118,14 @@
           for (const modelId of models) {
             if (this.unavailableModels.has(modelId)) continue;
             hasAvailableModel = true;
-            const startIdx = this.quotaStore.getRrIndex(modelId) % keys.length;
+            const providerKeys = getProviderKeys(modelId);
+            if (providerKeys.length === 0) continue;
+            hasMatchingKey = true;
+            const startIdx = this.quotaStore.getRrIndex(modelId) % providerKeys.length;
             for (let pass = 0; pass < 2; pass++) {
-              for (let offset = 0; offset < keys.length; offset++) {
-                const idx = (startIdx + offset) % keys.length;
-                const keyObj = keys[idx];
+              for (let offset = 0; offset < providerKeys.length; offset++) {
+                const idx = (startIdx + offset) % providerKeys.length;
+                const keyObj = providerKeys[idx];
                 const pairKey = this.quotaStore.getPairKey(keyObj.id, modelId);
                 const stat = this.quotaStore.getStat(keyObj.id, modelId);
                 if (stat.invalid) continue;
@@ -817,7 +1144,7 @@
                 if (pass === 0 && this.inFlightPairs.has(pairKey)) {
                   continue;
                 }
-                this.quotaStore.setRrIndex(modelId, (idx + 1) % keys.length);
+                this.quotaStore.setRrIndex(modelId, (idx + 1) % providerKeys.length);
                 this.inFlightPairs.add(pairKey);
                 return { keyObj, modelId, pairKey, tierIndex, tierMode: "waterfall" };
               }
@@ -830,6 +1157,9 @@
       }
       if (!hasAvailableModel) {
         return { error: "ALL_UNAVAILABLE" };
+      }
+      if (!hasMatchingKey) {
+        return { error: "NO_KEYS" };
       }
       if (!hasNonInvalidKey) {
         return { error: "ALL_INVALID" };
@@ -845,89 +1175,8 @@
       }
     }
   };
-  function resolveThinkingConfig(modelId, knownModels = DEFAULT_KNOWN_MODELS, sessionOverrides = {}) {
-    const override = sessionOverrides[modelId];
-    if (override === "NONE") return null;
-    if (override === "LOW") return { thinkingLevel: "LOW" };
-    if (override === "MINIMAL") return { thinkingLevel: "MINIMAL" };
-    const meta = (knownModels || []).find((m) => m.id === modelId);
-    if (meta && meta.thinkingLevel) {
-      if (meta.thinkingLevel === "NONE") return null;
-      if (meta.thinkingLevel === "BUDGET_0") return { thinkingBudget: 0 };
-      return { thinkingLevel: meta.thinkingLevel };
-    }
-    const lower = String(modelId || "").toLowerCase();
-    if (lower.includes("flash-lite")) {
-      return { thinkingLevel: "MINIMAL" };
-    }
-    if (lower.includes("gemini-2.5")) {
-      return { thinkingBudget: 0 };
-    }
-    if (lower.includes("gemini-3") || lower.includes("gemini-4")) {
-      return { thinkingLevel: "LOW" };
-    }
-    return null;
-  }
-  var SAFETY_BLOCK_REASONS = /* @__PURE__ */ new Set([
-    "SAFETY",
-    "PROHIBITED_CONTENT",
-    "BLOCKLIST",
-    "RECITATION"
-  ]);
-  function extractResponseText(data) {
-    const candidate = data && Array.isArray(data.candidates) ? data.candidates[0] : null;
-    const blockReason = data && data.promptFeedback && data.promptFeedback.blockReason;
-    if (!candidate) {
-      if (blockReason) {
-        const e = new Error(`Blocked by Gemini safety filter (${blockReason})`);
-        e.isSafetyBlock = true;
-        throw e;
-      }
-      throw new Error("Gemini returned no candidates.");
-    }
-    const finishReason = candidate.finishReason || "";
-    const parts = candidate.content && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];
-    const text = parts.filter((p) => p && !p.thought && typeof p.text === "string").map((p) => p.text).join("");
-    const cleaned = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
-    if (!cleaned && SAFETY_BLOCK_REASONS.has(finishReason)) {
-      const e = new Error(`Blocked by Gemini filter (${finishReason})`);
-      e.isSafetyBlock = true;
-      throw e;
-    }
-    return { text: cleaned, finishReason };
-  }
-  function classify429Error(errJson, errMsg) {
-    const details = errJson && errJson.error && Array.isArray(errJson.error.details) ? errJson.error.details : [];
-    let sawRpm = false;
-    for (const d of details) {
-      const violations = d && Array.isArray(d.violations) ? d.violations : [];
-      for (const v of violations) {
-        const desc = `${v && v.quotaId || ""} ${v && v.quotaMetric || ""}`;
-        if (/PerDay|RequestsPerDay/i.test(desc)) return "RPD";
-        if (/PerMinute|RequestsPerMinute|TokensPerMinute/i.test(desc)) sawRpm = true;
-      }
-    }
-    if (sawRpm) return "RPM";
-    const msg = String(errMsg || "");
-    if (/RequestsPerDay|PerDay|daily\s+(?:limit|quota)|per\s+day/i.test(msg) && !/PerMinute|per\s+minute/i.test(msg)) {
-      return "RPD";
-    }
-    return "RPM";
-  }
-  function parseRetryDelayMs(errJson, headersStr) {
-    const details = errJson && errJson.error && Array.isArray(errJson.error.details) ? errJson.error.details : [];
-    for (const d of details) {
-      if (d && typeof d.retryDelay === "string") {
-        const m = d.retryDelay.match(/^(\d+(?:\.\d+)?)s$/i);
-        if (m) return Math.max(5e3, Math.ceil(parseFloat(m[1]) * 1e3) + 1e3);
-      }
-    }
-    if (typeof headersStr === "string") {
-      const m = headersStr.match(/retry-after:\s*(\d+)/i);
-      if (m) return Math.max(5e3, parseInt(m[1], 10) * 1e3 + 1e3);
-    }
-    return 62e3;
-  }
+
+  // src/client/http.js
   async function fetchRequestPromise(opts) {
     const ctrl = typeof AbortController === "function" ? new AbortController() : null;
     let timedOut = false;
@@ -1082,8 +1331,8 @@
     });
   }
 
-  // src/gemini-client.js
-  var GeminiClient = class {
+  // src/client/translation-client.js
+  var TranslationClient = class {
     constructor(configStore, quotaStore, scheduler, requestFn = gmRequestPromise) {
       this.configStore = configStore;
       this.quotaStore = quotaStore;
@@ -1094,6 +1343,13 @@
       this.omitSafetySettings = /* @__PURE__ */ new Set();
       this.omitSystemInstruction = /* @__PURE__ */ new Set();
       this.omitResponseSchema = /* @__PURE__ */ new Set();
+      this.providerState = {
+        thinkingOverrides: this.thinkingOverrides,
+        omitMaxOutputTokens: this.omitMaxOutputTokens,
+        omitSafetySettings: this.omitSafetySettings,
+        omitSystemInstruction: this.omitSystemInstruction,
+        omitResponseSchema: this.omitResponseSchema
+      };
       this.lastModelUsed = null;
       this.lastTierIndex = null;
     }
@@ -1129,79 +1385,23 @@
     }
     _buildPayload(items, pageTitle, modelId) {
       const cfg = this.configStore.get();
-      const sysText = this._buildSystemInstruction(
+      const providerId = resolveModelProvider(modelId, cfg.knownModels);
+      const provider = getProvider(providerId);
+      const systemInstruction = this._buildSystemInstruction(
         cfg.targetLang,
         cfg.style,
         cfg.customPrompt,
         pageTitle
       );
-      const userPayloadText = JSON.stringify({
-        items: items.map((it) => ({ id: it.id, text: it.text }))
-      });
-      const generationConfig = {
-        temperature: 0.2
-      };
-      if (!this.omitResponseSchema.has(modelId)) {
-        generationConfig.responseMimeType = "application/json";
-        generationConfig.responseSchema = {
-          type: "OBJECT",
-          properties: {
-            translations: {
-              type: "ARRAY",
-              items: {
-                type: "OBJECT",
-                properties: {
-                  id: { type: "INTEGER" },
-                  text: { type: "STRING" }
-                },
-                required: ["id", "text"]
-              }
-            }
-          },
-          required: ["translations"]
-        };
-      }
-      if (!this.omitMaxOutputTokens.has(modelId)) {
-        generationConfig.maxOutputTokens = 6e4;
-      }
-      const thinkingCfg = resolveThinkingConfig(
+      const req = provider.buildRequest({
+        items,
         modelId,
-        cfg.knownModels,
-        this.thinkingOverrides
-      );
-      if (thinkingCfg) {
-        generationConfig.thinkingConfig = thinkingCfg;
-      }
-      const body = {
-        contents: [
-          {
-            role: "user",
-            parts: [
-              {
-                text: this.omitSystemInstruction.has(modelId) ? `${sysText}
-
-Translate this JSON payload and return ONLY valid JSON:
-${userPayloadText}` : userPayloadText
-              }
-            ]
-          }
-        ],
-        generationConfig
-      };
-      if (!this.omitSystemInstruction.has(modelId)) {
-        body.systemInstruction = {
-          parts: [{ text: sysText }]
-        };
-      }
-      if (!this.omitSafetySettings.has(modelId)) {
-        body.safetySettings = [
-          { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
-          { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
-          { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
-          { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" }
-        ];
-      }
-      return body;
+        keyObj: null,
+        cfg,
+        systemInstruction,
+        state: this.providerState
+      });
+      return req.body;
     }
     _mapResponseItems(list, origIds) {
       const count = origIds.length;
@@ -1305,28 +1505,39 @@ ${userPayloadText}` : userPayloadText
         }
         attempts += 1;
         const { keyObj, modelId, pairKey, tierIndex = 0, tierMode = "waterfall" } = slot;
+        const cfg = this.configStore.get();
+        const providerId = resolveModelProvider(modelId, cfg.knownModels);
+        const provider = getProvider(providerId);
         const totalPairs = Math.max(
           1,
-          (this.configStore.get().apiKeys.length || 1) * this.configStore.getActiveModelChain().length
+          (cfg.apiKeys.length || 1) * this.configStore.getActiveModelChain().length
         );
         const hasFallback = attemptedPairs.size + 1 < totalPairs;
         const requestTimeoutMs = hasFallback ? 25e3 : 45e3;
         try {
-          const url = `${GEMINI_API_BASE}/models/${encodeURIComponent(modelId)}:generateContent`;
-          const payload = this._buildPayload(wireItems, pageTitle, modelId);
+          const systemInstruction = this._buildSystemInstruction(
+            cfg.targetLang,
+            cfg.style,
+            cfg.customPrompt,
+            pageTitle
+          );
+          const req = provider.buildRequest({
+            items: wireItems,
+            modelId,
+            keyObj,
+            cfg,
+            systemInstruction,
+            state: this.providerState
+          });
           const res = await this.requestFn({
-            method: "POST",
-            url,
-            headers: {
-              "Content-Type": "application/json",
-              "x-goog-api-key": keyObj.key
-            },
-            data: JSON.stringify(payload),
+            method: req.method || "POST",
+            url: req.url,
+            headers: req.headers || {},
+            data: typeof req.body === "string" ? req.body : JSON.stringify(req.body),
             timeout: requestTimeoutMs,
             signal
           });
           if (res.status >= 200 && res.status < 300) {
-            const data = JSON.parse(res.responseText);
             const splitAndRetry = async (countSuccess = true) => {
               if (countSuccess) this.quotaStore.recordSuccess(keyObj.id, modelId);
               this.scheduler.releaseSlot(pairKey);
@@ -1337,7 +1548,7 @@ ${userPayloadText}` : userPayloadText
             };
             let extracted;
             try {
-              extracted = extractResponseText(data);
+              extracted = provider.parseResponse(res.responseText);
             } catch (extractErr) {
               if (extractErr && extractErr.isSafetyBlock) {
                 console.warn("[Gemini Page Translator]", extractErr.message);
@@ -1367,7 +1578,7 @@ ${userPayloadText}` : userPayloadText
               if (items.length > 1) {
                 return await splitAndRetry(true);
               }
-              throw new Error("Unexpected JSON schema in Gemini response.");
+              throw new Error("Unexpected JSON schema in model response.");
             }
             const map = this._mapResponseItems(list, origIds);
             this.quotaStore.recordSuccess(keyObj.id, modelId);
@@ -1379,22 +1590,26 @@ ${userPayloadText}` : userPayloadText
             this.lastTierIndex = tierIndex;
             return map;
           }
-          let errJson = null;
-          try {
-            errJson = JSON.parse(res.responseText || "{}");
-          } catch (_) {
-            errJson = null;
-          }
-          const errMsg = errJson && errJson.error && errJson.error.message || `HTTP ${res.status}`;
+          const errInfo = provider.classifyError({
+            status: res.status,
+            responseText: res.responseText,
+            responseHeaders: res.responseHeaders || "",
+            modelId,
+            cfg,
+            state: this.providerState
+          });
+          const errMsg = errInfo.message || `HTTP ${res.status}`;
           lastFailureReason = `HTTP ${res.status} (${modelId}): ${errMsg}`;
           console.error("[Gemini Page Translator]", lastFailureReason);
-          if (res.status === 429) {
-            attemptedPairs.add(pairKey);
-            const kind429 = classify429Error(errJson, errMsg);
-            const meta = (this.configStore.get().knownModels || []).find((m) => m.id === modelId);
+          if (errInfo.kind === "retry_with_override") {
+            continue;
+          }
+          attemptedPairs.add(pairKey);
+          if (errInfo.kind === "rate_limit") {
+            const meta = (cfg.knownModels || []).find((m) => m.id === modelId);
             const expectedRpd = meta && meta.defaultRpd || 20;
             const stat = this.quotaStore.getStat(keyObj.id, modelId);
-            if (kind429 === "RPD") {
+            if (errInfo.scope === "RPD") {
               this.quotaStore.recordRpdExhausted(keyObj.id, modelId, errMsg);
             } else {
               const now = Date.now();
@@ -1402,68 +1617,22 @@ ${userPayloadText}` : userPayloadText
               if (recentSecond429 && (stat.requestsToday || 0) >= Math.max(15, expectedRpd - 2)) {
                 this.quotaStore.recordRpdExhausted(keyObj.id, modelId, `${errMsg} (inferred RPD)`);
               } else {
-                const retryMs = parseRetryDelayMs(errJson, res.responseHeaders || "");
                 rpmWaitPairs.add(pairKey);
-                this.quotaStore.recordRpmCooldown(keyObj.id, modelId, retryMs, errMsg);
+                this.quotaStore.recordRpmCooldown(keyObj.id, modelId, errInfo.retryMs || 62e3, errMsg);
               }
             }
             continue;
           }
-          if (res.status === 400) {
-            if (/API_KEY_INVALID|API key not valid/i.test(errMsg)) {
-              attemptedPairs.add(pairKey);
-              const modelIds = (this.configStore.get().knownModels || []).map((m) => m.id);
-              this.quotaStore.markKeyInvalid(keyObj.id, modelIds, errMsg);
-              continue;
-            }
-            if (/maxOutputTokens|max_output_tokens/i.test(errMsg) && !this.omitMaxOutputTokens.has(modelId)) {
-              this.omitMaxOutputTokens.add(modelId);
-              continue;
-            }
-            if (/safety|HARM_CATEGORY/i.test(errMsg) && !this.omitSafetySettings.has(modelId)) {
-              this.omitSafetySettings.add(modelId);
-              continue;
-            }
-            if (/system.?instruction|developer instruction/i.test(errMsg) && !this.omitSystemInstruction.has(modelId)) {
-              this.omitSystemInstruction.add(modelId);
-              continue;
-            }
-            if (/response.?schema|response.?mime|json mode|structured output/i.test(errMsg) && !this.omitResponseSchema.has(modelId)) {
-              this.omitResponseSchema.add(modelId);
-              continue;
-            }
-            if (/thinking/i.test(errMsg)) {
-              const current = resolveThinkingConfig(
-                modelId,
-                this.configStore.get().knownModels,
-                this.thinkingOverrides
-              );
-              if (current && current.thinkingLevel === "MINIMAL") {
-                this.thinkingOverrides[modelId] = "LOW";
-                continue;
-              }
-              if (current) {
-                this.thinkingOverrides[modelId] = "NONE";
-                continue;
-              }
-            }
-            attemptedPairs.add(pairKey);
-            this.scheduler.markModelUnavailable(modelId);
-            continue;
-          }
-          if (res.status === 401 || res.status === 403) {
-            attemptedPairs.add(pairKey);
-            const modelIds = (this.configStore.get().knownModels || []).map((m) => m.id);
+          if (errInfo.kind === "invalid_key") {
+            const modelIds = (cfg.knownModels || []).filter((m) => resolveModelProvider(m.id, cfg.knownModels) === providerId).map((m) => m.id);
             this.quotaStore.markKeyInvalid(keyObj.id, modelIds, errMsg);
             continue;
           }
-          if (res.status === 404) {
-            attemptedPairs.add(pairKey);
+          if (errInfo.kind === "model_unavailable") {
             this.scheduler.markModelUnavailable(modelId);
             continue;
           }
-          attemptedPairs.add(pairKey);
-          const cooldownMs = res.status === 503 ? 3e4 : 1e4;
+          const cooldownMs = errInfo.cooldownMs || (res.status === 503 ? 3e4 : 1e4);
           this.quotaStore.recordTransientError(keyObj.id, modelId, cooldownMs, errMsg);
           if (res.status === 503 && attemptedPairs.size < totalPairs && typeof onStatus === "function") {
             onStatus(`${modelId} busy — switching model...`);
@@ -1475,12 +1644,7 @@ ${userPayloadText}` : userPayloadText
           attemptedPairs.add(pairKey);
           const isSlowOrTimeout = Boolean(err && err.isTimeout);
           const cooldownMs = isSlowOrTimeout ? 3e4 : 1e4;
-          this.quotaStore.recordTransientError(
-            keyObj.id,
-            modelId,
-            cooldownMs,
-            lastFailureReason
-          );
+          this.quotaStore.recordTransientError(keyObj.id, modelId, cooldownMs, lastFailureReason);
           if (isSlowOrTimeout && attemptedPairs.size < totalPairs && typeof onStatus === "function") {
             onStatus(`${modelId} slow — switching model...`);
           }
@@ -1490,49 +1654,12 @@ ${userPayloadText}` : userPayloadText
       }
       throw new Error(lastFailureReason || "Failed to translate batch after retrying available keys and models.");
     }
-    async fetchAvailableModels(apiKey) {
-      const res = await this.requestFn({
-        method: "GET",
-        url: `${GEMINI_API_BASE}/models?pageSize=100`,
-        headers: {
-          "x-goog-api-key": apiKey
-        },
-        timeout: 2e4
-      });
-      if (res.status < 200 || res.status >= 300) {
-        let msg = `HTTP ${res.status}`;
-        try {
-          const parsed = JSON.parse(res.responseText || "{}");
-          if (parsed && parsed.error && parsed.error.message) msg = parsed.error.message;
-        } catch (_) {
-        }
-        throw new Error(msg);
+    async fetchAvailableModels(apiKey, providerId = DEFAULT_PROVIDER_ID) {
+      const provider = getProvider(providerId);
+      if (typeof provider.fetchAvailableModels !== "function") {
+        return [];
       }
-      const data = JSON.parse(res.responseText || "{}");
-      const models = Array.isArray(data.models) ? data.models : [];
-      const existingById = new Map(DEFAULT_KNOWN_MODELS.map((m) => [m.id, m]));
-      const filtered = [];
-      for (const m of models) {
-        if (!m || typeof m.name !== "string") continue;
-        const methods = Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
-        if (!methods.includes("generateContent")) continue;
-        if (!m.name.startsWith("models/gemini-")) continue;
-        const id = m.name.slice("models/".length);
-        if (/(embedding|imagen|veo|tts|audio|aqa|robotics|computer-use)/i.test(id)) continue;
-        const known = existingById.get(id);
-        let thinkingLevel = known ? known.thinkingLevel : "LOW";
-        if (!known) {
-          if (id.includes("flash-lite")) thinkingLevel = "MINIMAL";
-          else if (id.includes("gemini-2.5")) thinkingLevel = "BUDGET_0";
-        }
-        filtered.push({
-          id,
-          name: m.displayName || (known ? known.name : id),
-          defaultRpd: known ? known.defaultRpd : id.includes("flash-lite") ? 500 : 20,
-          thinkingLevel
-        });
-      }
-      return filtered;
+      return provider.fetchAvailableModels({ apiKey, requestFn: this.requestFn });
     }
   };
 
@@ -6708,7 +6835,7 @@ ${userPayloadText}` : userPayloadText
     const quotaStore = new QuotaStore();
     const cache = new TranslationCache(() => configStore.get().cacheMaxEntries);
     const scheduler = new KeyModelScheduler(configStore, quotaStore);
-    const client = new GeminiClient(configStore, quotaStore, scheduler);
+    const client = new TranslationClient(configStore, quotaStore, scheduler);
     let ui = null;
     const translator = new DomTranslator(configStore, cache, client, {
       onStateChange: () => {
@@ -6760,7 +6887,11 @@ ${userPayloadText}` : userPayloadText
       restoreElementSnapshot,
       snapshotElementTree,
       KeyModelScheduler,
-      GeminiClient,
+      TranslationClient,
+      GeminiClient: TranslationClient,
+      registerProvider,
+      getProvider,
+      resolveModelProvider,
       TranslationCache,
       ConfigStore,
       QuotaStore,

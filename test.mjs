@@ -95,16 +95,26 @@ describe('ESM source modules', () => {
         'gmDelete',
       ],
       './src/storage.js': ['ConfigStore', 'QuotaStore', 'TranslationCache'],
-      './src/scheduler.js': [
-        'KeyModelScheduler',
+      './src/providers/gemini.js': [
+        'GEMINI_PROVIDER_ID',
+        'geminiProvider',
         'resolveThinkingConfig',
         'SAFETY_BLOCK_REASONS',
         'extractResponseText',
         'classify429Error',
         'parseRetryDelayMs',
-        'gmRequestPromise',
       ],
-      './src/gemini-client.js': ['GeminiClient'],
+      './src/providers/index.js': [
+        'DEFAULT_PROVIDER_ID',
+        'PROVIDERS',
+        'registerProvider',
+        'getProvider',
+        'listProviders',
+        'resolveModelProvider',
+      ],
+      './src/client/http.js': ['gmRequestPromise'],
+      './src/client/scheduler.js': ['KeyModelScheduler'],
+      './src/client/translation-client.js': ['TranslationClient', 'GeminiClient'],
       './src/lang-detect.js': ['shouldSkipText', 'ENGLISH_COMMON_WORDS', 'FOREIGN_LATIN_STOPWORDS'],
       './src/inline-blocks.js': [
         'serializeInlineBlock',
@@ -1735,7 +1745,7 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     assert.equal(ui.isExpanded, true, 'Sandbox proxy pointerdown within 150ms must not self-dock pill');
 
     // GM_xmlhttpRequest onerror automatically falls back to CORS fetch() for Gemini API URLs
-    const { gmRequestPromise } = await import('./src/scheduler.js');
+    const { gmRequestPromise } = await import('./src/client/http.js');
     const prevGM = globalThis.GM_xmlhttpRequest;
     const prevFetch = globalThis.fetch;
     globalThis.GM_xmlhttpRequest = (opts) => {
@@ -1980,7 +1990,7 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
   });
 
   it('prevents infinite hang via gmRequestPromise JS watchdog and handles 503 failover cleanly inside Flash-Lite Duo', async (t) => {
-    const { gmRequestPromise } = await import('./src/scheduler.js');
+    const { gmRequestPromise } = await import('./src/client/http.js');
     const prevGM = globalThis.GM_xmlhttpRequest;
     const prevFetch = globalThis.fetch;
 
@@ -2153,5 +2163,72 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     assert.equal(document.getElementById('msg').textContent, 'Fresh Hello Everyone');
     assert.equal(cache.get('English', 'natural', 'Bonjour tout le monde'), 'Fresh Hello Everyone');
     assert.equal(translator.bypassCacheForRun, false);
+  });
+
+  it('routes custom registered providers independently with provider-scoped API keys', async (t) => {
+    const { api, dom, setRequestHandler } = loadUserscriptInJsdom();
+    t.after(() => dom.window.close());
+
+    api.registerProvider({
+      id: 'mock-openai',
+      name: 'Mock OpenAI',
+      buildRequest({ items, modelId, keyObj }) {
+        return {
+          url: `https://mock.example.com/v1/chat/completions`,
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${keyObj ? keyObj.key : ''}`,
+          },
+          body: { model: modelId, items },
+        };
+      },
+      parseResponse(responseText) {
+        const data = JSON.parse(responseText);
+        return { text: data.choices[0].message.content, finishReason: 'STOP' };
+      },
+      classifyError({ status }) {
+        return { kind: status === 401 ? 'invalid_key' : 'transient', message: `HTTP ${status}` };
+      },
+    });
+
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({
+      apiKeys: [
+        { id: 'k_gem', key: 'AIzaGeminiOnlyKey', label: 'Gem', provider: 'gemini' },
+        { id: 'k_mock', key: 'sk-mock-only-key', label: 'Mock', provider: 'mock-openai' },
+      ],
+      knownModels: [
+        { id: 'mock-fast', provider: 'mock-openai', name: 'Mock Fast', defaultRpd: 1000 },
+      ],
+      modelPreset: 'custom',
+      customModelChain: ['mock-fast', 'gemini-3.5-flash-lite'],
+    });
+
+    assert.equal(api.resolveModelProvider('mock-fast', cfgStore.get().knownModels), 'mock-openai');
+    assert.equal(api.resolveModelProvider('gemini-3.5-flash-lite', cfgStore.get().knownModels), 'gemini');
+
+    const qs = new api.QuotaStore();
+    const sched = new api.KeyModelScheduler(cfgStore, qs);
+    const client = new api.TranslationClient(cfgStore, qs, sched);
+
+    const reqLog = [];
+    setRequestHandler((opts) => {
+      reqLog.push({ url: opts.url, headers: opts.headers, body: JSON.parse(opts.data) });
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({
+          choices: [{ message: { content: JSON.stringify({ translations: [{ id: 0, text: 'Bonjour' }] }) } }],
+        }),
+      });
+      return { abort() {} };
+    });
+
+    const res = await client.translateBatch([{ id: 10, text: 'Hello' }], 'Title');
+    assert.equal(res.get(10), 'Bonjour');
+    assert.equal(reqLog.length, 1);
+    assert.equal(reqLog[0].url, 'https://mock.example.com/v1/chat/completions');
+    assert.equal(reqLog[0].headers.Authorization, 'Bearer sk-mock-only-key');
+    assert.equal(reqLog[0].body.model, 'mock-fast');
   });
 });

@@ -2,12 +2,17 @@ import { DEFAULT_CONFIG, DEFAULT_KNOWN_MODELS } from './constants.js';
 import { parseApiKeys, getPacificDateString } from './utils.js';
 import { ConfigStore, QuotaStore, TranslationCache } from './storage.js';
 import {
-  KeyModelScheduler,
   resolveThinkingConfig,
   extractResponseText,
   classify429Error,
-} from './scheduler.js';
-import { GeminiClient } from './gemini-client.js';
+} from './providers/gemini.js';
+import {
+  registerProvider,
+  getProvider,
+  resolveModelProvider,
+} from './providers/index.js';
+import { KeyModelScheduler } from './client/scheduler.js';
+import { TranslationClient, GeminiClient } from './client/translation-client.js';
 import { shouldSkipText } from './lang-detect.js';
 import {
   buildBatches,
@@ -91,7 +96,11 @@ if (isTestEnv) {
     restoreElementSnapshot,
     snapshotElementTree,
     KeyModelScheduler,
+    TranslationClient,
     GeminiClient,
+    registerProvider,
+    getProvider,
+    resolveModelProvider,
     TranslationCache,
     ConfigStore,
     QuotaStore,

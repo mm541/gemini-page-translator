@@ -12,6 +12,7 @@ import {
   gmSet,
   gmDelete,
 } from './utils.js';
+import { DEFAULT_PROVIDER_ID } from './providers/index.js';
 
 export class ConfigStore {
   constructor() {
@@ -57,6 +58,7 @@ export class ConfigStore {
           id: k.id || deriveKeyId(cleanKey),
           key: cleanKey,
           label: (k.label && String(k.label).trim()) || `Key ${idx + 1}`,
+          provider: (k.provider && String(k.provider).trim()) || DEFAULT_PROVIDER_ID,
         };
       });
 
@@ -69,7 +71,11 @@ export class ConfigStore {
             const id = m.id.trim();
             return id && !defaultIds.has(id) && !id.toLowerCase().startsWith('gemma-');
           })
-          .map((m) => ({ ...m, id: m.id.trim() }))
+          .map((m) => ({
+            ...m,
+            id: m.id.trim(),
+            provider: (m.provider && String(m.provider).trim()) || DEFAULT_PROVIDER_ID,
+          }))
       : [];
     merged.knownModels = [...baseKnown, ...extras];
     if (!Array.isArray(merged.customModelChain)) {

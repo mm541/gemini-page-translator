@@ -9,30 +9,35 @@ export const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta
 export const DEFAULT_KNOWN_MODELS = [
   {
     id: 'gemini-3.5-flash-lite',
+    provider: 'gemini',
     name: 'Gemini 3.5 Flash-Lite',
     defaultRpd: 500,
     thinkingLevel: 'MINIMAL',
   },
   {
     id: 'gemini-3.1-flash-lite',
+    provider: 'gemini',
     name: 'Gemini 3.1 Flash-Lite',
     defaultRpd: 500,
     thinkingLevel: 'MINIMAL',
   },
   {
     id: 'gemini-3.8-flash',
+    provider: 'gemini',
     name: 'Gemini 3.8 Flash',
     defaultRpd: 20,
     thinkingLevel: 'LOW',
   },
   {
     id: 'gemini-4-hydrogen',
+    provider: 'gemini',
     name: 'Gemini 4 Hydrogen',
     defaultRpd: 20,
     thinkingLevel: 'LOW',
   },
   {
     id: 'gemini-3.6-flash',
+    provider: 'gemini',
     name: 'Gemini 3.6 Flash',
     defaultRpd: 20,
     thinkingLevel: 'LOW',

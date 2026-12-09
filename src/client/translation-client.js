@@ -1,13 +1,7 @@
-import { GEMINI_API_BASE, DEFAULT_KNOWN_MODELS } from './constants.js';
-import {
-  resolveThinkingConfig,
-  extractResponseText,
-  classify429Error,
-  parseRetryDelayMs,
-  gmRequestPromise,
-} from './scheduler.js';
+import { gmRequestPromise } from './http.js';
+import { DEFAULT_PROVIDER_ID, getProvider, resolveModelProvider } from '../providers/index.js';
 
-export class GeminiClient {
+export class TranslationClient {
   constructor(configStore, quotaStore, scheduler, requestFn = gmRequestPromise) {
     this.configStore = configStore;
     this.quotaStore = quotaStore;
@@ -18,6 +12,13 @@ export class GeminiClient {
     this.omitSafetySettings = new Set();
     this.omitSystemInstruction = new Set();
     this.omitResponseSchema = new Set();
+    this.providerState = {
+      thinkingOverrides: this.thinkingOverrides,
+      omitMaxOutputTokens: this.omitMaxOutputTokens,
+      omitSafetySettings: this.omitSafetySettings,
+      omitSystemInstruction: this.omitSystemInstruction,
+      omitResponseSchema: this.omitResponseSchema,
+    };
     this.lastModelUsed = null;
     this.lastTierIndex = null;
   }
@@ -56,86 +57,23 @@ export class GeminiClient {
 
   _buildPayload(items, pageTitle, modelId) {
     const cfg = this.configStore.get();
-    const sysText = this._buildSystemInstruction(
+    const providerId = resolveModelProvider(modelId, cfg.knownModels);
+    const provider = getProvider(providerId);
+    const systemInstruction = this._buildSystemInstruction(
       cfg.targetLang,
       cfg.style,
       cfg.customPrompt,
       pageTitle
     );
-    const userPayloadText = JSON.stringify({
-      items: items.map((it) => ({ id: it.id, text: it.text })),
-    });
-
-    const generationConfig = {
-      temperature: 0.2,
-    };
-
-    if (!this.omitResponseSchema.has(modelId)) {
-      generationConfig.responseMimeType = 'application/json';
-      generationConfig.responseSchema = {
-        type: 'OBJECT',
-        properties: {
-          translations: {
-            type: 'ARRAY',
-            items: {
-              type: 'OBJECT',
-              properties: {
-                id: { type: 'INTEGER' },
-                text: { type: 'STRING' },
-              },
-              required: ['id', 'text'],
-            },
-          },
-        },
-        required: ['translations'],
-      };
-    }
-
-    if (!this.omitMaxOutputTokens.has(modelId)) {
-      generationConfig.maxOutputTokens = 60000;
-    }
-
-    const thinkingCfg = resolveThinkingConfig(
+    const req = provider.buildRequest({
+      items,
       modelId,
-      cfg.knownModels,
-      this.thinkingOverrides
-    );
-    if (thinkingCfg) {
-      generationConfig.thinkingConfig = thinkingCfg;
-    }
-
-    const body = {
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              text: this.omitSystemInstruction.has(modelId)
-                ? `${sysText}\n\nTranslate this JSON payload and return ONLY valid JSON:\n${userPayloadText}`
-                : userPayloadText,
-            },
-          ],
-        },
-      ],
-      generationConfig,
-    };
-
-    if (!this.omitSystemInstruction.has(modelId)) {
-      body.systemInstruction = {
-        parts: [{ text: sysText }],
-      };
-    }
-
-    if (!this.omitSafetySettings.has(modelId)) {
-      body.safetySettings = [
-        { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
-        { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
-        { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
-        { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
-      ];
-    }
-
-    return body;
+      keyObj: null,
+      cfg,
+      systemInstruction,
+      state: this.providerState,
+    });
+    return req.body;
   }
 
   _mapResponseItems(list, origIds) {
@@ -196,7 +134,7 @@ export class GeminiClient {
     let rpmWaitCount = 0;
     let lastFailureReason = '';
 
-    // Always send contiguous 0-based IDs to Gemini, then map back to callers' IDs
+    // Always send contiguous 0-based IDs, then map back to callers' IDs
     const origIds = items.map((it) => it.id);
     const wireItems = items.map((it, idx) => ({ id: idx, text: it.text }));
 
@@ -255,32 +193,43 @@ export class GeminiClient {
 
       attempts += 1;
       const { keyObj, modelId, pairKey, tierIndex = 0, tierMode = 'waterfall' } = slot;
+      const cfg = this.configStore.get();
+      const providerId = resolveModelProvider(modelId, cfg.knownModels);
+      const provider = getProvider(providerId);
+
       const totalPairs = Math.max(
         1,
-        (this.configStore.get().apiKeys.length || 1) * this.configStore.getActiveModelChain().length
+        (cfg.apiKeys.length || 1) * this.configStore.getActiveModelChain().length
       );
       const hasFallback = attemptedPairs.size + 1 < totalPairs;
       const requestTimeoutMs = hasFallback ? 25000 : 45000;
 
       try {
-        const url = `${GEMINI_API_BASE}/models/${encodeURIComponent(modelId)}:generateContent`;
-        const payload = this._buildPayload(wireItems, pageTitle, modelId);
+        const systemInstruction = this._buildSystemInstruction(
+          cfg.targetLang,
+          cfg.style,
+          cfg.customPrompt,
+          pageTitle
+        );
+        const req = provider.buildRequest({
+          items: wireItems,
+          modelId,
+          keyObj,
+          cfg,
+          systemInstruction,
+          state: this.providerState,
+        });
 
         const res = await this.requestFn({
-          method: 'POST',
-          url,
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': keyObj.key,
-          },
-          data: JSON.stringify(payload),
+          method: req.method || 'POST',
+          url: req.url,
+          headers: req.headers || {},
+          data: typeof req.body === 'string' ? req.body : JSON.stringify(req.body),
           timeout: requestTimeoutMs,
           signal,
         });
 
         if (res.status >= 200 && res.status < 300) {
-          const data = JSON.parse(res.responseText);
-
           const splitAndRetry = async (countSuccess = true) => {
             if (countSuccess) this.quotaStore.recordSuccess(keyObj.id, modelId);
             this.scheduler.releaseSlot(pairKey);
@@ -292,7 +241,7 @@ export class GeminiClient {
 
           let extracted;
           try {
-            extracted = extractResponseText(data);
+            extracted = provider.parseResponse(res.responseText);
           } catch (extractErr) {
             if (extractErr && extractErr.isSafetyBlock) {
               console.warn('[Gemini Page Translator]', extractErr.message);
@@ -331,7 +280,7 @@ export class GeminiClient {
             if (items.length > 1) {
               return await splitAndRetry(true);
             }
-            throw new Error('Unexpected JSON schema in Gemini response.');
+            throw new Error('Unexpected JSON schema in model response.');
           }
 
           const map = this._mapResponseItems(list, origIds);
@@ -351,25 +300,31 @@ export class GeminiClient {
           return map;
         }
 
-        // Non-2xx HTTP response
-        let errJson = null;
-        try {
-          errJson = JSON.parse(res.responseText || '{}');
-        } catch (_) {
-          errJson = null;
-        }
-        const errMsg = (errJson && errJson.error && errJson.error.message) || `HTTP ${res.status}`;
+        // Non-2xx HTTP response delegated to provider classifier
+        const errInfo = provider.classifyError({
+          status: res.status,
+          responseText: res.responseText,
+          responseHeaders: res.responseHeaders || '',
+          modelId,
+          cfg,
+          state: this.providerState,
+        });
+        const errMsg = errInfo.message || `HTTP ${res.status}`;
         lastFailureReason = `HTTP ${res.status} (${modelId}): ${errMsg}`;
         console.error('[Gemini Page Translator]', lastFailureReason);
 
-        if (res.status === 429) {
-          attemptedPairs.add(pairKey);
-          const kind429 = classify429Error(errJson, errMsg);
-          const meta = (this.configStore.get().knownModels || []).find((m) => m.id === modelId);
+        if (errInfo.kind === 'retry_with_override') {
+          continue;
+        }
+
+        attemptedPairs.add(pairKey);
+
+        if (errInfo.kind === 'rate_limit') {
+          const meta = (cfg.knownModels || []).find((m) => m.id === modelId);
           const expectedRpd = (meta && meta.defaultRpd) || 20;
           const stat = this.quotaStore.getStat(keyObj.id, modelId);
 
-          if (kind429 === 'RPD') {
+          if (errInfo.scope === 'RPD') {
             this.quotaStore.recordRpdExhausted(keyObj.id, modelId, errMsg);
           } else {
             const now = Date.now();
@@ -378,79 +333,27 @@ export class GeminiClient {
             if (recentSecond429 && (stat.requestsToday || 0) >= Math.max(15, expectedRpd - 2)) {
               this.quotaStore.recordRpdExhausted(keyObj.id, modelId, `${errMsg} (inferred RPD)`);
             } else {
-              const retryMs = parseRetryDelayMs(errJson, res.responseHeaders || '');
               rpmWaitPairs.add(pairKey);
-              this.quotaStore.recordRpmCooldown(keyObj.id, modelId, retryMs, errMsg);
+              this.quotaStore.recordRpmCooldown(keyObj.id, modelId, errInfo.retryMs || 62000, errMsg);
             }
           }
           continue;
         }
 
-        if (res.status === 400) {
-          if (/API_KEY_INVALID|API key not valid/i.test(errMsg)) {
-            attemptedPairs.add(pairKey);
-            const modelIds = (this.configStore.get().knownModels || []).map((m) => m.id);
-            this.quotaStore.markKeyInvalid(keyObj.id, modelIds, errMsg);
-            continue;
-          }
-          if (/maxOutputTokens|max_output_tokens/i.test(errMsg) && !this.omitMaxOutputTokens.has(modelId)) {
-            this.omitMaxOutputTokens.add(modelId);
-            continue;
-          }
-          if (/safety|HARM_CATEGORY/i.test(errMsg) && !this.omitSafetySettings.has(modelId)) {
-            this.omitSafetySettings.add(modelId);
-            continue;
-          }
-          if (
-            /system.?instruction|developer instruction/i.test(errMsg) &&
-            !this.omitSystemInstruction.has(modelId)
-          ) {
-            this.omitSystemInstruction.add(modelId);
-            continue;
-          }
-          if (
-            /response.?schema|response.?mime|json mode|structured output/i.test(errMsg) &&
-            !this.omitResponseSchema.has(modelId)
-          ) {
-            this.omitResponseSchema.add(modelId);
-            continue;
-          }
-          if (/thinking/i.test(errMsg)) {
-            const current = resolveThinkingConfig(
-              modelId,
-              this.configStore.get().knownModels,
-              this.thinkingOverrides
-            );
-            if (current && current.thinkingLevel === 'MINIMAL') {
-              this.thinkingOverrides[modelId] = 'LOW';
-              continue;
-            }
-            if (current) {
-              this.thinkingOverrides[modelId] = 'NONE';
-              continue;
-            }
-          }
-          attemptedPairs.add(pairKey);
-          this.scheduler.markModelUnavailable(modelId);
-          continue;
-        }
-
-        if (res.status === 401 || res.status === 403) {
-          attemptedPairs.add(pairKey);
-          const modelIds = (this.configStore.get().knownModels || []).map((m) => m.id);
+        if (errInfo.kind === 'invalid_key') {
+          const modelIds = (cfg.knownModels || [])
+            .filter((m) => resolveModelProvider(m.id, cfg.knownModels) === providerId)
+            .map((m) => m.id);
           this.quotaStore.markKeyInvalid(keyObj.id, modelIds, errMsg);
           continue;
         }
 
-        if (res.status === 404) {
-          attemptedPairs.add(pairKey);
+        if (errInfo.kind === 'model_unavailable') {
           this.scheduler.markModelUnavailable(modelId);
           continue;
         }
 
-        // 5xx or other transient status
-        attemptedPairs.add(pairKey);
-        const cooldownMs = res.status === 503 ? 30000 : 10000;
+        const cooldownMs = errInfo.cooldownMs || (res.status === 503 ? 30000 : 10000);
         this.quotaStore.recordTransientError(keyObj.id, modelId, cooldownMs, errMsg);
         if (res.status === 503 && attemptedPairs.size < totalPairs && typeof onStatus === 'function') {
           onStatus(`${modelId} busy — switching model...`);
@@ -462,12 +365,7 @@ export class GeminiClient {
         attemptedPairs.add(pairKey);
         const isSlowOrTimeout = Boolean(err && err.isTimeout);
         const cooldownMs = isSlowOrTimeout ? 30000 : 10000;
-        this.quotaStore.recordTransientError(
-          keyObj.id,
-          modelId,
-          cooldownMs,
-          lastFailureReason
-        );
+        this.quotaStore.recordTransientError(keyObj.id, modelId, cooldownMs, lastFailureReason);
         if (isSlowOrTimeout && attemptedPairs.size < totalPairs && typeof onStatus === 'function') {
           onStatus(`${modelId} slow — switching model...`);
         }
@@ -479,57 +377,13 @@ export class GeminiClient {
     throw new Error(lastFailureReason || 'Failed to translate batch after retrying available keys and models.');
   }
 
-  async fetchAvailableModels(apiKey) {
-    const res = await this.requestFn({
-      method: 'GET',
-      url: `${GEMINI_API_BASE}/models?pageSize=100`,
-      headers: {
-        'x-goog-api-key': apiKey,
-      },
-      timeout: 20000,
-    });
-
-    if (res.status < 200 || res.status >= 300) {
-      let msg = `HTTP ${res.status}`;
-      try {
-        const parsed = JSON.parse(res.responseText || '{}');
-        if (parsed && parsed.error && parsed.error.message) msg = parsed.error.message;
-      } catch (_) {
-        // Ignore
-      }
-      throw new Error(msg);
+  async fetchAvailableModels(apiKey, providerId = DEFAULT_PROVIDER_ID) {
+    const provider = getProvider(providerId);
+    if (typeof provider.fetchAvailableModels !== 'function') {
+      return [];
     }
-
-    const data = JSON.parse(res.responseText || '{}');
-    const models = Array.isArray(data.models) ? data.models : [];
-    const existingById = new Map(DEFAULT_KNOWN_MODELS.map((m) => [m.id, m]));
-
-    const filtered = [];
-    for (const m of models) {
-      if (!m || typeof m.name !== 'string') continue;
-      const methods = Array.isArray(m.supportedGenerationMethods)
-        ? m.supportedGenerationMethods
-        : [];
-      if (!methods.includes('generateContent')) continue;
-      if (!m.name.startsWith('models/gemini-')) continue;
-
-      const id = m.name.slice('models/'.length);
-      if (/(embedding|imagen|veo|tts|audio|aqa|robotics|computer-use)/i.test(id)) continue;
-
-      const known = existingById.get(id);
-      let thinkingLevel = known ? known.thinkingLevel : 'LOW';
-      if (!known) {
-        if (id.includes('flash-lite')) thinkingLevel = 'MINIMAL';
-        else if (id.includes('gemini-2.5')) thinkingLevel = 'BUDGET_0';
-      }
-
-      filtered.push({
-        id,
-        name: m.displayName || (known ? known.name : id),
-        defaultRpd: known ? known.defaultRpd : id.includes('flash-lite') ? 500 : 20,
-        thinkingLevel,
-      });
-    }
-    return filtered;
+    return provider.fetchAvailableModels({ apiKey, requestFn: this.requestFn });
   }
 }
+
+export { TranslationClient as GeminiClient };
