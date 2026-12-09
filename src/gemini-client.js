@@ -22,7 +22,7 @@ export class GeminiClient {
     this.lastTierIndex = null;
   }
 
-  _buildSystemInstruction(targetLang, style, customPrompt) {
+  _buildSystemInstruction(targetLang, style, customPrompt, pageTitle = '') {
     let styleDesc = 'Translate naturally, accurately, and idiomatically into the target language.';
     if (style === 'literal') {
       styleDesc = 'Translate closely and faithfully to the source wording while staying grammatically valid.';
@@ -34,7 +34,7 @@ export class GeminiClient {
       `You are a precise webpage translator. Target language: ${targetLang}.`,
       styleDesc,
       'Rules:',
-      '1. Return JSON matching the requested schema: {"translations":[{"id":<int>,"text":<string>}, ...]}. Return every input id once.',
+      '1. Return JSON matching the requested schema: {"translations":[{"id":<int>,"text":<string>}, ...]}. Return every input item\'s exact id once and do not invent extra items.',
       '2. Preserve numbered XML-like placeholders EXACTLY as written: <0>...</0>, <1>...</1>, and self-closing <2/>.',
       '   - Keep every opening/closing tag pair and self-closing tag intact. You may reorder <n>...</n> spans inside the sentence for natural target-language grammar.',
       '   - Never drop self-closing <n/> tags, and do not add spaces inside tag brackets (write <2/>, not <2 />).',
@@ -43,6 +43,11 @@ export class GeminiClient {
       '   - Preserve any LaTeX or math expressions verbatim (e.g. [latex]...[/latex], $$...$$, $...$, \\(...\\)).',
       '4. If an item is already in the target language or untranslatable, return it unchanged.',
     ];
+    if (pageTitle && String(pageTitle).trim()) {
+      lines.push(
+        `Page context title (for context only — do NOT add it to translations): ${String(pageTitle).trim().slice(0, 140)}`
+      );
+    }
     if (customPrompt && customPrompt.trim()) {
       lines.push(`Additional user instruction: ${customPrompt.trim()}`);
     }
@@ -51,9 +56,13 @@ export class GeminiClient {
 
   _buildPayload(items, pageTitle, modelId) {
     const cfg = this.configStore.get();
-    const sysText = this._buildSystemInstruction(cfg.targetLang, cfg.style, cfg.customPrompt);
+    const sysText = this._buildSystemInstruction(
+      cfg.targetLang,
+      cfg.style,
+      cfg.customPrompt,
+      pageTitle
+    );
     const userPayloadText = JSON.stringify({
-      pageTitle: pageTitle || '',
       items: items.map((it) => ({ id: it.id, text: it.text })),
     });
 
@@ -83,7 +92,9 @@ export class GeminiClient {
     }
 
     if (!this.omitMaxOutputTokens.has(modelId)) {
-      generationConfig.maxOutputTokens = 60000;
+      generationConfig.maxOutputTokens = String(modelId || '').toLowerCase().startsWith('gemma-')
+        ? 16384
+        : 60000;
     }
 
     const thinkingCfg = resolveThinkingConfig(
@@ -251,7 +262,7 @@ export class GeminiClient {
         (this.configStore.get().apiKeys.length || 1) * this.configStore.getActiveModelChain().length
       );
       const hasFallback = attemptedPairs.size + 1 < totalPairs;
-      const requestTimeoutMs = hasFallback ? 22000 : 45000;
+      const requestTimeoutMs = hasFallback ? 25000 : 45000;
 
       try {
         const url = `${GEMINI_API_BASE}/models/${encodeURIComponent(modelId)}:generateContent`;

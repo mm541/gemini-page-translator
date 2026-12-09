@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.3.2
+// @version      1.3.3
 // @description  Whole-page structure-preserving translator powered by Gemini & Gemma 4 (31B/26B alternating duo, 3.5 & 3.1 Flash-Lite, 3.8 Flash, 4 Hydrogen) with multi-key round-robin, model waterfall, and Edge Android mobile UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -1118,7 +1118,7 @@
       this.lastModelUsed = null;
       this.lastTierIndex = null;
     }
-    _buildSystemInstruction(targetLang, style, customPrompt) {
+    _buildSystemInstruction(targetLang, style, customPrompt, pageTitle = "") {
       let styleDesc = "Translate naturally, accurately, and idiomatically into the target language.";
       if (style === "literal") {
         styleDesc = "Translate closely and faithfully to the source wording while staying grammatically valid.";
@@ -1129,7 +1129,7 @@
         `You are a precise webpage translator. Target language: ${targetLang}.`,
         styleDesc,
         "Rules:",
-        '1. Return JSON matching the requested schema: {"translations":[{"id":<int>,"text":<string>}, ...]}. Return every input id once.',
+        `1. Return JSON matching the requested schema: {"translations":[{"id":<int>,"text":<string>}, ...]}. Return every input item's exact id once and do not invent extra items.`,
         "2. Preserve numbered XML-like placeholders EXACTLY as written: <0>...</0>, <1>...</1>, and self-closing <2/>.",
         "   - Keep every opening/closing tag pair and self-closing tag intact. You may reorder <n>...</n> spans inside the sentence for natural target-language grammar.",
         "   - Never drop self-closing <n/> tags, and do not add spaces inside tag brackets (write <2/>, not <2 />).",
@@ -1138,6 +1138,11 @@
         "   - Preserve any LaTeX or math expressions verbatim (e.g. [latex]...[/latex], $$...$$, $...$, \\(...\\)).",
         "4. If an item is already in the target language or untranslatable, return it unchanged."
       ];
+      if (pageTitle && String(pageTitle).trim()) {
+        lines.push(
+          `Page context title (for context only — do NOT add it to translations): ${String(pageTitle).trim().slice(0, 140)}`
+        );
+      }
       if (customPrompt && customPrompt.trim()) {
         lines.push(`Additional user instruction: ${customPrompt.trim()}`);
       }
@@ -1145,9 +1150,13 @@
     }
     _buildPayload(items, pageTitle, modelId) {
       const cfg = this.configStore.get();
-      const sysText = this._buildSystemInstruction(cfg.targetLang, cfg.style, cfg.customPrompt);
+      const sysText = this._buildSystemInstruction(
+        cfg.targetLang,
+        cfg.style,
+        cfg.customPrompt,
+        pageTitle
+      );
       const userPayloadText = JSON.stringify({
-        pageTitle: pageTitle || "",
         items: items.map((it) => ({ id: it.id, text: it.text }))
       });
       const generationConfig = {
@@ -1174,7 +1183,7 @@
         };
       }
       if (!this.omitMaxOutputTokens.has(modelId)) {
-        generationConfig.maxOutputTokens = 6e4;
+        generationConfig.maxOutputTokens = String(modelId || "").toLowerCase().startsWith("gemma-") ? 16384 : 6e4;
       }
       const thinkingCfg = resolveThinkingConfig(
         modelId,
@@ -1322,7 +1331,7 @@ ${userPayloadText}` : userPayloadText
           (this.configStore.get().apiKeys.length || 1) * this.configStore.getActiveModelChain().length
         );
         const hasFallback = attemptedPairs.size + 1 < totalPairs;
-        const requestTimeoutMs = hasFallback ? 22e3 : 45e3;
+        const requestTimeoutMs = hasFallback ? 25e3 : 45e3;
         try {
           const url = `${GEMINI_API_BASE}/models/${encodeURIComponent(modelId)}:generateContent`;
           const payload = this._buildPayload(wireItems, pageTitle, modelId);
@@ -3554,6 +3563,10 @@ ${userPayloadText}` : userPayloadText
       }
       const tiers = typeof this.configStore.getActiveModelTiers === "function" ? this.configStore.getActiveModelTiers() : [];
       const primaryPoolSize = tiers[0] && tiers[0].mode === "alternate" ? Math.max(1, tiers[0].models.length) : 1;
+      const primaryModels = tiers[0] && tiers[0].models || [];
+      const isGemmaPrimary = primaryModels.length > 0 && primaryModels.every((m) => String(m).toLowerCase().startsWith("gemma-"));
+      const effectiveMaxItems = isGemmaPrimary ? Math.min(cfg.batchMaxItems, 30) : cfg.batchMaxItems;
+      const effectiveMaxChars = isGemmaPrimary ? Math.min(cfg.batchMaxChars, 3500) : cfg.batchMaxChars;
       const maxConcurrency = Math.min(
         cfg.concurrency,
         Math.max(1, cfg.apiKeys.length * primaryPoolSize)
@@ -3562,10 +3575,10 @@ ${userPayloadText}` : userPayloadText
       while (this.activeWorkers < maxConcurrency && groupOffset < orderedGroups.length) {
         const batchGroups = [];
         let chars = 0;
-        while (groupOffset < orderedGroups.length && batchGroups.length < cfg.batchMaxItems) {
+        while (groupOffset < orderedGroups.length && batchGroups.length < effectiveMaxItems) {
           const g = orderedGroups[groupOffset];
           const gLen = (g.text || "").length;
-          if (batchGroups.length > 0 && chars + gLen > cfg.batchMaxChars) break;
+          if (batchGroups.length > 0 && chars + gLen > effectiveMaxChars) break;
           batchGroups.push(g);
           chars += gLen;
           groupOffset += 1;

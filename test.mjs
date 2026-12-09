@@ -2050,7 +2050,10 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
       seen.push({ modelId, thinking: reqBody.generationConfig.thinkingConfig || null });
 
       if (modelId === 'gemma-4-31b-it') {
-        assert.equal(opts.timeout, 22000);
+        assert.equal(opts.timeout, 25000);
+        assert.equal(reqBody.generationConfig.maxOutputTokens, 16384);
+        assert.equal('pageTitle' in JSON.parse(reqBody.contents[0].parts[0].text), false);
+        assert.match(reqBody.systemInstruction.parts[0].text, /Page context title.*Title/);
         opts.onload({
           status: 503,
           responseText: JSON.stringify({ error: { message: 'This model is currently experiencing high demand.' } }),
@@ -2090,5 +2093,32 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     assert.equal(seen[2].thinking, null, 'Gemma 400 on MINIMAL should downgrade directly to NONE');
     assert.ok(statuses.some((s) => /gemma-4-31b-it busy/i.test(s)));
     assert.ok(qs.getStat(keys[0].id, 'gemma-4-31b-it').rpmCooldownUntil > Date.now() + 20000);
+
+    // 4. Payload & auto batch-sizing: Gemini gets maxOutputTokens 60000; Gemma Duo splits 75 items into 30-item chunks
+    const gemPayload = client._buildPayload([{ id: 0, text: 'A' }], 'Ctx', 'gemini-3.5-flash-lite');
+    assert.equal(gemPayload.generationConfig.maxOutputTokens, 60000);
+    assert.equal('pageTitle' in JSON.parse(gemPayload.contents[0].parts[0].text), false);
+
+    const gemmaTranslator = new api.DomTranslator(
+      cfgStore,
+      new api.TranslationCache(() => 100),
+      client
+    );
+    gemmaTranslator.state = 'translating';
+    gemmaTranslator.pendingQueue = Array.from({ length: 75 }, (_, i) => ({
+      id: i + 1,
+      kind: 'text',
+      key: `g_${i}`,
+      text: `Ligne ${i + 1}`,
+    }));
+    const dispatchedSizes = [];
+    gemmaTranslator._dispatchBatch = (batchGroups) => {
+      dispatchedSizes.push(batchGroups.length);
+      gemmaTranslator.activeWorkers = 0;
+    };
+    while (gemmaTranslator.pendingQueue.length > 0) {
+      gemmaTranslator._drainQueue();
+    }
+    assert.deepEqual(dispatchedSizes, [30, 30, 15]);
   });
 });
