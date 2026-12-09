@@ -5,6 +5,7 @@ export const STORAGE_KEYS = {
 };
 
 export const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+export const NVIDIA_NIM_API_BASE = 'https://integrate.api.nvidia.com/v1';
 
 export const DEFAULT_KNOWN_MODELS = [
   {
@@ -42,10 +43,36 @@ export const DEFAULT_KNOWN_MODELS = [
     defaultRpd: 20,
     thinkingLevel: 'LOW',
   },
+  {
+    id: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    provider: 'nvidia-nim',
+    name: 'Nemotron 3.5 Super 120B (NIM)',
+    defaultRpd: 2000,
+    contextWindow: 1000000,
+  },
+  {
+    id: 'nvidia/nemotron-3.5-bolt-e4b',
+    provider: 'nvidia-nim',
+    name: 'Nemotron 3.5 Bolt (NIM)',
+    defaultRpd: 2000,
+    contextWindow: 64000,
+  },
+  {
+    id: 'nvidia/nemotron-3-ultra-550b-a55b',
+    provider: 'nvidia-nim',
+    name: 'Nemotron 3 Ultra 550B (NIM)',
+    defaultRpd: 2000,
+    contextWindow: 1000000,
+  },
 ];
 
 export const MODEL_PRESETS = {
   lite: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
+  nim: [
+    'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    'nvidia/nemotron-3.5-bolt-e4b',
+    'nvidia/nemotron-3-ultra-550b-a55b',
+  ],
   balanced: ['gemini-3.5-flash-lite'],
   quality: ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'],
 };
@@ -55,7 +82,7 @@ export const DEFAULT_CONFIG = {
   apiKeys: [],
   targetLang: 'English',
   displayMode: 'replace', // 'replace' | 'bilingual'
-  modelPreset: 'balanced', // 'lite' | 'balanced' | 'quality' | 'single' | 'custom'
+  modelPreset: 'balanced', // 'lite' | 'nim' | 'balanced' | 'quality' | 'single' | 'custom'
   selectedModel: 'gemini-3.5-flash-lite',
   modelRotation: 'waterfall', // 'waterfall' | 'alternate'
   customModelChain: ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'],

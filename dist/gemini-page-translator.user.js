@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.5.0
-// @description  Whole-page structure-preserving translator powered by Gemini (Flash-Lite Duo 3.5 & 3.1, 3.8 Flash, 4 Hydrogen) with multi-key round-robin, model waterfall, and Edge Android mobile UI.
+// @version      1.6.0
+// @description  Whole-page structure-preserving translator powered by Gemini (Flash-Lite Duo 3.5 & 3.1, 3.8 Flash, 4 Hydrogen) & NVIDIA NIM (Nemotron 3.5 Super/Bolt Duo, 3 Ultra 550B) with multi-key rotation and mobile Liquid Glass UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
 // @exclude      *://aistudio.google.com/*
@@ -14,6 +14,7 @@
 // @grant        GM_deleteValue
 // @grant        GM_registerMenuCommand
 // @connect      generativelanguage.googleapis.com
+// @connect      integrate.api.nvidia.com
 // @noframes
 // @updateURL    https://raw.githubusercontent.com/mm541/gemini-page-translator/main/dist/gemini-page-translator.user.js
 // @downloadURL  https://raw.githubusercontent.com/mm541/gemini-page-translator/main/dist/gemini-page-translator.user.js
@@ -28,6 +29,7 @@
     CACHE: "gpt_cache_v1"
   };
   var GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
+  var NVIDIA_NIM_API_BASE = "https://integrate.api.nvidia.com/v1";
   var DEFAULT_KNOWN_MODELS = [
     {
       id: "gemini-3.5-flash-lite",
@@ -63,10 +65,36 @@
       name: "Gemini 3.6 Flash",
       defaultRpd: 20,
       thinkingLevel: "LOW"
+    },
+    {
+      id: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      provider: "nvidia-nim",
+      name: "Nemotron 3.5 Super 120B (NIM)",
+      defaultRpd: 2e3,
+      contextWindow: 1e6
+    },
+    {
+      id: "nvidia/nemotron-3.5-bolt-e4b",
+      provider: "nvidia-nim",
+      name: "Nemotron 3.5 Bolt (NIM)",
+      defaultRpd: 2e3,
+      contextWindow: 64e3
+    },
+    {
+      id: "nvidia/nemotron-3-ultra-550b-a55b",
+      provider: "nvidia-nim",
+      name: "Nemotron 3 Ultra 550B (NIM)",
+      defaultRpd: 2e3,
+      contextWindow: 1e6
     }
   ];
   var MODEL_PRESETS = {
     lite: ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
+    nim: [
+      "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "nvidia/nemotron-3.5-bolt-e4b",
+      "nvidia/nemotron-3-ultra-550b-a55b"
+    ],
     balanced: ["gemini-3.5-flash-lite"],
     quality: ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
   };
@@ -77,7 +105,7 @@
     displayMode: "replace",
     // 'replace' | 'bilingual'
     modelPreset: "balanced",
-    // 'lite' | 'balanced' | 'quality' | 'single' | 'custom'
+    // 'lite' | 'nim' | 'balanced' | 'quality' | 'single' | 'custom'
     selectedModel: "gemini-3.5-flash-lite",
     modelRotation: "waterfall",
     // 'waterfall' | 'alternate'
@@ -116,117 +144,6 @@
     "Portuguese",
     "Custom"
   ];
-
-  // src/utils.js
-  function fnv1a32(str, seed = 2166136261) {
-    let h = seed >>> 0;
-    for (let i = 0; i < str.length; i++) {
-      h ^= str.charCodeAt(i);
-      h = Math.imul(h, 16777619) >>> 0;
-    }
-    return h >>> 0;
-  }
-  function hashPair(str) {
-    const h1 = fnv1a32(str, 2166136261).toString(36);
-    const h2 = fnv1a32(str, 2654435761).toString(36);
-    return `${h1}_${h2}`;
-  }
-  function deriveKeyId(key) {
-    return `k_${fnv1a32(key).toString(36)}`;
-  }
-  function maskKey(key) {
-    if (!key || key.length <= 10) return "****";
-    return `${key.slice(0, 6)}...${key.slice(-4)}`;
-  }
-  function parseApiKeys(rawText) {
-    if (typeof rawText !== "string") return [];
-    const lines = rawText.split(/\r?\n/);
-    const seen = /* @__PURE__ */ new Set();
-    const result = [];
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i].trim();
-      if (!line || line.startsWith("#")) continue;
-      let label = "";
-      let key = line;
-      const pipeIdx = line.indexOf("|");
-      const colonIdx = line.indexOf(":");
-      if (pipeIdx > 0) {
-        label = line.slice(0, pipeIdx).trim();
-        key = line.slice(pipeIdx + 1).trim();
-      } else if (colonIdx > 0) {
-        label = line.slice(0, colonIdx).trim();
-        key = line.slice(colonIdx + 1).trim();
-      }
-      if (!key || seen.has(key)) continue;
-      seen.add(key);
-      result.push({
-        id: deriveKeyId(key),
-        key,
-        label: label || `Key ${result.length + 1}`
-      });
-    }
-    return result;
-  }
-  function formatApiKeysText(apiKeys) {
-    if (!Array.isArray(apiKeys) || apiKeys.length === 0) return "";
-    return apiKeys.map((item) => item.label ? `${item.label}: ${item.key}` : item.key).join("\n");
-  }
-  function getPacificDateString(date = /* @__PURE__ */ new Date()) {
-    try {
-      const fmt = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "America/Los_Angeles",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit"
-      });
-      const parts = fmt.formatToParts(date);
-      const map = {};
-      for (const p of parts) map[p.type] = p.value;
-      if (map.year && map.month && map.day) {
-        return `${map.year}-${map.month}-${map.day}`;
-      }
-      const formatted = fmt.format(date);
-      if (/^\d{4}-\d{2}-\d{2}$/.test(formatted)) return formatted;
-    } catch (_) {
-    }
-    const utcMinus8 = new Date(date.getTime() - 8 * 60 * 60 * 1e3);
-    const y = utcMinus8.getUTCFullYear();
-    const m = String(utcMinus8.getUTCMonth() + 1).padStart(2, "0");
-    const d = String(utcMinus8.getUTCDate()).padStart(2, "0");
-    return `${y}-${m}-${d}`;
-  }
-  function escapeXmlText(str) {
-    return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  }
-  function unescapeXmlText(str) {
-    return str.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-  }
-  function gmGet(key, fallback) {
-    try {
-      if (typeof GM_getValue === "function") {
-        const val = GM_getValue(key, void 0);
-        return val === void 0 ? fallback : val;
-      }
-    } catch (_) {
-    }
-    return fallback;
-  }
-  function gmSet(key, value) {
-    try {
-      if (typeof GM_setValue === "function") {
-        GM_setValue(key, value);
-      }
-    } catch (_) {
-    }
-  }
-  function gmDelete(key) {
-    try {
-      if (typeof GM_deleteValue === "function") {
-        GM_deleteValue(key);
-      }
-    } catch (_) {
-    }
-  }
 
   // src/providers/gemini.js
   var GEMINI_PROVIDER_ID = "gemini";
@@ -512,9 +429,168 @@ ${userPayloadText}` : userPayloadText
     }
   };
 
+  // src/providers/nvidia-nim.js
+  var NVIDIA_NIM_PROVIDER_ID = "nvidia-nim";
+  function extractNimResponseText(data) {
+    const choice = data && Array.isArray(data.choices) ? data.choices[0] : null;
+    if (!choice) {
+      throw new Error("NVIDIA NIM returned no choices.");
+    }
+    const rawFinish = choice.finish_reason || "";
+    if (rawFinish === "content_filter") {
+      const e = new Error("Blocked by NVIDIA NIM safety filter (content_filter)");
+      e.isSafetyBlock = true;
+      throw e;
+    }
+    const rawContent = choice.message && typeof choice.message.content === "string" ? choice.message.content : typeof choice.text === "string" ? choice.text : "";
+    const cleaned = rawContent.replace(/<think>[\s\S]*?<\/think>/gi, "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+    const finishReason = rawFinish === "length" ? "MAX_TOKENS" : rawFinish || "STOP";
+    return { text: cleaned, finishReason };
+  }
+  function parseNimRetryAfterMs(headersStr) {
+    if (typeof headersStr === "string") {
+      const m = headersStr.match(/retry-after:\s*(\d+)/i);
+      if (m) return Math.max(5e3, parseInt(m[1], 10) * 1e3 + 1e3);
+    }
+    return 15e3;
+  }
+  var nvidiaNimProvider = {
+    id: NVIDIA_NIM_PROVIDER_ID,
+    name: "NVIDIA NIM",
+    apiBase: NVIDIA_NIM_API_BASE,
+    buildRequest({ items, modelId, keyObj, systemInstruction, state = {} }) {
+      const userPayloadText = JSON.stringify({
+        items: items.map((it) => ({ id: it.id, text: it.text }))
+      });
+      const body = {
+        model: modelId,
+        messages: [
+          { role: "system", content: systemInstruction },
+          { role: "user", content: userPayloadText }
+        ],
+        temperature: 0.2
+      };
+      if (!(state.omitMaxOutputTokens && state.omitMaxOutputTokens.has(modelId))) {
+        body.max_tokens = 16384;
+      }
+      if (!(state.omitResponseSchema && state.omitResponseSchema.has(modelId))) {
+        body.response_format = { type: "json_object" };
+      }
+      if (!(state.thinkingOverrides && state.thinkingOverrides[modelId] === "NONE")) {
+        body.chat_template_kwargs = { enable_thinking: false };
+      }
+      return {
+        url: `${NVIDIA_NIM_API_BASE}/chat/completions`,
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${keyObj ? keyObj.key : ""}`
+        },
+        body
+      };
+    },
+    parseResponse(responseText) {
+      const data = JSON.parse(responseText);
+      return extractNimResponseText(data);
+    },
+    classifyError({ status, responseText, responseHeaders, modelId, state = {} }) {
+      let errJson = null;
+      try {
+        errJson = JSON.parse(responseText || "{}");
+      } catch (_) {
+        errJson = null;
+      }
+      const errMsg = errJson && errJson.error && errJson.error.message || errJson && errJson.detail || errJson && errJson.title || `HTTP ${status}`;
+      if (status === 429) {
+        return {
+          kind: "rate_limit",
+          scope: "RPM",
+          retryMs: parseNimRetryAfterMs(responseHeaders),
+          message: errMsg
+        };
+      }
+      if (status === 400 || status === 422) {
+        if (/response_format|json_object|json_schema/i.test(errMsg) && state.omitResponseSchema && !state.omitResponseSchema.has(modelId)) {
+          state.omitResponseSchema.add(modelId);
+          return { kind: "retry_with_override", message: errMsg };
+        }
+        if (/chat_template_kwargs|enable_thinking|thinking/i.test(errMsg) && state.thinkingOverrides && state.thinkingOverrides[modelId] !== "NONE") {
+          state.thinkingOverrides[modelId] = "NONE";
+          return { kind: "retry_with_override", message: errMsg };
+        }
+        if (/max_tokens/i.test(errMsg) && state.omitMaxOutputTokens && !state.omitMaxOutputTokens.has(modelId)) {
+          state.omitMaxOutputTokens.add(modelId);
+          return { kind: "retry_with_override", message: errMsg };
+        }
+        return { kind: "model_unavailable", message: errMsg };
+      }
+      if (status === 401 || status === 403) {
+        return { kind: "invalid_key", message: errMsg };
+      }
+      if (status === 404 || status === 410) {
+        return { kind: "model_unavailable", message: errMsg };
+      }
+      return {
+        kind: "transient",
+        status,
+        cooldownMs: status === 503 ? 3e4 : 1e4,
+        message: errMsg
+      };
+    },
+    async fetchAvailableModels({ apiKey, requestFn }) {
+      const res = await requestFn({
+        method: "GET",
+        url: `${NVIDIA_NIM_API_BASE}/models`,
+        headers: {
+          Authorization: `Bearer ${apiKey}`
+        },
+        timeout: 2e4
+      });
+      if (res.status < 200 || res.status >= 300) {
+        let msg = `HTTP ${res.status}`;
+        try {
+          const parsed = JSON.parse(res.responseText || "{}");
+          msg = parsed && parsed.error && parsed.error.message || parsed.detail || parsed.title || msg;
+        } catch (_) {
+        }
+        throw new Error(msg);
+      }
+      const data = JSON.parse(res.responseText || "{}");
+      const models = Array.isArray(data.data) ? data.data : [];
+      const existingById = new Map(DEFAULT_KNOWN_MODELS.map((m) => [m.id, m]));
+      const filtered = [];
+      for (const m of models) {
+        if (!m || typeof m.id !== "string") continue;
+        const id = m.id.trim();
+        if (!id || /(embed|rerank|guard|safety|video|clip|pii|detector|starcoder|riva-translate)/i.test(id)) {
+          continue;
+        }
+        const known = existingById.get(id);
+        filtered.push({
+          id,
+          provider: NVIDIA_NIM_PROVIDER_ID,
+          name: known && known.name || `${id} (NIM)`,
+          defaultRpd: known && known.defaultRpd || 2e3,
+          ...known && known.contextWindow ? { contextWindow: known.contextWindow } : {}
+        });
+      }
+      return filtered;
+    }
+  };
+
   // src/providers/index.js
   var DEFAULT_PROVIDER_ID = GEMINI_PROVIDER_ID;
-  var PROVIDERS = /* @__PURE__ */ new Map([[geminiProvider.id, geminiProvider]]);
+  var PROVIDERS = /* @__PURE__ */ new Map([
+    [geminiProvider.id, geminiProvider],
+    [nvidiaNimProvider.id, nvidiaNimProvider]
+  ]);
+  function detectKeyProvider(apiKey) {
+    const clean = String(apiKey || "").trim();
+    if (clean.startsWith("nvapi-")) {
+      return NVIDIA_NIM_PROVIDER_ID;
+    }
+    return DEFAULT_PROVIDER_ID;
+  }
   function registerProvider(provider) {
     if (!provider || typeof provider.id !== "string" || !provider.id.trim()) {
       throw new Error("Provider must define a non-empty string id.");
@@ -531,7 +607,122 @@ ${userPayloadText}` : userPayloadText
     if (meta && typeof meta.provider === "string" && meta.provider.trim()) {
       return meta.provider.trim();
     }
+    if (typeof modelId === "string" && modelId.includes("/")) {
+      return NVIDIA_NIM_PROVIDER_ID;
+    }
     return DEFAULT_PROVIDER_ID;
+  }
+
+  // src/utils.js
+  function fnv1a32(str, seed = 2166136261) {
+    let h = seed >>> 0;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h >>> 0;
+  }
+  function hashPair(str) {
+    const h1 = fnv1a32(str, 2166136261).toString(36);
+    const h2 = fnv1a32(str, 2654435761).toString(36);
+    return `${h1}_${h2}`;
+  }
+  function deriveKeyId(key) {
+    return `k_${fnv1a32(key).toString(36)}`;
+  }
+  function maskKey(key) {
+    if (!key || key.length <= 10) return "****";
+    return `${key.slice(0, 6)}...${key.slice(-4)}`;
+  }
+  function parseApiKeys(rawText) {
+    if (typeof rawText !== "string") return [];
+    const lines = rawText.split(/\r?\n/);
+    const seen = /* @__PURE__ */ new Set();
+    const result = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line || line.startsWith("#")) continue;
+      let label = "";
+      let key = line;
+      const pipeIdx = line.indexOf("|");
+      const colonIdx = line.indexOf(":");
+      if (pipeIdx > 0) {
+        label = line.slice(0, pipeIdx).trim();
+        key = line.slice(pipeIdx + 1).trim();
+      } else if (colonIdx > 0) {
+        label = line.slice(0, colonIdx).trim();
+        key = line.slice(colonIdx + 1).trim();
+      }
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      result.push({
+        id: deriveKeyId(key),
+        key,
+        label: label || `Key ${result.length + 1}`,
+        provider: detectKeyProvider(key)
+      });
+    }
+    return result;
+  }
+  function formatApiKeysText(apiKeys) {
+    if (!Array.isArray(apiKeys) || apiKeys.length === 0) return "";
+    return apiKeys.map((item) => item.label ? `${item.label}: ${item.key}` : item.key).join("\n");
+  }
+  function getPacificDateString(date = /* @__PURE__ */ new Date()) {
+    try {
+      const fmt = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Los_Angeles",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      });
+      const parts = fmt.formatToParts(date);
+      const map = {};
+      for (const p of parts) map[p.type] = p.value;
+      if (map.year && map.month && map.day) {
+        return `${map.year}-${map.month}-${map.day}`;
+      }
+      const formatted = fmt.format(date);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(formatted)) return formatted;
+    } catch (_) {
+    }
+    const utcMinus8 = new Date(date.getTime() - 8 * 60 * 60 * 1e3);
+    const y = utcMinus8.getUTCFullYear();
+    const m = String(utcMinus8.getUTCMonth() + 1).padStart(2, "0");
+    const d = String(utcMinus8.getUTCDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+  function escapeXmlText(str) {
+    return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+  function unescapeXmlText(str) {
+    return str.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  }
+  function gmGet(key, fallback) {
+    try {
+      if (typeof GM_getValue === "function") {
+        const val = GM_getValue(key, void 0);
+        return val === void 0 ? fallback : val;
+      }
+    } catch (_) {
+    }
+    return fallback;
+  }
+  function gmSet(key, value) {
+    try {
+      if (typeof GM_setValue === "function") {
+        GM_setValue(key, value);
+      }
+    } catch (_) {
+    }
+  }
+  function gmDelete(key) {
+    try {
+      if (typeof GM_deleteValue === "function") {
+        GM_deleteValue(key);
+      }
+    } catch (_) {
+    }
   }
 
   // src/storage.js
@@ -576,7 +767,7 @@ ${userPayloadText}` : userPayloadText
           id: k.id || deriveKeyId(cleanKey),
           key: cleanKey,
           label: k.label && String(k.label).trim() || `Key ${idx + 1}`,
-          provider: k.provider && String(k.provider).trim() || DEFAULT_PROVIDER_ID
+          provider: k.provider && String(k.provider).trim() || detectKeyProvider(cleanKey)
         };
       });
       const baseKnown = DEFAULT_KNOWN_MODELS.map((m) => ({ ...m }));
@@ -605,7 +796,7 @@ ${userPayloadText}` : userPayloadText
       if (merged.modelPreset === "gemma") {
         merged.modelPreset = "lite";
       }
-      if (!["lite", "balanced", "quality", "single", "custom"].includes(merged.modelPreset)) {
+      if (!["lite", "nim", "balanced", "quality", "single", "custom"].includes(merged.modelPreset)) {
         merged.modelPreset = "balanced";
       }
       if (!merged.selectedModel || typeof merged.selectedModel !== "string" || !merged.selectedModel.trim() || merged.selectedModel.trim().toLowerCase().startsWith("gemma-")) {
@@ -666,6 +857,20 @@ ${userPayloadText}` : userPayloadText
             mode: "alternate",
             poolKey: "preset:lite:primary",
             models: ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+          }
+        ];
+      }
+      if (this.config.modelPreset === "nim") {
+        return [
+          {
+            mode: "alternate",
+            poolKey: "preset:nim:primary",
+            models: ["nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3.5-bolt-e4b"]
+          },
+          {
+            mode: "waterfall",
+            poolKey: "preset:nim:fallback",
+            models: ["nvidia/nemotron-3-ultra-550b-a55b"]
           }
         ];
       }
@@ -1462,7 +1667,9 @@ ${userPayloadText}` : userPayloadText
         const slot = this.scheduler.acquireSlot(attemptedPairs, rpmWaitPairs);
         if (slot.error) {
           if (slot.error === "NO_KEYS") {
-            throw new Error("No Gemini API keys configured.");
+            throw new Error(
+              "No API key configured for the selected model provider. Add a Gemini (AIza...) or NVIDIA NIM (nvapi-...) key in Settings."
+            );
           }
           if (lastFailureReason) {
             throw new Error(lastFailureReason);
@@ -3669,6 +3876,10 @@ ${userPayloadText}` : userPayloadText
       }
       const tiers = typeof this.configStore.getActiveModelTiers === "function" ? this.configStore.getActiveModelTiers() : [];
       const primaryPoolSize = tiers[0] && tiers[0].mode === "alternate" ? Math.max(1, tiers[0].models.length) : 1;
+      const primaryModels = tiers[0] && tiers[0].models || [];
+      const isNimPrimary = primaryModels.length > 0 && primaryModels.every((m) => resolveModelProvider(m, cfg.knownModels) === "nvidia-nim");
+      const effectiveMaxItems = isNimPrimary ? Math.min(cfg.batchMaxItems, 35) : cfg.batchMaxItems;
+      const effectiveMaxChars = isNimPrimary ? Math.min(cfg.batchMaxChars, 4500) : cfg.batchMaxChars;
       const maxConcurrency = Math.min(
         cfg.concurrency,
         Math.max(1, cfg.apiKeys.length * primaryPoolSize)
@@ -3677,10 +3888,10 @@ ${userPayloadText}` : userPayloadText
       while (this.activeWorkers < maxConcurrency && groupOffset < orderedGroups.length) {
         const batchGroups = [];
         let chars = 0;
-        while (groupOffset < orderedGroups.length && batchGroups.length < cfg.batchMaxItems) {
+        while (groupOffset < orderedGroups.length && batchGroups.length < effectiveMaxItems) {
           const g = orderedGroups[groupOffset];
           const gLen = (g.text || "").length;
-          if (batchGroups.length > 0 && chars + gLen > cfg.batchMaxChars) break;
+          if (batchGroups.length > 0 && chars + gLen > effectiveMaxChars) break;
           batchGroups.push(g);
           chars += gLen;
           groupOffset += 1;
@@ -5831,9 +6042,11 @@ ${userPayloadText}` : userPayloadText
     modelInline.append(presetLabel, wrapSelect(uiModelSelect));
     const quickChipsDef = [
       { label: "Lite Duo", preset: "lite" },
-      { label: "3.5 Lite", preset: "single", model: "gemini-3.5-flash-lite" },
       { label: "3.1 Lite", preset: "single", model: "gemini-3.1-flash-lite" },
-      { label: "Quality", preset: "quality" }
+      { label: "NIM Duo", preset: "nim" },
+      { label: "NIM Super", preset: "single", model: "nvidia/nemotron-3.5-super-vl-120b-a12b" },
+      { label: "NIM Bolt", preset: "single", model: "nvidia/nemotron-3.5-bolt-e4b" },
+      { label: "NIM Ultra", preset: "single", model: "nvidia/nemotron-3-ultra-550b-a55b" }
     ];
     const quickChipRow = document.createElement("div");
     quickChipRow.className = "gpt-chip-row";
@@ -5944,6 +6157,7 @@ ${userPayloadText}` : userPayloadText
       presetGroup.label = "Smart Presets";
       for (const [id, label] of [
         ["lite", "Flash-Lite Duo (3.5 ↔ 3.1)"],
+        ["nim", "NVIDIA NIM Duo (Super ↔ Bolt)"],
         ["balanced", "Balanced (3.5 Flash-Lite)"],
         ["quality", "Quality Cascade"],
         ["custom", "Custom Chain"]
@@ -5959,7 +6173,8 @@ ${userPayloadText}` : userPayloadText
       for (const m of knownModels) {
         const opt = document.createElement("option");
         opt.value = `model:${m.id}`;
-        opt.textContent = `${m.name || m.id} (${m.defaultRpd || "?"}/d)`;
+        const isNim = resolveModelProvider(m.id, knownModels) === "nvidia-nim";
+        opt.textContent = isNim ? `${m.name || m.id} (~40 RPM)` : `${m.name || m.id} (${m.defaultRpd || "?"}/d)`;
         singleGroup.appendChild(opt);
       }
       if (cfg.selectedModel && !knownModels.some((m) => m.id === cfg.selectedModel)) {
@@ -5977,7 +6192,8 @@ ${userPayloadText}` : userPayloadText
       const tiers = configStore.getActiveModelTiers();
       const chain = configStore.getActiveModelChain();
       const activeMeta = (cfg.knownModels || []).find((m) => m.id === chain[0]);
-      const rpdHint = activeMeta && activeMeta.defaultRpd ? ` · ${activeMeta.defaultRpd}/day` : "";
+      const isSingleNim = chain[0] && resolveModelProvider(chain[0], cfg.knownModels) === "nvidia-nim";
+      const rpdHint = isSingleNim ? " · ~40 RPM" : activeMeta && activeMeta.defaultRpd ? ` · ${activeMeta.defaultRpd}/day` : "";
       if (tiers[0] && tiers[0].mode === "alternate" && tiers.length > 1) {
         uiPresetHint.textContent = `Alternates: ${tiers[0].models.join(" ↔ ")} · fallback: ${tiers[1].models.join(" ↔ ")}`;
       } else if (tiers[0] && tiers[0].mode === "alternate") {
@@ -6021,10 +6237,10 @@ ${userPayloadText}` : userPayloadText
     summaryBar.append(summaryLeft, summaryRight);
     const keyHint = document.createElement("div");
     keyHint.className = "gpt-hint";
-    keyHint.textContent = 'One key per line: "Label: AIza..." or bare keys. Separate Google projects multiply daily quota.';
+    keyHint.textContent = 'One key per line: "Label: AIza..." (Gemini) or "Label: nvapi-..." (NVIDIA NIM). Providers are auto-detected.';
     const uiKeysTextarea = document.createElement("textarea");
     uiKeysTextarea.className = "gpt-textarea";
-    uiKeysTextarea.placeholder = "Account1: AIzaSy...\nAccount2: AIzaSy...";
+    uiKeysTextarea.placeholder = "Gemini1: AIzaSy...\nNvidia1: nvapi-...";
     const keyBtns = document.createElement("div");
     keyBtns.className = "gpt-btn-row";
     const saveKeysBtn = document.createElement("button");
@@ -6049,7 +6265,7 @@ ${userPayloadText}` : userPayloadText
     });
     keyBtns.append(saveKeysBtn, resetQuotaBtn);
     const vaultGroup = createGlassGroup(
-      "Gemini API Key Vault",
+      "API Key Vault (Gemini & NVIDIA NIM)",
       [summaryBar, keyHint, uiKeysTextarea, keyBtns],
       { icon: "key" }
     );
@@ -6082,18 +6298,27 @@ ${userPayloadText}` : userPayloadText
       fetchModelsBtn.disabled = true;
       fetchLabel.nodeValue = "Fetching...";
       try {
-        const models = await client.fetchAvailableModels(keys[0].key);
-        const merged = [...DEFAULT_KNOWN_MODELS];
+        const merged = DEFAULT_KNOWN_MODELS.map((m) => ({ ...m }));
         const seen = new Set(merged.map((m) => m.id));
-        for (const m of models) {
-          if (!seen.has(m.id)) {
-            seen.add(m.id);
-            merged.push(m);
+        const firstKeyByProvider = /* @__PURE__ */ new Map();
+        for (const k of keys) {
+          const pid = k.provider || DEFAULT_PROVIDER_ID;
+          if (!firstKeyByProvider.has(pid)) firstKeyByProvider.set(pid, k.key);
+        }
+        let totalFound = 0;
+        for (const [providerId, apiKey] of firstKeyByProvider.entries()) {
+          const models = await client.fetchAvailableModels(apiKey, providerId);
+          totalFound += models.length;
+          for (const m of models) {
+            if (!seen.has(m.id)) {
+              seen.add(m.id);
+              merged.push(m);
+            }
           }
         }
         configStore.save({ knownModels: merged });
         onRefreshState();
-        onToast(`Found ${models.length} Gemini models.`);
+        onToast(`Found ${totalFound} model(s).`);
       } catch (err) {
         onToast(`Model fetch failed: ${err.message}`, "error");
       } finally {
@@ -6144,42 +6369,68 @@ ${userPayloadText}` : userPayloadText
       uiQuotaList.textContent = "";
       const tiers = configStore.getActiveModelTiers();
       const primaryTier = tiers[0];
-      if (primaryTier && primaryTier.mode === "alternate" && primaryTier.models.length > 1) {
+      const primaryModels = primaryTier && primaryTier.models || [];
+      const isNimPrimary = primaryModels.length > 0 && primaryModels.every((id) => resolveModelProvider(id, cfg.knownModels) === "nvidia-nim");
+      const matchingPrimaryKeys = cfg.apiKeys.filter(
+        (k) => primaryModels.some((id) => resolveModelProvider(id, cfg.knownModels) === (k.provider || DEFAULT_PROVIDER_ID))
+      );
+      if (isNimPrimary) {
+        summaryLeft.textContent = `${matchingPrimaryKeys.length} NIM key(s) · ${primaryTier.mode === "alternate" ? `Alternating (${primaryModels.length} models)` : primaryModels[0]}`;
+        summaryRight.textContent = `~${matchingPrimaryKeys.length * 40} RPM`;
+      } else if (primaryTier && primaryTier.mode === "alternate" && primaryTier.models.length > 1) {
         const tierRpd = primaryTier.models.reduce((sum, id) => {
           const meta = (cfg.knownModels || []).find((m) => m.id === id);
           return sum + (meta && meta.defaultRpd || 20);
         }, 0);
-        summaryLeft.textContent = `${cfg.apiKeys.length} active key(s) · Alternating (${primaryTier.models.length} models)`;
-        summaryRight.textContent = `${cfg.apiKeys.length * tierRpd} req/day`;
+        summaryLeft.textContent = `${matchingPrimaryKeys.length} active key(s) · Alternating (${primaryTier.models.length} models)`;
+        summaryRight.textContent = `${matchingPrimaryKeys.length * tierRpd} req/day`;
       } else {
         const primaryModelMeta = (cfg.knownModels || []).find((m) => m.id === chain[0]);
         const baseRpd = primaryModelMeta && primaryModelMeta.defaultRpd || 20;
-        summaryLeft.textContent = `${cfg.apiKeys.length} active key(s) · Primary: ${chain[0] || "-"}`;
-        summaryRight.textContent = `${cfg.apiKeys.length * baseRpd} req/day`;
+        summaryLeft.textContent = `${matchingPrimaryKeys.length} active key(s) · Primary: ${chain[0] || "-"}`;
+        summaryRight.textContent = `${matchingPrimaryKeys.length * baseRpd} req/day`;
       }
       if (cfg.apiKeys.length === 0) {
         const empty = document.createElement("div");
         empty.className = "gpt-card";
         const emptyHint = document.createElement("div");
         emptyHint.className = "gpt-hint";
-        emptyHint.textContent = "No API keys saved yet. Paste one above to enable translation.";
+        emptyHint.textContent = "No API keys saved yet. Paste a Gemini or NVIDIA NIM key above.";
         empty.appendChild(emptyHint);
         uiQuotaList.appendChild(empty);
         return;
       }
       for (const k of cfg.apiKeys) {
+        const keyProvider = k.provider || DEFAULT_PROVIDER_ID;
         const card = document.createElement("div");
         card.className = "gpt-card";
         const top = document.createElement("div");
         top.className = "gpt-row-inline";
+        const nameWrap = document.createElement("div");
+        nameWrap.style.display = "flex";
+        nameWrap.style.alignItems = "center";
+        nameWrap.style.gap = "6px";
         const name = document.createElement("strong");
         name.textContent = k.label;
+        const provBadge = document.createElement("span");
+        provBadge.className = "gpt-badge";
+        provBadge.textContent = keyProvider === "nvidia-nim" ? "NIM" : "Gemini";
+        nameWrap.append(name, provBadge);
         const keyPill = document.createElement("span");
         keyPill.className = "gpt-key-pill";
         keyPill.textContent = maskKey(k.key);
-        top.append(name, keyPill);
+        top.append(nameWrap, keyPill);
         card.appendChild(top);
-        for (const modelId of chain) {
+        const matchingModels = chain.filter(
+          (id) => resolveModelProvider(id, cfg.knownModels) === keyProvider
+        );
+        if (matchingModels.length === 0) {
+          const standby = document.createElement("div");
+          standby.className = "gpt-hint";
+          standby.textContent = "Standby (used when switching to matching provider models).";
+          card.appendChild(standby);
+        }
+        for (const modelId of matchingModels) {
           const stat = quotaStore.getStat(k.id, modelId);
           const meta = (cfg.knownModels || []).find((m) => m.id === modelId);
           const rpdLimit = meta && meta.defaultRpd || 20;
@@ -6188,10 +6439,10 @@ ${userPayloadText}` : userPayloadText
           const row = document.createElement("div");
           row.className = "gpt-row-inline";
           const mSpan = document.createElement("span");
-          mSpan.textContent = `${modelId}: ${stat.requestsToday}/${rpdLimit} req`;
+          mSpan.textContent = keyProvider === "nvidia-nim" ? `${modelId}: ${stat.requestsToday} req (~40 RPM)` : `${modelId}: ${stat.requestsToday}/${rpdLimit} req`;
           const badge = document.createElement("span");
           let fillTone = "ok";
-          let fillPct = Math.min(100, Math.round(stat.requestsToday / rpdLimit * 100));
+          let fillPct = keyProvider === "nvidia-nim" ? Math.min(100, Math.round(stat.requestsToday / 200 * 100)) : Math.min(100, Math.round(stat.requestsToday / rpdLimit * 100));
           if (stat.invalid) {
             badge.className = "gpt-badge err";
             badge.textContent = "Invalid Key";
@@ -6761,6 +7012,7 @@ ${userPayloadText}` : userPayloadText
       if (this.uiStatusChip) {
         const presetNames = {
           lite: "Lite Duo",
+          nim: "NIM Duo",
           balanced: "Balanced",
           quality: "Quality",
           custom: cfg.modelRotation === "alternate" ? "Custom Alt" : "Custom"
@@ -6892,6 +7144,9 @@ ${userPayloadText}` : userPayloadText
       registerProvider,
       getProvider,
       resolveModelProvider,
+      detectKeyProvider,
+      NVIDIA_NIM_PROVIDER_ID,
+      extractNimResponseText,
       TranslationCache,
       ConfigStore,
       QuotaStore,

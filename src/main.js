@@ -7,9 +7,14 @@ import {
   classify429Error,
 } from './providers/gemini.js';
 import {
+  NVIDIA_NIM_PROVIDER_ID,
+  extractNimResponseText,
+} from './providers/nvidia-nim.js';
+import {
   registerProvider,
   getProvider,
   resolveModelProvider,
+  detectKeyProvider,
 } from './providers/index.js';
 import { KeyModelScheduler } from './client/scheduler.js';
 import { TranslationClient, GeminiClient } from './client/translation-client.js';
@@ -101,6 +106,9 @@ if (isTestEnv) {
     registerProvider,
     getProvider,
     resolveModelProvider,
+    detectKeyProvider,
+    NVIDIA_NIM_PROVIDER_ID,
+    extractNimResponseText,
     TranslationCache,
     ConfigStore,
     QuotaStore,

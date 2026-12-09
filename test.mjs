@@ -75,6 +75,7 @@ describe('ESM source modules', () => {
       './src/constants.js': [
         'STORAGE_KEYS',
         'GEMINI_API_BASE',
+        'NVIDIA_NIM_API_BASE',
         'DEFAULT_KNOWN_MODELS',
         'MODEL_PRESETS',
         'DEFAULT_CONFIG',
@@ -104,9 +105,15 @@ describe('ESM source modules', () => {
         'classify429Error',
         'parseRetryDelayMs',
       ],
+      './src/providers/nvidia-nim.js': [
+        'NVIDIA_NIM_PROVIDER_ID',
+        'extractNimResponseText',
+        'nvidiaNimProvider',
+      ],
       './src/providers/index.js': [
         'DEFAULT_PROVIDER_ID',
         'PROVIDERS',
+        'detectKeyProvider',
         'registerProvider',
         'getProvider',
         'listProviders',
@@ -168,6 +175,7 @@ describe('Metadata, Config, Quota & Cache', () => {
     assert.match(code, /@grant\s+GM_deleteValue/);
     assert.match(code, /@grant\s+GM_registerMenuCommand/);
     assert.match(code, /@connect\s+generativelanguage\.googleapis\.com/);
+    assert.match(code, /@connect\s+integrate\.api\.nvidia\.com/);
     assert.match(code, /@run-at\s+document-end/);
     assert.match(code, /@noframes/);
     assert.match(code, /@match\s+\*:\/\/\*\/\*/);
@@ -2230,5 +2238,131 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     assert.equal(reqLog[0].url, 'https://mock.example.com/v1/chat/completions');
     assert.equal(reqLog[0].headers.Authorization, 'Bearer sk-mock-only-key');
     assert.equal(reqLog[0].body.model, 'mock-fast');
+  });
+
+  it('supports NVIDIA NIM Nemotron 3.5 Super/Bolt Duo, Ultra 550B fallback, nvapi key detection, right-sized NIM batches & UI chips', async (t) => {
+    const { api, dom, setRequestHandler } = loadUserscriptInJsdom();
+
+    // 1. Key provider auto-detection (nvapi- -> nvidia-nim, AIza -> gemini)
+    const keys = api.parseApiKeys('Gem1: AIzaFakeGemKey1\nNim1: nvapi-FakeNimKey1');
+    assert.equal(keys[0].provider, 'gemini');
+    assert.equal(keys[1].provider, 'nvidia-nim');
+
+    // Verify DEFAULT_KNOWN_MODELS contextWindow & provider
+    const knownById = new Map(api.DEFAULT_KNOWN_MODELS.map((m) => [m.id, m]));
+    assert.equal(knownById.get('nvidia/nemotron-3.5-super-vl-120b-a12b').contextWindow, 1000000);
+    assert.equal(knownById.get('nvidia/nemotron-3.5-bolt-e4b').contextWindow, 64000);
+    assert.equal(knownById.get('nvidia/nemotron-3-ultra-550b-a55b').contextWindow, 1000000);
+
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({ apiKeys: keys, modelPreset: 'nim' });
+    const qs = new api.QuotaStore();
+    const sched = new api.KeyModelScheduler(cfgStore, qs);
+    const client = new api.TranslationClient(cfgStore, qs, sched);
+
+    const reqLog = [];
+    setRequestHandler((opts) => {
+      const body = JSON.parse(opts.data);
+      reqLog.push({ url: opts.url, headers: opts.headers, body });
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: {
+                content: `<think>brief internal thought</think>\`\`\`json\n{"translations":[{"id":0,"text":"नमस्ते:${body.model}"}]}\n\`\`\``,
+              },
+            },
+          ],
+        }),
+      });
+      return { abort() {} };
+    });
+
+    const r1 = await client.translateBatch([{ id: 1, text: 'Hello' }], 'Site');
+    const r2 = await client.translateBatch([{ id: 2, text: 'World' }], 'Site');
+    assert.equal(r1.get(1), 'नमस्ते:nvidia/nemotron-3.5-super-vl-120b-a12b');
+    assert.equal(r2.get(2), 'नमस्ते:nvidia/nemotron-3.5-bolt-e4b');
+
+    assert.equal(reqLog[0].url, 'https://integrate.api.nvidia.com/v1/chat/completions');
+    assert.equal(reqLog[0].headers.Authorization, 'Bearer nvapi-FakeNimKey1');
+    assert.equal(reqLog[0].body.response_format.type, 'json_object');
+    assert.equal(reqLog[0].body.chat_template_kwargs.enable_thinking, false);
+
+    // 2. Fallback to nvidia/nemotron-3-ultra-550b-a55b on 410/503
+    setRequestHandler((opts) => {
+      const body = JSON.parse(opts.data);
+      if (body.model !== 'nvidia/nemotron-3-ultra-550b-a55b') {
+        opts.onload({
+          status: 503,
+          responseText: JSON.stringify({ title: 'Overloaded' }),
+        });
+        return { abort() {} };
+      }
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: { content: JSON.stringify({ translations: [{ id: 0, text: 'अल्ट्रा' }] }) },
+            },
+          ],
+        }),
+      });
+      return { abort() {} };
+    });
+    const r3 = await client.translateBatch([{ id: 3, text: 'Fallback' }], 'Site');
+    assert.equal(r3.get(3), 'अल्ट्रा');
+
+    // 3. DomTranslator automatically caps NIM primary batches at 35 items while keeping Gemini at 250
+    const nimTranslator = new api.DomTranslator(
+      cfgStore,
+      new api.TranslationCache(() => 100),
+      client
+    );
+    nimTranslator.state = 'translating';
+    nimTranslator.pendingQueue = Array.from({ length: 80 }, (_, i) => ({
+      id: i + 1,
+      kind: 'text',
+      key: `n_${i}`,
+      text: `Line ${i + 1}`,
+    }));
+    const nimSizes = [];
+    nimTranslator._dispatchBatch = (batchGroups) => {
+      nimSizes.push(batchGroups.length);
+      nimTranslator.activeWorkers = 0;
+    };
+    while (nimTranslator.pendingQueue.length > 0) {
+      nimTranslator._drainQueue();
+    }
+    assert.deepEqual(nimSizes, [35, 35, 10]);
+
+    // 4. UI 1-tap NIM Duo / NIM Ultra chips & Keys Vault NIM badges
+    const fakeTranslator = { state: 'idle', toggle: () => {}, retranslate: () => {} };
+    const ui = new api.TranslatorUI(cfgStore, qs, new api.TranslationCache(() => 100), client, fakeTranslator);
+    ui.mount();
+    t.after(() => {
+      if (ui.hostObserver) ui.hostObserver.disconnect();
+      ui.dockPill();
+      if (ui.scrollFadeTimer) clearTimeout(ui.scrollFadeTimer);
+      dom.window.close();
+    });
+
+    ui.openDrawer('translate');
+    const sr = ui.shadow;
+    const statusChip = sr.querySelector('.gpt-status-chip');
+    const nimDuoChip = Array.from(sr.querySelectorAll('.gpt-chip')).find((b) => b.textContent === 'NIM Duo');
+    nimDuoChip.click();
+    assert.equal(cfgStore.get().modelPreset, 'nim');
+    assert.equal(statusChip.textContent, '2 keys · NIM Duo');
+    assert.equal(ui.uiModelSelect.value, 'preset:nim');
+
+    const nimUltraChip = Array.from(sr.querySelectorAll('.gpt-chip')).find((b) => b.textContent === 'NIM Ultra');
+    nimUltraChip.click();
+    assert.equal(cfgStore.get().modelPreset, 'single');
+    assert.equal(cfgStore.get().selectedModel, 'nvidia/nemotron-3-ultra-550b-a55b');
+    assert.equal(statusChip.textContent, '2 keys · Nemotron 3 Ultra 550B (NIM)');
   });
 });

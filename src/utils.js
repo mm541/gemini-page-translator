@@ -1,3 +1,5 @@
+import { detectKeyProvider } from './providers/index.js';
+
 export function fnv1a32(str, seed = 0x811c9dc5) {
   let h = seed >>> 0;
   for (let i = 0; i < str.length; i++) {
@@ -51,6 +53,7 @@ export function parseApiKeys(rawText) {
       id: deriveKeyId(key),
       key,
       label: label || `Key ${result.length + 1}`,
+      provider: detectKeyProvider(key),
     });
   }
   return result;

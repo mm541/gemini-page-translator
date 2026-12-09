@@ -1,4 +1,5 @@
 import { TARGET_LANGUAGES } from '../../constants.js';
+import { resolveModelProvider } from '../../providers/index.js';
 import { createSvgIcon } from '../icons.js';
 import { wrapSelect, createSwitch, createSegmentedControl, createGlassGroup } from '../primitives.js';
 
@@ -162,9 +163,11 @@ export function createTranslatePanel(ctx) {
 
   const quickChipsDef = [
     { label: 'Lite Duo', preset: 'lite' },
-    { label: '3.5 Lite', preset: 'single', model: 'gemini-3.5-flash-lite' },
     { label: '3.1 Lite', preset: 'single', model: 'gemini-3.1-flash-lite' },
-    { label: 'Quality', preset: 'quality' },
+    { label: 'NIM Duo', preset: 'nim' },
+    { label: 'NIM Super', preset: 'single', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b' },
+    { label: 'NIM Bolt', preset: 'single', model: 'nvidia/nemotron-3.5-bolt-e4b' },
+    { label: 'NIM Ultra', preset: 'single', model: 'nvidia/nemotron-3-ultra-550b-a55b' },
   ];
   const quickChipRow = document.createElement('div');
   quickChipRow.className = 'gpt-chip-row';
@@ -291,6 +294,7 @@ export function createTranslatePanel(ctx) {
     presetGroup.label = 'Smart Presets';
     for (const [id, label] of [
       ['lite', 'Flash-Lite Duo (3.5 ↔ 3.1)'],
+      ['nim', 'NVIDIA NIM Duo (Super ↔ Bolt)'],
       ['balanced', 'Balanced (3.5 Flash-Lite)'],
       ['quality', 'Quality Cascade'],
       ['custom', 'Custom Chain'],
@@ -306,7 +310,10 @@ export function createTranslatePanel(ctx) {
     for (const m of knownModels) {
       const opt = document.createElement('option');
       opt.value = `model:${m.id}`;
-      opt.textContent = `${m.name || m.id} (${m.defaultRpd || '?'}/d)`;
+      const isNim = resolveModelProvider(m.id, knownModels) === 'nvidia-nim';
+      opt.textContent = isNim
+        ? `${m.name || m.id} (~40 RPM)`
+        : `${m.name || m.id} (${m.defaultRpd || '?'}/d)`;
       singleGroup.appendChild(opt);
     }
     if (cfg.selectedModel && !knownModels.some((m) => m.id === cfg.selectedModel)) {
@@ -329,7 +336,12 @@ export function createTranslatePanel(ctx) {
     const tiers = configStore.getActiveModelTiers();
     const chain = configStore.getActiveModelChain();
     const activeMeta = (cfg.knownModels || []).find((m) => m.id === chain[0]);
-    const rpdHint = activeMeta && activeMeta.defaultRpd ? ` · ${activeMeta.defaultRpd}/day` : '';
+    const isSingleNim = chain[0] && resolveModelProvider(chain[0], cfg.knownModels) === 'nvidia-nim';
+    const rpdHint = isSingleNim
+      ? ' · ~40 RPM'
+      : activeMeta && activeMeta.defaultRpd
+        ? ` · ${activeMeta.defaultRpd}/day`
+        : '';
     if (tiers[0] && tiers[0].mode === 'alternate' && tiers.length > 1) {
       uiPresetHint.textContent = `Alternates: ${tiers[0].models.join(' ↔ ')} · fallback: ${tiers[1].models.join(' ↔ ')}`;
     } else if (tiers[0] && tiers[0].mode === 'alternate') {

@@ -148,7 +148,9 @@ export class TranslationClient {
       const slot = this.scheduler.acquireSlot(attemptedPairs, rpmWaitPairs);
       if (slot.error) {
         if (slot.error === 'NO_KEYS') {
-          throw new Error('No Gemini API keys configured.');
+          throw new Error(
+            'No API key configured for the selected model provider. Add a Gemini (AIza...) or NVIDIA NIM (nvapi-...) key in Settings.'
+          );
         }
         if (lastFailureReason) {
           throw new Error(lastFailureReason);

@@ -12,7 +12,7 @@ import {
   gmSet,
   gmDelete,
 } from './utils.js';
-import { DEFAULT_PROVIDER_ID } from './providers/index.js';
+import { DEFAULT_PROVIDER_ID, detectKeyProvider } from './providers/index.js';
 
 export class ConfigStore {
   constructor() {
@@ -58,7 +58,7 @@ export class ConfigStore {
           id: k.id || deriveKeyId(cleanKey),
           key: cleanKey,
           label: (k.label && String(k.label).trim()) || `Key ${idx + 1}`,
-          provider: (k.provider && String(k.provider).trim()) || DEFAULT_PROVIDER_ID,
+          provider: (k.provider && String(k.provider).trim()) || detectKeyProvider(cleanKey),
         };
       });
 
@@ -94,7 +94,7 @@ export class ConfigStore {
     if (merged.modelPreset === 'gemma') {
       merged.modelPreset = 'lite';
     }
-    if (!['lite', 'balanced', 'quality', 'single', 'custom'].includes(merged.modelPreset)) {
+    if (!['lite', 'nim', 'balanced', 'quality', 'single', 'custom'].includes(merged.modelPreset)) {
       merged.modelPreset = 'balanced';
     }
     if (
@@ -164,6 +164,20 @@ export class ConfigStore {
           mode: 'alternate',
           poolKey: 'preset:lite:primary',
           models: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
+        },
+      ];
+    }
+    if (this.config.modelPreset === 'nim') {
+      return [
+        {
+          mode: 'alternate',
+          poolKey: 'preset:nim:primary',
+          models: ['nvidia/nemotron-3.5-super-vl-120b-a12b', 'nvidia/nemotron-3.5-bolt-e4b'],
+        },
+        {
+          mode: 'waterfall',
+          poolKey: 'preset:nim:fallback',
+          models: ['nvidia/nemotron-3-ultra-550b-a55b'],
         },
       ];
     }

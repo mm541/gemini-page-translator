@@ -399,6 +399,7 @@ export class TranslatorUI {
     if (this.uiStatusChip) {
       const presetNames = {
         lite: 'Lite Duo',
+        nim: 'NIM Duo',
         balanced: 'Balanced',
         quality: 'Quality',
         custom: cfg.modelRotation === 'alternate' ? 'Custom Alt' : 'Custom',

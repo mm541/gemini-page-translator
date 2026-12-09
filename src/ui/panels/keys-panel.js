@@ -1,4 +1,5 @@
 import { DEFAULT_KNOWN_MODELS } from '../../constants.js';
+import { DEFAULT_PROVIDER_ID, resolveModelProvider } from '../../providers/index.js';
 import { maskKey, parseApiKeys, formatApiKeysText } from '../../utils.js';
 import { createSvgIcon } from '../icons.js';
 import { wrapSelect, createSwitch, createGlassGroup } from '../primitives.js';
@@ -18,11 +19,11 @@ export function createKeysPanel(ctx) {
   const keyHint = document.createElement('div');
   keyHint.className = 'gpt-hint';
   keyHint.textContent =
-    'One key per line: "Label: AIza..." or bare keys. Separate Google projects multiply daily quota.';
+    'One key per line: "Label: AIza..." (Gemini) or "Label: nvapi-..." (NVIDIA NIM). Providers are auto-detected.';
 
   const uiKeysTextarea = document.createElement('textarea');
   uiKeysTextarea.className = 'gpt-textarea';
-  uiKeysTextarea.placeholder = 'Account1: AIzaSy...\nAccount2: AIzaSy...';
+  uiKeysTextarea.placeholder = 'Gemini1: AIzaSy...\nNvidia1: nvapi-...';
 
   const keyBtns = document.createElement('div');
   keyBtns.className = 'gpt-btn-row';
@@ -50,7 +51,7 @@ export function createKeysPanel(ctx) {
   keyBtns.append(saveKeysBtn, resetQuotaBtn);
 
   const vaultGroup = createGlassGroup(
-    'Gemini API Key Vault',
+    'API Key Vault (Gemini & NVIDIA NIM)',
     [summaryBar, keyHint, uiKeysTextarea, keyBtns],
     { icon: 'key' }
   );
@@ -88,18 +89,27 @@ export function createKeysPanel(ctx) {
     fetchModelsBtn.disabled = true;
     fetchLabel.nodeValue = 'Fetching...';
     try {
-      const models = await client.fetchAvailableModels(keys[0].key);
-      const merged = [...DEFAULT_KNOWN_MODELS];
+      const merged = DEFAULT_KNOWN_MODELS.map((m) => ({ ...m }));
       const seen = new Set(merged.map((m) => m.id));
-      for (const m of models) {
-        if (!seen.has(m.id)) {
-          seen.add(m.id);
-          merged.push(m);
+      const firstKeyByProvider = new Map();
+      for (const k of keys) {
+        const pid = k.provider || DEFAULT_PROVIDER_ID;
+        if (!firstKeyByProvider.has(pid)) firstKeyByProvider.set(pid, k.key);
+      }
+      let totalFound = 0;
+      for (const [providerId, apiKey] of firstKeyByProvider.entries()) {
+        const models = await client.fetchAvailableModels(apiKey, providerId);
+        totalFound += models.length;
+        for (const m of models) {
+          if (!seen.has(m.id)) {
+            seen.add(m.id);
+            merged.push(m);
+          }
         }
       }
       configStore.save({ knownModels: merged });
       onRefreshState();
-      onToast(`Found ${models.length} Gemini models.`);
+      onToast(`Found ${totalFound} model(s).`);
     } catch (err) {
       onToast(`Model fetch failed: ${err.message}`, 'error');
     } finally {
@@ -156,18 +166,29 @@ export function createKeysPanel(ctx) {
 
     const tiers = configStore.getActiveModelTiers();
     const primaryTier = tiers[0];
-    if (primaryTier && primaryTier.mode === 'alternate' && primaryTier.models.length > 1) {
+    const primaryModels = (primaryTier && primaryTier.models) || [];
+    const isNimPrimary =
+      primaryModels.length > 0 &&
+      primaryModels.every((id) => resolveModelProvider(id, cfg.knownModels) === 'nvidia-nim');
+    const matchingPrimaryKeys = cfg.apiKeys.filter((k) =>
+      primaryModels.some((id) => resolveModelProvider(id, cfg.knownModels) === (k.provider || DEFAULT_PROVIDER_ID))
+    );
+
+    if (isNimPrimary) {
+      summaryLeft.textContent = `${matchingPrimaryKeys.length} NIM key(s) · ${primaryTier.mode === 'alternate' ? `Alternating (${primaryModels.length} models)` : primaryModels[0]}`;
+      summaryRight.textContent = `~${matchingPrimaryKeys.length * 40} RPM`;
+    } else if (primaryTier && primaryTier.mode === 'alternate' && primaryTier.models.length > 1) {
       const tierRpd = primaryTier.models.reduce((sum, id) => {
         const meta = (cfg.knownModels || []).find((m) => m.id === id);
         return sum + ((meta && meta.defaultRpd) || 20);
       }, 0);
-      summaryLeft.textContent = `${cfg.apiKeys.length} active key(s) · Alternating (${primaryTier.models.length} models)`;
-      summaryRight.textContent = `${cfg.apiKeys.length * tierRpd} req/day`;
+      summaryLeft.textContent = `${matchingPrimaryKeys.length} active key(s) · Alternating (${primaryTier.models.length} models)`;
+      summaryRight.textContent = `${matchingPrimaryKeys.length * tierRpd} req/day`;
     } else {
       const primaryModelMeta = (cfg.knownModels || []).find((m) => m.id === chain[0]);
       const baseRpd = (primaryModelMeta && primaryModelMeta.defaultRpd) || 20;
-      summaryLeft.textContent = `${cfg.apiKeys.length} active key(s) · Primary: ${chain[0] || '-'}`;
-      summaryRight.textContent = `${cfg.apiKeys.length * baseRpd} req/day`;
+      summaryLeft.textContent = `${matchingPrimaryKeys.length} active key(s) · Primary: ${chain[0] || '-'}`;
+      summaryRight.textContent = `${matchingPrimaryKeys.length * baseRpd} req/day`;
     }
 
     if (cfg.apiKeys.length === 0) {
@@ -175,26 +196,45 @@ export function createKeysPanel(ctx) {
       empty.className = 'gpt-card';
       const emptyHint = document.createElement('div');
       emptyHint.className = 'gpt-hint';
-      emptyHint.textContent = 'No API keys saved yet. Paste one above to enable translation.';
+      emptyHint.textContent = 'No API keys saved yet. Paste a Gemini or NVIDIA NIM key above.';
       empty.appendChild(emptyHint);
       uiQuotaList.appendChild(empty);
       return;
     }
 
     for (const k of cfg.apiKeys) {
+      const keyProvider = k.provider || DEFAULT_PROVIDER_ID;
       const card = document.createElement('div');
       card.className = 'gpt-card';
       const top = document.createElement('div');
       top.className = 'gpt-row-inline';
+      const nameWrap = document.createElement('div');
+      nameWrap.style.display = 'flex';
+      nameWrap.style.alignItems = 'center';
+      nameWrap.style.gap = '6px';
       const name = document.createElement('strong');
       name.textContent = k.label;
+      const provBadge = document.createElement('span');
+      provBadge.className = 'gpt-badge';
+      provBadge.textContent = keyProvider === 'nvidia-nim' ? 'NIM' : 'Gemini';
+      nameWrap.append(name, provBadge);
       const keyPill = document.createElement('span');
       keyPill.className = 'gpt-key-pill';
       keyPill.textContent = maskKey(k.key);
-      top.append(name, keyPill);
+      top.append(nameWrap, keyPill);
       card.appendChild(top);
 
-      for (const modelId of chain) {
+      const matchingModels = chain.filter(
+        (id) => resolveModelProvider(id, cfg.knownModels) === keyProvider
+      );
+      if (matchingModels.length === 0) {
+        const standby = document.createElement('div');
+        standby.className = 'gpt-hint';
+        standby.textContent = 'Standby (used when switching to matching provider models).';
+        card.appendChild(standby);
+      }
+
+      for (const modelId of matchingModels) {
         const stat = quotaStore.getStat(k.id, modelId);
         const meta = (cfg.knownModels || []).find((m) => m.id === modelId);
         const rpdLimit = (meta && meta.defaultRpd) || 20;
@@ -205,11 +245,17 @@ export function createKeysPanel(ctx) {
         const row = document.createElement('div');
         row.className = 'gpt-row-inline';
         const mSpan = document.createElement('span');
-        mSpan.textContent = `${modelId}: ${stat.requestsToday}/${rpdLimit} req`;
+        mSpan.textContent =
+          keyProvider === 'nvidia-nim'
+            ? `${modelId}: ${stat.requestsToday} req (~40 RPM)`
+            : `${modelId}: ${stat.requestsToday}/${rpdLimit} req`;
 
         const badge = document.createElement('span');
         let fillTone = 'ok';
-        let fillPct = Math.min(100, Math.round((stat.requestsToday / rpdLimit) * 100));
+        let fillPct =
+          keyProvider === 'nvidia-nim'
+            ? Math.min(100, Math.round((stat.requestsToday / 200) * 100))
+            : Math.min(100, Math.round((stat.requestsToday / rpdLimit) * 100));
 
         if (stat.invalid) {
           badge.className = 'gpt-badge err';
