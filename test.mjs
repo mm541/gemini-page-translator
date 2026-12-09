@@ -2240,7 +2240,7 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     assert.equal(reqLog[0].body.model, 'mock-fast');
   });
 
-  it('supports NVIDIA NIM Nemotron 3.5 Super/Bolt Duo, Ultra 550B fallback, nvapi key detection, right-sized NIM batches & UI chips', async (t) => {
+  it('supports NVIDIA NIM Nemotron 3.5 Super/Bolt Duo, Ultra 550B fallback, nvapi key detection, user-controlled NIM batches & UI chips', async (t) => {
     const { api, dom, setRequestHandler } = loadUserscriptInJsdom();
 
     // 1. Key provider auto-detection (nvapi- -> nvidia-nim, AIza -> gemini)
@@ -2316,28 +2316,44 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     const r3 = await client.translateBatch([{ id: 3, text: 'Fallback' }], 'Site');
     assert.equal(r3.get(3), 'अल्ट्रा');
 
-    // 3. DomTranslator automatically caps NIM primary batches at 35 items while keeping Gemini at 250
+    // 3. DomTranslator respects user's exact batchMaxItems & batchMaxChars without hidden NIM clamps
+    const makeItems = () =>
+      Array.from({ length: 80 }, (_, i) => ({
+        id: i + 1,
+        kind: 'text',
+        key: `n_${i}`,
+        text: `Line ${i + 1}`,
+      }));
+
     const nimTranslator = new api.DomTranslator(
       cfgStore,
       new api.TranslationCache(() => 100),
       client
     );
     nimTranslator.state = 'translating';
-    nimTranslator.pendingQueue = Array.from({ length: 80 }, (_, i) => ({
-      id: i + 1,
-      kind: 'text',
-      key: `n_${i}`,
-      text: `Line ${i + 1}`,
-    }));
-    const nimSizes = [];
+    nimTranslator.pendingQueue = makeItems();
+    const defaultSizes = [];
     nimTranslator._dispatchBatch = (batchGroups) => {
-      nimSizes.push(batchGroups.length);
+      defaultSizes.push(batchGroups.length);
       nimTranslator.activeWorkers = 0;
     };
     while (nimTranslator.pendingQueue.length > 0) {
       nimTranslator._drainQueue();
     }
-    assert.deepEqual(nimSizes, [35, 35, 10]);
+    assert.deepEqual(defaultSizes, [80]);
+
+    cfgStore.save({ batchMaxItems: 30 });
+    nimTranslator.pendingQueue = makeItems();
+    const customSizes = [];
+    nimTranslator._dispatchBatch = (batchGroups) => {
+      customSizes.push(batchGroups.length);
+      nimTranslator.activeWorkers = 0;
+    };
+    while (nimTranslator.pendingQueue.length > 0) {
+      nimTranslator._drainQueue();
+    }
+    assert.deepEqual(customSizes, [30, 30, 20]);
+    cfgStore.save({ batchMaxItems: 250 });
 
     // 4. UI 1-tap NIM Duo / NIM Ultra chips & Keys Vault NIM badges
     const fakeTranslator = { state: 'idle', toggle: () => {}, retranslate: () => {} };

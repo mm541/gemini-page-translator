@@ -204,7 +204,12 @@ export class TranslationClient {
         (cfg.apiKeys.length || 1) * this.configStore.getActiveModelChain().length
       );
       const hasFallback = attemptedPairs.size + 1 < totalPairs;
-      const requestTimeoutMs = hasFallback ? 25000 : 45000;
+      const requestTimeoutMs =
+        providerId === 'nvidia-nim'
+          ? Math.max(hasFallback ? 45000 : 75000, Math.min(120000, wireItems.length * 1000))
+          : hasFallback
+            ? 25000
+            : 45000;
 
       try {
         const systemInstruction = this._buildSystemInstruction(

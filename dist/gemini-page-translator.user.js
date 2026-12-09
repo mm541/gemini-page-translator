@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.6.0
+// @version      1.6.1
 // @description  Whole-page structure-preserving translator powered by Gemini (Flash-Lite Duo 3.5 & 3.1, 3.8 Flash, 4 Hydrogen) & NVIDIA NIM (Nemotron 3.5 Super/Bolt Duo, 3 Ultra 550B) with multi-key rotation and mobile Liquid Glass UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -1720,7 +1720,7 @@ ${userPayloadText}` : userPayloadText
           (cfg.apiKeys.length || 1) * this.configStore.getActiveModelChain().length
         );
         const hasFallback = attemptedPairs.size + 1 < totalPairs;
-        const requestTimeoutMs = hasFallback ? 25e3 : 45e3;
+        const requestTimeoutMs = providerId === "nvidia-nim" ? Math.max(hasFallback ? 45e3 : 75e3, Math.min(12e4, wireItems.length * 1e3)) : hasFallback ? 25e3 : 45e3;
         try {
           const systemInstruction = this._buildSystemInstruction(
             cfg.targetLang,
@@ -3876,10 +3876,6 @@ ${userPayloadText}` : userPayloadText
       }
       const tiers = typeof this.configStore.getActiveModelTiers === "function" ? this.configStore.getActiveModelTiers() : [];
       const primaryPoolSize = tiers[0] && tiers[0].mode === "alternate" ? Math.max(1, tiers[0].models.length) : 1;
-      const primaryModels = tiers[0] && tiers[0].models || [];
-      const isNimPrimary = primaryModels.length > 0 && primaryModels.every((m) => resolveModelProvider(m, cfg.knownModels) === "nvidia-nim");
-      const effectiveMaxItems = isNimPrimary ? Math.min(cfg.batchMaxItems, 35) : cfg.batchMaxItems;
-      const effectiveMaxChars = isNimPrimary ? Math.min(cfg.batchMaxChars, 4500) : cfg.batchMaxChars;
       const maxConcurrency = Math.min(
         cfg.concurrency,
         Math.max(1, cfg.apiKeys.length * primaryPoolSize)
@@ -3888,10 +3884,10 @@ ${userPayloadText}` : userPayloadText
       while (this.activeWorkers < maxConcurrency && groupOffset < orderedGroups.length) {
         const batchGroups = [];
         let chars = 0;
-        while (groupOffset < orderedGroups.length && batchGroups.length < effectiveMaxItems) {
+        while (groupOffset < orderedGroups.length && batchGroups.length < cfg.batchMaxItems) {
           const g = orderedGroups[groupOffset];
           const gLen = (g.text || "").length;
-          if (batchGroups.length > 0 && chars + gLen > effectiveMaxChars) break;
+          if (batchGroups.length > 0 && chars + gLen > cfg.batchMaxChars) break;
           batchGroups.push(g);
           chars += gLen;
           groupOffset += 1;
