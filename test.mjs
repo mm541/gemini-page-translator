@@ -2913,7 +2913,8 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
       doneResolve = r;
     });
 
-    const translator = new api.DomTranslator(cfgStore, new api.TranslationCache(() => 100), client, {
+    const cache = new api.TranslationCache(() => 100);
+    const translator = new api.DomTranslator(cfgStore, cache, client, {
       onStateChange: (s) => {
         if (s === 'translated') doneResolve();
       },
@@ -2994,7 +2995,7 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     assert.equal(commentPopup.querySelector('.quoted').textContent, 'First paragraph');
     assert.equal(apiCallCount, 1, 'Restoring re-rendered & quoted Chinese text must use 0 extra API calls');
 
-    // 4. Bilingual mode: removing data-gpt-bilingual span restores it; showOriginal() stays reverted
+    // 4. Bilingual mode: removing data-gpt-bilingual span restores it; Flush Cache vs Clear Page stay independent
     cfgStore.save({ displayMode: 'bilingual' });
     translator.showOriginal();
     translator.showTranslated();
@@ -3007,8 +3008,33 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     assert.ok(restoredBiSpan, 'Stripped bilingual translation span must auto-restore');
     assert.equal(apiCallCount, 1);
 
-    translator.showOriginal();
+    const ui = new api.TranslatorUI(cfgStore, qs, cache, client, translator);
+    ui.mount();
+    t.after(() => {
+      if (ui.hostObserver) ui.hostObserver.disconnect();
+      ui.dockPill();
+      if (ui.scrollFadeTimer) clearTimeout(ui.scrollFadeTimer);
+    });
+    ui.openDrawer('translate');
+
+    cache.set('English', 'natural', 'cached-chapter-line', 'Translated cached line');
+    assert.equal(cache.size(), 1);
+    const flushBtn = ui.shadow.querySelector('[data-action="flush-cache"]');
+    const clearPageBtn = ui.shadow.querySelector('[data-action="clear-session"]');
+    assert.ok(flushBtn);
+    assert.ok(clearPageBtn);
+
+    flushBtn.click();
+    assert.equal(cache.size(), 0, 'Flush Cache must wipe persistent cache only');
+    assert.ok(translator.sessionTranslations.size > 0, 'Flush Cache must keep active page session intact');
+    assert.ok(p1.querySelector('[data-gpt-bilingual="1"]'), 'Flush Cache must not revert translated page');
+
+    cache.set('English', 'natural', 'cached-chapter-line', 'Translated cached line');
+    clearPageBtn.click();
     await new Promise((r) => setTimeout(r, 95));
+    assert.equal(translator.sessionTranslations.size, 0, 'Clear Page must clear in-memory session');
+    assert.equal(translator.state, 'idle', 'Clear Page must reset translator state to idle');
+    assert.equal(cache.size(), 1, 'Clear Page must not wipe persistent disk cache');
     assert.equal(p1.querySelector('[data-gpt-bilingual="1"]'), null);
     assert.equal(p1.firstChild.nodeValue.trim(), '第二段话');
     assert.equal(replacementP.textContent, '第一段话');

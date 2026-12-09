@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.7.5
+// @version      1.7.6
 // @description  Whole-page structure-preserving translator powered by Gemini (Flash-Lite Duo 3.5 & 3.1, 3.8 Flash, 4 Hydrogen) & NVIDIA NIM (Nemotron 3.5 Super/Bolt Duo, 3 Ultra 550B) with multi-key rotation and mobile Liquid Glass UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -3963,7 +3963,7 @@ ${userPayloadText}` : userPayloadText
         this.showTranslated();
       }
     }
-    retranslate() {
+    clearSession() {
       this.showOriginal();
       this._teardownObservers();
       if (this.abortController) {
@@ -3979,6 +3979,9 @@ ${userPayloadText}` : userPayloadText
       this.textRawTranslations = /* @__PURE__ */ new WeakMap();
       this.textBilingualNodes = /* @__PURE__ */ new WeakMap();
       this.attrTranslations = /* @__PURE__ */ new WeakMap();
+      this.trackedBlocks.clear();
+      this.trackedTextNodes.clear();
+      this.trackedAttrItems = [];
       this.translatedDocTitle = null;
       this.unitByKey.clear();
       this.sessionTranslations.clear();
@@ -3991,7 +3994,13 @@ ${userPayloadText}` : userPayloadText
       this.appliedUnitsCount = 0;
       this.hadBatchError = false;
       this.lastErrorMsg = "";
+      this.bypassCacheForRun = false;
       this.state = "idle";
+      this._emitState();
+      this._emitProgress();
+    }
+    retranslate() {
+      this.clearSession();
       this.start({ bypassCache: true });
     }
     stopAndShowOriginal() {
@@ -6927,7 +6936,21 @@ ${userPayloadText}` : userPayloadText
       onRefreshState();
       if (typeof onToast === "function") onToast("Translation cache flushed.");
     });
-    utilRow.appendChild(uiFlushCacheBtn);
+    const uiClearSessionBtn = document.createElement("button");
+    uiClearSessionBtn.type = "button";
+    uiClearSessionBtn.className = "gpt-btn sm";
+    uiClearSessionBtn.style.flex = "1";
+    uiClearSessionBtn.dataset.action = "clear-session";
+    const clearSessionLabel = document.createTextNode("Clear Page");
+    uiClearSessionBtn.append(createSvgIcon("close", 13), clearSessionLabel);
+    uiClearSessionBtn.addEventListener("click", () => {
+      if (translator && typeof translator.clearSession === "function") {
+        translator.clearSession();
+      }
+      onRefreshState();
+      if (typeof onToast === "function") onToast("Page session cleared.");
+    });
+    utilRow.append(uiFlushCacheBtn, uiClearSessionBtn);
     heroCard.append(heroStatus, actionRow, utilRow);
     const langRow = document.createElement("div");
     langRow.className = "gpt-group-row";
@@ -7174,6 +7197,8 @@ ${userPayloadText}` : userPayloadText
       uiCustomPrompt.value = cfg.customPrompt || "";
       const cacheCount = cache && typeof cache.size === "function" ? cache.size() : 0;
       flushCacheLabel.nodeValue = cacheCount > 0 ? `Flush Cache (${cacheCount})` : "Flush Cache";
+      const sessionCount = translator && translator.sessionTranslations ? translator.sessionTranslations.size : 0;
+      clearSessionLabel.nodeValue = sessionCount > 0 ? `Clear Page (${sessionCount})` : "Clear Page";
       const host = location.hostname;
       autoHostSw.chk.checked = cfg.autoTranslateHosts.includes(host);
       hidePillSw.chk.checked = cfg.hiddenPillHosts.includes(host);
@@ -7184,6 +7209,7 @@ ${userPayloadText}` : userPayloadText
         uiPrimaryBtn,
         uiRetranslateBtn,
         uiFlushCacheBtn,
+        uiClearSessionBtn,
         uiAutoHostChk: autoHostSw.chk,
         uiHidePillChk: hidePillSw.chk,
         uiModeBtns: modeCtrl.buttons,

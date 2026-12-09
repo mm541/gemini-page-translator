@@ -66,7 +66,22 @@ export function createTranslatePanel(ctx) {
     onRefreshState();
     if (typeof onToast === 'function') onToast('Translation cache flushed.');
   });
-  utilRow.appendChild(uiFlushCacheBtn);
+
+  const uiClearSessionBtn = document.createElement('button');
+  uiClearSessionBtn.type = 'button';
+  uiClearSessionBtn.className = 'gpt-btn sm';
+  uiClearSessionBtn.style.flex = '1';
+  uiClearSessionBtn.dataset.action = 'clear-session';
+  const clearSessionLabel = document.createTextNode('Clear Page');
+  uiClearSessionBtn.append(createSvgIcon('close', 13), clearSessionLabel);
+  uiClearSessionBtn.addEventListener('click', () => {
+    if (translator && typeof translator.clearSession === 'function') {
+      translator.clearSession();
+    }
+    onRefreshState();
+    if (typeof onToast === 'function') onToast('Page session cleared.');
+  });
+  utilRow.append(uiFlushCacheBtn, uiClearSessionBtn);
 
   heroCard.append(heroStatus, actionRow, utilRow);
 
@@ -354,6 +369,9 @@ export function createTranslatePanel(ctx) {
 
     const cacheCount = cache && typeof cache.size === 'function' ? cache.size() : 0;
     flushCacheLabel.nodeValue = cacheCount > 0 ? `Flush Cache (${cacheCount})` : 'Flush Cache';
+    const sessionCount =
+      translator && translator.sessionTranslations ? translator.sessionTranslations.size : 0;
+    clearSessionLabel.nodeValue = sessionCount > 0 ? `Clear Page (${sessionCount})` : 'Clear Page';
 
     const host = location.hostname;
     autoHostSw.chk.checked = cfg.autoTranslateHosts.includes(host);
@@ -366,6 +384,7 @@ export function createTranslatePanel(ctx) {
       uiPrimaryBtn,
       uiRetranslateBtn,
       uiFlushCacheBtn,
+      uiClearSessionBtn,
       uiAutoHostChk: autoHostSw.chk,
       uiHidePillChk: hidePillSw.chk,
       uiModeBtns: modeCtrl.buttons,

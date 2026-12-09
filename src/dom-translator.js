@@ -129,7 +129,7 @@ export class DomTranslator {
     }
   }
 
-  retranslate() {
+  clearSession() {
     this.showOriginal();
     this._teardownObservers();
     if (this.abortController) {
@@ -145,6 +145,9 @@ export class DomTranslator {
     this.textRawTranslations = new WeakMap();
     this.textBilingualNodes = new WeakMap();
     this.attrTranslations = new WeakMap();
+    this.trackedBlocks.clear();
+    this.trackedTextNodes.clear();
+    this.trackedAttrItems = [];
     this.translatedDocTitle = null;
     this.unitByKey.clear();
     this.sessionTranslations.clear();
@@ -157,7 +160,14 @@ export class DomTranslator {
     this.appliedUnitsCount = 0;
     this.hadBatchError = false;
     this.lastErrorMsg = '';
+    this.bypassCacheForRun = false;
     this.state = 'idle';
+    this._emitState();
+    this._emitProgress();
+  }
+
+  retranslate() {
+    this.clearSession();
     this.start({ bypassCache: true });
   }
 
