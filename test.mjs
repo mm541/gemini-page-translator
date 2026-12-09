@@ -2889,4 +2889,128 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
       globalThis.GM_xmlhttpRequest = prevGM;
     }
   });
+
+  it('preserves translated text when Chinese novel comment popups re-render DOM (0 extra API calls)', async (t) => {
+    const { api, dom, document, setRequestHandler } = loadUserscriptInJsdom(
+      '<!doctype html><html><body><div id="chapter"><p id="p0">第一段话</p><p id="p1">第二段话 <span class="comment-btn">12</span></p></div></body></html>'
+    );
+    t.after(() => dom.window.close());
+
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({
+      apiKeys: api.parseApiKeys('K1: AIzaPreserveTestKey1'),
+      targetLang: 'English',
+      observeDynamic: false,
+      enableCache: false,
+    });
+    const qs = new api.QuotaStore();
+    const sched = new api.KeyModelScheduler(cfgStore, qs);
+    const client = new api.TranslationClient(cfgStore, qs, sched);
+
+    let apiCallCount = 0;
+    let doneResolve;
+    const donePromise = new Promise((r) => {
+      doneResolve = r;
+    });
+
+    const translator = new api.DomTranslator(cfgStore, new api.TranslationCache(() => 100), client, {
+      onStateChange: (s) => {
+        if (s === 'translated') doneResolve();
+      },
+    });
+    t.after(() => translator.showOriginal());
+
+    setRequestHandler((opts) => {
+      apiCallCount += 1;
+      const body = JSON.parse(opts.data);
+      const sent = JSON.parse(body.contents[0].parts[0].text).items;
+      const translations = sent.map((it) => ({
+        id: it.id,
+        text: it.text.includes('第一段话')
+          ? 'First paragraph'
+          : it.text.replace('第二段话', 'Second paragraph'),
+      }));
+      setTimeout(() => {
+        opts.onload({
+          status: 200,
+          responseText: JSON.stringify({
+            candidates: [
+              { content: { parts: [{ text: JSON.stringify({ translations }) }] }, finishReason: 'STOP' },
+            ],
+          }),
+        });
+      }, 5);
+      return { abort() {} };
+    });
+
+    translator.start();
+    await donePromise;
+
+    assert.equal(apiCallCount, 1);
+    assert.equal(document.getElementById('p0').textContent, 'First paragraph');
+    assert.equal(document.getElementById('p1').firstChild.nodeValue.trim(), 'Second paragraph');
+
+    // 1. In-place characterData revert on plain paragraph text node
+    const p0 = document.getElementById('p0');
+    p0.firstChild.nodeValue = '第一段话';
+    await new Promise((r) => setTimeout(r, 95));
+    assert.equal(p0.textContent, 'First paragraph');
+    assert.equal(apiCallCount, 1);
+
+    // 2. Framework re-renders p1 children when clicking paragraph comment icon (preserving live listener)
+    const p1 = document.getElementById('p1');
+    p1.textContent = '';
+    p1.appendChild(document.createTextNode('第二段话 '));
+    const liveBadge = document.createElement('span');
+    liveBadge.className = 'comment-btn active';
+    liveBadge.textContent = '12';
+    let badgeClicked = 0;
+    liveBadge.addEventListener('click', () => {
+      badgeClicked += 1;
+    });
+    p1.appendChild(liveBadge);
+
+    await new Promise((r) => setTimeout(r, 95));
+    assert.equal(p1.firstChild.nodeValue.trim(), 'Second paragraph');
+    assert.equal(p1.contains(liveBadge), true, 'Re-rendered inline badge element must stay live');
+    liveBadge.click();
+    assert.equal(badgeClicked, 1);
+    assert.equal(apiCallCount, 1);
+
+    // 3. Brand-new <p> replacement + newly mounted comment modal quoting the Chinese line
+    const chapter = document.getElementById('chapter');
+    const replacementP = document.createElement('p');
+    replacementP.id = 'p0-rerendered';
+    replacementP.textContent = '第一段话';
+    chapter.replaceChild(replacementP, p0);
+
+    const commentPopup = document.createElement('div');
+    commentPopup.className = 'comment-popup';
+    commentPopup.innerHTML = '<p class="quoted">第一段话</p><div class="comment">Good chapter!</div>';
+    document.body.appendChild(commentPopup);
+
+    await new Promise((r) => setTimeout(r, 95));
+    assert.equal(replacementP.textContent, 'First paragraph');
+    assert.equal(commentPopup.querySelector('.quoted').textContent, 'First paragraph');
+    assert.equal(apiCallCount, 1, 'Restoring re-rendered & quoted Chinese text must use 0 extra API calls');
+
+    // 4. Bilingual mode: removing data-gpt-bilingual span restores it; showOriginal() stays reverted
+    cfgStore.save({ displayMode: 'bilingual' });
+    translator.showOriginal();
+    translator.showTranslated();
+    const biSpan = p1.querySelector('[data-gpt-bilingual="1"]');
+    assert.ok(biSpan);
+    biSpan.remove();
+
+    await new Promise((r) => setTimeout(r, 95));
+    const restoredBiSpan = p1.querySelector('[data-gpt-bilingual="1"]');
+    assert.ok(restoredBiSpan, 'Stripped bilingual translation span must auto-restore');
+    assert.equal(apiCallCount, 1);
+
+    translator.showOriginal();
+    await new Promise((r) => setTimeout(r, 95));
+    assert.equal(p1.querySelector('[data-gpt-bilingual="1"]'), null);
+    assert.equal(p1.firstChild.nodeValue.trim(), '第二段话');
+    assert.equal(replacementP.textContent, '第一段话');
+  });
 });
