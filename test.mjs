@@ -2574,4 +2574,117 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
       [102, 'NIM-1'],
     ]);
   });
+
+  it('gmRequestPromise uses responseType: "stream" + onloadstart getReader() for live MV3 SSE chunks', async (t) => {
+    const encoder = new TextEncoder();
+    const { api, dom, setRequestHandler } = loadUserscriptInJsdom(
+      '<!doctype html><html><body><p>Hello</p></body></html>'
+    );
+    t.after(() => dom.window.close());
+
+    const seenGmOpts = [];
+    const emittedItemsBeforeEnd = [];
+    let resolvedEarly = false;
+
+    setRequestHandler((opts) => {
+      seenGmOpts.push(opts);
+      const sseChunks = [
+        'data: {"choices":[{"delta":{"content":"{\\"translations\\":[{\\"id\\":0,\\"text\\":\\"NIM-live-0\\"},"}}]}\n\n',
+        'data: {"choices":[{"delta":{"content":"{\\"id\\":1,\\"text\\":\\"NIM-live-1\\"}]}"}}]}\n\n',
+        'data: [DONE]\n\n',
+      ];
+      let idx = 0;
+      let finishStream = null;
+
+      const pullChunk = () =>
+        new Promise((resolve) => {
+          if (idx < sseChunks.length) {
+            const value = encoder.encode(sseChunks[idx++]);
+            setTimeout(() => resolve({ done: false, value }), 5);
+          } else {
+            finishStream = resolve;
+          }
+        });
+
+      setTimeout(() => {
+        opts.onloadstart?.({
+          status: 200,
+          responseHeaders: 'content-type: text/event-stream',
+          response: {
+            getReader() {
+              return {
+                read: pullChunk,
+                cancel: async () => {},
+              };
+            },
+          },
+        });
+
+        // Simulate a premature onload firing mid-stream: must be ignored when streamReaderActive is true
+        setTimeout(() => {
+          opts.onload?.({
+            status: 200,
+            responseText: '',
+          });
+        }, 12);
+
+        // Close ReadableStream after item 0 has had time to stream live
+        setTimeout(() => {
+          if (finishStream) finishStream({ done: true, value: undefined });
+        }, 55);
+      }, 5);
+
+      return { abort() {} };
+    });
+
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({
+      apiKeys: api.parseApiKeys('Nim1: nvapi-test-stream-key'),
+      modelPreset: 'nim',
+      targetLang: 'English',
+      style: 'Natural',
+    });
+    const qs = new api.QuotaStore();
+    const sched = new api.KeyModelScheduler(cfgStore, qs);
+    const client = new api.TranslationClient(cfgStore, qs, sched);
+
+    let finished = false;
+    const reqPromise = client
+      .translateBatch(
+        [
+          { id: 201, text: 'Source 0' },
+          { id: 202, text: 'Source 1' },
+        ],
+        'Title',
+        {
+          onItem(id, text) {
+            if (!finished) emittedItemsBeforeEnd.push([id, text]);
+          },
+        }
+      )
+      .then((res) => {
+        finished = true;
+        return res;
+      });
+
+    // Past first chunk (5ms + 5ms) and premature onload (5ms + 12ms), well before stream done (5ms + 55ms)
+    await new Promise((r) => setTimeout(r, 28));
+    resolvedEarly = emittedItemsBeforeEnd.length >= 1 && !finished;
+
+    const result = await reqPromise;
+
+    assert.equal(seenGmOpts.length, 1);
+    assert.equal(seenGmOpts[0].responseType, 'stream');
+    assert.equal(
+      resolvedEarly,
+      true,
+      'First item must emit live from onloadstart reader before stream completes or onload fires'
+    );
+    assert.equal(result.get(201), 'NIM-live-0');
+    assert.equal(result.get(202), 'NIM-live-1');
+    assert.deepEqual(emittedItemsBeforeEnd, [
+      [201, 'NIM-live-0'],
+      [202, 'NIM-live-1'],
+    ]);
+  });
 });

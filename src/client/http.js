@@ -140,8 +140,21 @@ export async function gmRequestPromise(opts) {
     let onAbort = null;
     let req = null;
     let streamOffset = 0;
+    let streamReaderActive = false;
+    let activeReader = null;
 
     const timeoutMs = opts.timeout || 60000;
+
+    const cancelActiveReader = () => {
+      if (activeReader && typeof activeReader.cancel === 'function') {
+        try {
+          activeReader.cancel().catch(() => {});
+        } catch (_) {
+          // Ignore
+        }
+      }
+      activeReader = null;
+    };
 
     const cleanup = () => {
       if (watchdogTimer) {
@@ -158,6 +171,7 @@ export async function gmRequestPromise(opts) {
       if (watchdogTimer) clearTimeout(watchdogTimer);
       watchdogTimer = setTimeout(() => {
         if (settled) return;
+        cancelActiveReader();
         try {
           if (req && typeof req.abort === 'function') req.abort();
         } catch (_) {
@@ -207,6 +221,7 @@ export async function gmRequestPromise(opts) {
       onAbort = () => {
         if (settled) return;
         aborted = true;
+        cancelActiveReader();
         try {
           if (req && typeof req.abort === 'function') req.abort();
         } catch (_) {
@@ -223,36 +238,112 @@ export async function gmRequestPromise(opts) {
       opts.signal.addEventListener('abort', onAbort, { once: true });
     }
 
-    req = GM_xmlhttpRequest({
-      method: opts.method || 'POST',
-      url: opts.url,
-      headers: opts.headers || {},
-      data: opts.data,
-      timeout: timeoutMs,
-      onprogress: (e) => {
-        if (settled || aborted) return;
-        resetWatchdog();
-        if (e && typeof e.responseText === 'string') {
-          emitDeltaFromText(e.responseText);
-        }
-      },
-      onload: (res) => {
-        if (!settled && !aborted && res && res.status >= 200 && res.status < 300) {
-          emitDeltaFromText(res.responseText);
-        }
-        settleResolve(res);
-      },
-      onerror: (err) => {
-        const e = new Error((err && err.error) || 'Network error');
-        e.isNetwork = true;
-        tryFallbackOrReject(e);
-      },
-      ontimeout: () => {
-        const e = new Error('Request timed out');
-        e.isTimeout = true;
-        settleReject(e);
-      },
-    });
+    const wantsStream = typeof opts.onChunk === 'function';
+    const buildGmOpts = (useStreamResponseType) => {
+      const gmOpts = {
+        method: opts.method || 'POST',
+        url: opts.url,
+        headers: opts.headers || {},
+        data: opts.data,
+        timeout: timeoutMs,
+        onloadstart: (res) => {
+          if (settled || aborted) return;
+          resetWatchdog();
+          const reader =
+            res &&
+            res.response &&
+            typeof res.response.getReader === 'function'
+              ? res.response.getReader()
+              : null;
+          if (!reader) return;
+          streamReaderActive = true;
+          activeReader = reader;
+          (async () => {
+            const decoder = new TextDecoder('utf-8');
+            let responseText = '';
+            const isOk = !!(res && res.status >= 200 && res.status < 300);
+            try {
+              while (!settled && !aborted) {
+                const { done, value } = await reader.read();
+                if (done || settled || aborted) break;
+                resetWatchdog();
+                if (value) {
+                  const delta = decoder.decode(value, { stream: true });
+                  if (delta) {
+                    responseText += delta;
+                    if (isOk && typeof opts.onChunk === 'function') {
+                      streamOffset += delta.length;
+                      opts.onChunk(delta);
+                    }
+                  }
+                }
+              }
+              const tail = decoder.decode();
+              if (tail && !settled && !aborted) {
+                responseText += tail;
+                if (isOk && typeof opts.onChunk === 'function') {
+                  streamOffset += tail.length;
+                  opts.onChunk(tail);
+                }
+              }
+              activeReader = null;
+              if (!settled && !aborted) {
+                settleResolve({
+                  status: res.status,
+                  responseText,
+                  responseHeaders: res.responseHeaders || '',
+                });
+              }
+            } catch (err) {
+              activeReader = null;
+              if (!settled && !aborted) {
+                const e =
+                  err instanceof Error ? err : new Error(String(err || 'Stream read error'));
+                e.isNetwork = true;
+                tryFallbackOrReject(e);
+              }
+            }
+          })();
+        },
+        onprogress: (e) => {
+          if (settled || aborted || streamReaderActive) return;
+          resetWatchdog();
+          if (e && typeof e.responseText === 'string') {
+            emitDeltaFromText(e.responseText);
+          }
+        },
+        onload: (res) => {
+          if (streamReaderActive) return;
+          if (!settled && !aborted && res && res.status >= 200 && res.status < 300) {
+            emitDeltaFromText(res.responseText);
+          }
+          settleResolve(res);
+        },
+        onerror: (err) => {
+          cancelActiveReader();
+          const e = new Error((err && err.error) || 'Network error');
+          e.isNetwork = true;
+          tryFallbackOrReject(e);
+        },
+        ontimeout: () => {
+          cancelActiveReader();
+          const e = new Error('Request timed out');
+          e.isTimeout = true;
+          settleReject(e);
+        },
+      };
+      if (useStreamResponseType) {
+        gmOpts.responseType = 'stream';
+      }
+      return gmOpts;
+    };
+
+    try {
+      req = GM_xmlhttpRequest(buildGmOpts(wantsStream));
+    } catch (syncErr) {
+      if (!wantsStream) throw syncErr;
+      req = GM_xmlhttpRequest(buildGmOpts(false));
+    }
 
     if (!settled) {
       resetWatchdog();
