@@ -1766,46 +1766,50 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     }
   });
 
-  it('adds Gemma 4 31B/26B and Gemini 3.1 Flash-Lite, alternates models with persistence & fallback, and provides 1-tap model picker', async (t) => {
+  it('creates Flash-Lite Duo (3.5/3.1 alternating) with persistence & fallback, migrates legacy Gemma configs, and provides 1-tap model picker', async (t) => {
     const { api, dom, window, setRequestHandler } = loadUserscriptInJsdom();
 
-    // 1. DEFAULT_KNOWN_MODELS includes Gemma 4 31B, 26B MoE, and Gemini 3.1 Flash-Lite
+    // 1. DEFAULT_KNOWN_MODELS includes 3.5 & 3.1 Flash-Lite (500 RPD each) and zero gemma models
     const knownById = new Map(api.DEFAULT_KNOWN_MODELS.map((m) => [m.id, m]));
-    assert.deepEqual(
-      { rpd: knownById.get('gemma-4-31b-it').defaultRpd, think: knownById.get('gemma-4-31b-it').thinkingLevel },
-      { rpd: 14000, think: 'MINIMAL' }
+    assert.equal(
+      api.DEFAULT_KNOWN_MODELS.some((m) => m.id.startsWith('gemma-')),
+      false
     );
     assert.deepEqual(
-      { rpd: knownById.get('gemma-4-26b-a4b-it').defaultRpd, think: knownById.get('gemma-4-26b-a4b-it').thinkingLevel },
-      { rpd: 14000, think: 'MINIMAL' }
+      { rpd: knownById.get('gemini-3.5-flash-lite').defaultRpd, think: knownById.get('gemini-3.5-flash-lite').thinkingLevel },
+      { rpd: 500, think: 'MINIMAL' }
     );
     assert.deepEqual(
       { rpd: knownById.get('gemini-3.1-flash-lite').defaultRpd, think: knownById.get('gemini-3.1-flash-lite').thinkingLevel },
       { rpd: 500, think: 'MINIMAL' }
     );
-    assert.equal(api.resolveThinkingConfig('gemma-4-31b-it').thinkingLevel, 'MINIMAL');
-    assert.equal(api.resolveThinkingConfig('gemma-4-26b-a4b-it').thinkingLevel, 'MINIMAL');
-    assert.equal(api.resolveThinkingConfig('gemma-3-27b-it'), null);
 
-    // 2. Legacy saved config without new models auto-merges defaults while keeping custom models
+    // 2. Legacy saved config with Gemma preset/models migrates to Flash-Lite Duo & strips gemma-* entries
     window.GM_setValue('gpt_config_v1', {
       configVersion: 3,
       apiKeys: [],
+      modelPreset: 'gemma',
+      selectedModel: 'gemma-4-31b-it',
+      customModelChain: ['gemma-4-31b-it', 'gemini-3.8-flash'],
       knownModels: [
+        { id: 'gemma-4-31b-it', name: 'Gemma 4 31B', defaultRpd: 14000, thinkingLevel: 'MINIMAL' },
         { id: 'gemini-3.5-flash-lite', name: 'Old Lite', defaultRpd: 500, thinkingLevel: 'MINIMAL' },
         { id: 'custom-experimental-model', name: 'Custom Exp', defaultRpd: 50, thinkingLevel: 'LOW' },
       ],
     });
     const cfgStore = new api.ConfigStore();
+    assert.equal(cfgStore.get().modelPreset, 'lite');
+    assert.equal(cfgStore.get().selectedModel, 'gemini-3.5-flash-lite');
+    assert.deepEqual(Array.from(cfgStore.get().customModelChain), ['gemini-3.8-flash']);
     const mergedIds = cfgStore.get().knownModels.map((m) => m.id);
-    assert.ok(mergedIds.includes('gemma-4-31b-it'));
-    assert.ok(mergedIds.includes('gemma-4-26b-a4b-it'));
+    assert.equal(mergedIds.some((id) => id.startsWith('gemma-')), false);
+    assert.ok(mergedIds.includes('gemini-3.5-flash-lite'));
     assert.ok(mergedIds.includes('gemini-3.1-flash-lite'));
     assert.ok(mergedIds.includes('custom-experimental-model'));
 
-    // 3. Gemma Duo alternates 31B <-> 26B across requests, persists across QuotaStore reload, suppresses intra-tier switch toasts, and falls back to Lite on 429 RPD
-    const keys = api.parseApiKeys('Main: AIzaGemmaTestKey1');
-    cfgStore.save({ apiKeys: keys, modelPreset: 'gemma' });
+    // 3. Flash-Lite Duo alternates 3.5 <-> 3.1 across requests, persists across QuotaStore reload, suppresses intra-tier switch toasts, and falls back to 3.1 on 429 RPD
+    const keys = api.parseApiKeys('Main: AIzaLiteDuoTestKey1');
+    cfgStore.save({ apiKeys: keys, modelPreset: 'lite' });
     let qs = new api.QuotaStore();
     let sched = new api.KeyModelScheduler(cfgStore, qs);
     let client = new api.GeminiClient(cfgStore, qs, sched);
@@ -1820,6 +1824,9 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
       const reqBody = JSON.parse(opts.data);
       sentThinkingConfigs.push(reqBody.generationConfig.thinkingConfig || null);
       assert.equal(reqBody.generationConfig.responseMimeType, 'application/json');
+      assert.equal(reqBody.generationConfig.maxOutputTokens, 60000);
+      assert.equal('pageTitle' in JSON.parse(reqBody.contents[0].parts[0].text), false);
+      assert.match(reqBody.systemInstruction.parts[0].text, /Page context title.*T/);
       opts.onload({
         status: 200,
         responseText: JSON.stringify({
@@ -1852,18 +1859,22 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
       onModelSwitch: (from, to) => switchEvents.push([from, to]),
     });
 
-    assert.deepEqual(usedModels, ['gemma-4-31b-it', 'gemma-4-26b-a4b-it', 'gemma-4-31b-it']);
+    assert.deepEqual(usedModels, [
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite',
+      'gemini-3.5-flash-lite',
+    ]);
     assert.deepEqual(
       sentThinkingConfigs.map((c) => c && c.thinkingLevel),
       ['MINIMAL', 'MINIMAL', 'MINIMAL']
     );
-    assert.equal(switchEvents.length, 0, 'Alternating within primary duo must not emit fallback toast');
+    assert.equal(switchEvents.length, 0, 'Alternating within Flash-Lite Duo must not emit fallback toast');
 
-    // Exhaust both Gemma 4 models with 429 RPD -> falls back to Flash-Lite tier and emits onModelSwitch
+    // Exhaust 3.5 Flash-Lite with 429 RPD -> automatically continues on 3.1 Flash-Lite
     setRequestHandler((opts) => {
       const m = opts.url.match(/\/models\/([^:]+):generateContent/);
       const modelId = decodeURIComponent(m[1]);
-      if (modelId.startsWith('gemma-')) {
+      if (modelId === 'gemini-3.5-flash-lite') {
         opts.onload({
           status: 429,
           responseText: JSON.stringify({
@@ -1889,9 +1900,7 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     const fbRes = await client.translateBatch([{ id: 4, text: 'Cuatro' }], 'T', {
       onModelSwitch: (from, to) => switchEvents.push([from, to]),
     });
-    assert.equal(fbRes.get(4), 'FB:gemini-3.5-flash-lite');
-    assert.equal(switchEvents.length, 1);
-    assert.equal(switchEvents[0][1], 'gemini-3.5-flash-lite');
+    assert.equal(fbRes.get(4), 'FB:gemini-3.1-flash-lite');
 
     // 4. Custom chain with modelRotation: 'alternate' rotates evenly
     cfgStore.save({
@@ -1907,7 +1916,7 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     }
     assert.deepEqual(customPicked, ['gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-3.8-flash']);
 
-    // 5. fetchAvailableModels includes models/gemma-* alongside models/gemini-*
+    // 5. fetchAvailableModels includes models/gemini-* and excludes models/gemma-*
     setRequestHandler((opts) => {
       assert.match(opts.url, /\/v1beta\/models/);
       opts.onload({
@@ -1917,11 +1926,6 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
             {
               name: 'models/gemma-4-31b-it',
               displayName: 'Gemma 4 31B',
-              supportedGenerationMethods: ['generateContent'],
-            },
-            {
-              name: 'models/gemma-4-custom-27b',
-              displayName: 'Gemma 4 Custom 27B',
               supportedGenerationMethods: ['generateContent'],
             },
             {
@@ -1935,11 +1939,10 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
       return { abort() {} };
     });
     const fetched = await client.fetchAvailableModels(keys[0].key);
-    assert.ok(fetched.some((m) => m.id === 'gemma-4-31b-it' && m.defaultRpd === 14000 && m.thinkingLevel === 'MINIMAL'));
-    assert.ok(fetched.some((m) => m.id === 'gemma-4-custom-27b' && m.defaultRpd === 14000 && m.thinkingLevel === 'MINIMAL'));
+    assert.equal(fetched.some((m) => m.id.startsWith('gemma-')), false);
     assert.ok(fetched.some((m) => m.id === 'gemini-3.1-flash-lite' && m.defaultRpd === 500 && m.thinkingLevel === 'MINIMAL'));
 
-    // 6. Translate panel 1-tap chips & Model dropdown update preset, selectedModel, and status chip
+    // 6. Translate panel 1-tap chips (Lite Duo / 3.5 Lite / 3.1 Lite / Quality) & Model dropdown update preset, selectedModel, and status chip
     const fakeTranslator = { state: 'idle', toggle: () => {}, retranslate: () => {} };
     const ui = new api.TranslatorUI(cfgStore, qs, new api.TranslationCache(() => 100), client, fakeTranslator);
     ui.mount();
@@ -1954,30 +1957,29 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     const sr = ui.shadow;
     const statusChip = sr.querySelector('.gpt-status-chip');
 
-    // Click "Gemma Duo" chip
-    const gemmaDuoChip = Array.from(sr.querySelectorAll('.gpt-chip')).find((b) => b.textContent === 'Gemma Duo');
-    gemmaDuoChip.click();
-    assert.equal(cfgStore.get().modelPreset, 'gemma');
-    assert.equal(statusChip.textContent, '1 key · Gemma Duo');
-    assert.equal(ui.uiModelSelect.value, 'preset:gemma');
+    // Click "Lite Duo" chip
+    const liteDuoChip = Array.from(sr.querySelectorAll('.gpt-chip')).find((b) => b.textContent === 'Lite Duo');
+    liteDuoChip.click();
+    assert.equal(cfgStore.get().modelPreset, 'lite');
+    assert.equal(statusChip.textContent, '1 key · Lite Duo');
+    assert.equal(ui.uiModelSelect.value, 'preset:lite');
 
-    // Click "Gemma 26B" chip
-    const gemma26Chip = Array.from(sr.querySelectorAll('.gpt-chip')).find((b) => b.textContent === 'Gemma 26B');
-    gemma26Chip.click();
-    assert.equal(cfgStore.get().modelPreset, 'single');
-    assert.equal(cfgStore.get().selectedModel, 'gemma-4-26b-a4b-it');
-    assert.equal(statusChip.textContent, '1 key · Gemma 4 26B MoE');
-    assert.equal(ui.uiModelSelect.value, 'model:gemma-4-26b-a4b-it');
-
-    // Change Model dropdown to Gemini 3.1 Flash-Lite
-    ui.uiModelSelect.value = 'model:gemini-3.1-flash-lite';
-    ui.uiModelSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
+    // Click "3.1 Lite" chip
+    const lite31Chip = Array.from(sr.querySelectorAll('.gpt-chip')).find((b) => b.textContent === '3.1 Lite');
+    lite31Chip.click();
     assert.equal(cfgStore.get().modelPreset, 'single');
     assert.equal(cfgStore.get().selectedModel, 'gemini-3.1-flash-lite');
     assert.equal(statusChip.textContent, '1 key · Gemini 3.1 Flash-Lite');
+    assert.equal(ui.uiModelSelect.value, 'model:gemini-3.1-flash-lite');
+
+    // Change Model dropdown to Quality Cascade
+    ui.uiModelSelect.value = 'preset:quality';
+    ui.uiModelSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
+    assert.equal(cfgStore.get().modelPreset, 'quality');
+    assert.equal(statusChip.textContent, '1 key · Quality');
   });
 
-  it('prevents infinite hang via gmRequestPromise JS watchdog, handles 503 failover cleanly, and downgrades Gemma 400 thinking directly to NONE', async (t) => {
+  it('prevents infinite hang via gmRequestPromise JS watchdog and handles 503 failover cleanly inside Flash-Lite Duo', async (t) => {
     const { gmRequestPromise } = await import('./src/scheduler.js');
     const prevGM = globalThis.GM_xmlhttpRequest;
     const prevFetch = globalThis.fetch;
@@ -2030,13 +2032,13 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
       globalThis.fetch = prevFetch;
     }
 
-    // 3. 503 busy Gemma 4 fails over immediately to next model with status notice & 400 thinking downgrades straight to NONE
+    // 3. 503 busy on 3.5 Flash-Lite fails over immediately to 3.1 Flash-Lite with status notice
     const { api, dom, setRequestHandler } = loadUserscriptInJsdom();
     t.after(() => dom.window.close());
 
     const cfgStore = new api.ConfigStore();
     const keys = api.parseApiKeys('Main: AIzaFailoverKey1');
-    cfgStore.save({ apiKeys: keys, modelPreset: 'gemma' });
+    cfgStore.save({ apiKeys: keys, modelPreset: 'lite' });
     const qs = new api.QuotaStore();
     const sched = new api.KeyModelScheduler(cfgStore, qs);
     const client = new api.GeminiClient(cfgStore, qs, sched);
@@ -2046,24 +2048,13 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     setRequestHandler((opts) => {
       const m = opts.url.match(/\/models\/([^:]+):generateContent/);
       const modelId = decodeURIComponent(m[1]);
-      const reqBody = JSON.parse(opts.data);
-      seen.push({ modelId, thinking: reqBody.generationConfig.thinkingConfig || null });
+      seen.push(modelId);
 
-      if (modelId === 'gemma-4-31b-it') {
+      if (modelId === 'gemini-3.5-flash-lite') {
         assert.equal(opts.timeout, 25000);
-        assert.equal(reqBody.generationConfig.maxOutputTokens, 16384);
-        assert.equal('pageTitle' in JSON.parse(reqBody.contents[0].parts[0].text), false);
-        assert.match(reqBody.systemInstruction.parts[0].text, /Page context title.*Title/);
         opts.onload({
           status: 503,
-          responseText: JSON.stringify({ error: { message: 'This model is currently experiencing high demand.' } }),
-        });
-        return { abort() {} };
-      }
-      if (modelId === 'gemma-4-26b-a4b-it' && reqBody.generationConfig.thinkingConfig) {
-        opts.onload({
-          status: 400,
-          responseText: JSON.stringify({ error: { message: 'thinkingLevel MINIMAL unsupported' } }),
+          responseText: JSON.stringify({ error: { message: 'High demand.' } }),
         });
         return { abort() {} };
       }
@@ -2085,40 +2076,8 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
       onStatus: (msg) => statuses.push(msg),
     });
     assert.equal(out.get(1), 'Recovered');
-    assert.deepEqual(
-      seen.map((s) => s.modelId),
-      ['gemma-4-31b-it', 'gemma-4-26b-a4b-it', 'gemma-4-26b-a4b-it']
-    );
-    assert.equal(seen[1].thinking && seen[1].thinking.thinkingLevel, 'MINIMAL');
-    assert.equal(seen[2].thinking, null, 'Gemma 400 on MINIMAL should downgrade directly to NONE');
-    assert.ok(statuses.some((s) => /gemma-4-31b-it busy/i.test(s)));
-    assert.ok(qs.getStat(keys[0].id, 'gemma-4-31b-it').rpmCooldownUntil > Date.now() + 20000);
-
-    // 4. Payload & auto batch-sizing: Gemini gets maxOutputTokens 60000; Gemma Duo splits 75 items into 30-item chunks
-    const gemPayload = client._buildPayload([{ id: 0, text: 'A' }], 'Ctx', 'gemini-3.5-flash-lite');
-    assert.equal(gemPayload.generationConfig.maxOutputTokens, 60000);
-    assert.equal('pageTitle' in JSON.parse(gemPayload.contents[0].parts[0].text), false);
-
-    const gemmaTranslator = new api.DomTranslator(
-      cfgStore,
-      new api.TranslationCache(() => 100),
-      client
-    );
-    gemmaTranslator.state = 'translating';
-    gemmaTranslator.pendingQueue = Array.from({ length: 75 }, (_, i) => ({
-      id: i + 1,
-      kind: 'text',
-      key: `g_${i}`,
-      text: `Ligne ${i + 1}`,
-    }));
-    const dispatchedSizes = [];
-    gemmaTranslator._dispatchBatch = (batchGroups) => {
-      dispatchedSizes.push(batchGroups.length);
-      gemmaTranslator.activeWorkers = 0;
-    };
-    while (gemmaTranslator.pendingQueue.length > 0) {
-      gemmaTranslator._drainQueue();
-    }
-    assert.deepEqual(dispatchedSizes, [30, 30, 15]);
+    assert.deepEqual(seen, ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']);
+    assert.ok(statuses.some((s) => /gemini-3\.5-flash-lite busy/i.test(s)));
+    assert.ok(qs.getStat(keys[0].id, 'gemini-3.5-flash-lite').rpmCooldownUntil > Date.now() + 20000);
   });
 });

@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.3.3
-// @description  Whole-page structure-preserving translator powered by Gemini & Gemma 4 (31B/26B alternating duo, 3.5 & 3.1 Flash-Lite, 3.8 Flash, 4 Hydrogen) with multi-key round-robin, model waterfall, and Edge Android mobile UI.
+// @version      1.4.0
+// @description  Whole-page structure-preserving translator powered by Gemini (Flash-Lite Duo 3.5 & 3.1, 3.8 Flash, 4 Hydrogen) with multi-key round-robin, model waterfall, and Edge Android mobile UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
 // @exclude      *://aistudio.google.com/*
@@ -29,18 +29,6 @@
   };
   var GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
   var DEFAULT_KNOWN_MODELS = [
-    {
-      id: "gemma-4-31b-it",
-      name: "Gemma 4 31B",
-      defaultRpd: 14e3,
-      thinkingLevel: "MINIMAL"
-    },
-    {
-      id: "gemma-4-26b-a4b-it",
-      name: "Gemma 4 26B MoE",
-      defaultRpd: 14e3,
-      thinkingLevel: "MINIMAL"
-    },
     {
       id: "gemini-3.5-flash-lite",
       name: "Gemini 3.5 Flash-Lite",
@@ -73,7 +61,6 @@
     }
   ];
   var MODEL_PRESETS = {
-    gemma: ["gemma-4-31b-it", "gemma-4-26b-a4b-it", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
     lite: ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
     balanced: ["gemini-3.5-flash-lite"],
     quality: ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
@@ -85,8 +72,8 @@
     displayMode: "replace",
     // 'replace' | 'bilingual'
     modelPreset: "balanced",
-    // 'gemma' | 'lite' | 'balanced' | 'quality' | 'single' | 'custom'
-    selectedModel: "gemma-4-31b-it",
+    // 'lite' | 'balanced' | 'quality' | 'single' | 'custom'
+    selectedModel: "gemini-3.5-flash-lite",
     modelRotation: "waterfall",
     // 'waterfall' | 'alternate'
     customModelChain: ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"],
@@ -282,18 +269,30 @@
       });
       const baseKnown = DEFAULT_KNOWN_MODELS.map((m) => ({ ...m }));
       const defaultIds = new Set(baseKnown.map((m) => m.id));
-      const extras = Array.isArray(merged.knownModels) ? merged.knownModels.filter((m) => m && typeof m.id === "string" && m.id.trim() && !defaultIds.has(m.id.trim())).map((m) => ({ ...m, id: m.id.trim() })) : [];
+      const extras = Array.isArray(merged.knownModels) ? merged.knownModels.filter((m) => {
+        if (!m || typeof m.id !== "string") return false;
+        const id = m.id.trim();
+        return id && !defaultIds.has(id) && !id.toLowerCase().startsWith("gemma-");
+      }).map((m) => ({ ...m, id: m.id.trim() })) : [];
       merged.knownModels = [...baseKnown, ...extras];
-      if (!Array.isArray(merged.customModelChain) || merged.customModelChain.length === 0) {
+      if (!Array.isArray(merged.customModelChain)) {
         merged.customModelChain = [...DEFAULT_CONFIG.customModelChain];
+      } else {
+        merged.customModelChain = merged.customModelChain.filter((id) => typeof id === "string" && id.trim() && !id.trim().toLowerCase().startsWith("gemma-")).map((id) => id.trim());
+        if (merged.customModelChain.length === 0) {
+          merged.customModelChain = [...DEFAULT_CONFIG.customModelChain];
+        }
       }
       if (!["replace", "bilingual"].includes(merged.displayMode)) {
         merged.displayMode = "replace";
       }
-      if (!["gemma", "lite", "balanced", "quality", "single", "custom"].includes(merged.modelPreset)) {
+      if (merged.modelPreset === "gemma") {
+        merged.modelPreset = "lite";
+      }
+      if (!["lite", "balanced", "quality", "single", "custom"].includes(merged.modelPreset)) {
         merged.modelPreset = "balanced";
       }
-      if (!merged.selectedModel || typeof merged.selectedModel !== "string" || !merged.selectedModel.trim()) {
+      if (!merged.selectedModel || typeof merged.selectedModel !== "string" || !merged.selectedModel.trim() || merged.selectedModel.trim().toLowerCase().startsWith("gemma-")) {
         merged.selectedModel = DEFAULT_CONFIG.selectedModel;
       } else {
         merged.selectedModel = merged.selectedModel.trim();
@@ -345,20 +344,6 @@
       return this.config;
     }
     getActiveModelTiers() {
-      if (this.config.modelPreset === "gemma") {
-        return [
-          {
-            mode: "alternate",
-            poolKey: "preset:gemma:primary",
-            models: ["gemma-4-31b-it", "gemma-4-26b-a4b-it"]
-          },
-          {
-            mode: "alternate",
-            poolKey: "preset:gemma:fallback",
-            models: ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
-          }
-        ];
-      }
       if (this.config.modelPreset === "lite") {
         return [
           {
@@ -872,12 +857,6 @@
       return { thinkingLevel: meta.thinkingLevel };
     }
     const lower = String(modelId || "").toLowerCase();
-    if (lower.startsWith("gemma-4")) {
-      return { thinkingLevel: "MINIMAL" };
-    }
-    if (lower.startsWith("gemma-")) {
-      return null;
-    }
     if (lower.includes("flash-lite")) {
       return { thinkingLevel: "MINIMAL" };
     }
@@ -1183,7 +1162,7 @@
         };
       }
       if (!this.omitMaxOutputTokens.has(modelId)) {
-        generationConfig.maxOutputTokens = String(modelId || "").toLowerCase().startsWith("gemma-") ? 16384 : 6e4;
+        generationConfig.maxOutputTokens = 6e4;
       }
       const thinkingCfg = resolveThinkingConfig(
         modelId,
@@ -1460,7 +1439,7 @@ ${userPayloadText}` : userPayloadText
                 this.thinkingOverrides
               );
               if (current && current.thinkingLevel === "MINIMAL") {
-                this.thinkingOverrides[modelId] = modelId.startsWith("gemma-") ? "NONE" : "LOW";
+                this.thinkingOverrides[modelId] = "LOW";
                 continue;
               }
               if (current) {
@@ -1537,22 +1516,19 @@ ${userPayloadText}` : userPayloadText
         if (!m || typeof m.name !== "string") continue;
         const methods = Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
         if (!methods.includes("generateContent")) continue;
-        if (!m.name.startsWith("models/gemini-") && !m.name.startsWith("models/gemma-")) continue;
+        if (!m.name.startsWith("models/gemini-")) continue;
         const id = m.name.slice("models/".length);
         if (/(embedding|imagen|veo|tts|audio|aqa|robotics|computer-use)/i.test(id)) continue;
         const known = existingById.get(id);
-        const isGemma = id.startsWith("gemma-");
         let thinkingLevel = known ? known.thinkingLevel : "LOW";
         if (!known) {
-          if (id.startsWith("gemma-4")) thinkingLevel = "MINIMAL";
-          else if (isGemma) thinkingLevel = "NONE";
-          else if (id.includes("flash-lite")) thinkingLevel = "MINIMAL";
+          if (id.includes("flash-lite")) thinkingLevel = "MINIMAL";
           else if (id.includes("gemini-2.5")) thinkingLevel = "BUDGET_0";
         }
         filtered.push({
           id,
           name: m.displayName || (known ? known.name : id),
-          defaultRpd: known ? known.defaultRpd : isGemma ? 14e3 : id.includes("flash-lite") ? 500 : 20,
+          defaultRpd: known ? known.defaultRpd : id.includes("flash-lite") ? 500 : 20,
           thinkingLevel
         });
       }
@@ -3563,10 +3539,6 @@ ${userPayloadText}` : userPayloadText
       }
       const tiers = typeof this.configStore.getActiveModelTiers === "function" ? this.configStore.getActiveModelTiers() : [];
       const primaryPoolSize = tiers[0] && tiers[0].mode === "alternate" ? Math.max(1, tiers[0].models.length) : 1;
-      const primaryModels = tiers[0] && tiers[0].models || [];
-      const isGemmaPrimary = primaryModels.length > 0 && primaryModels.every((m) => String(m).toLowerCase().startsWith("gemma-"));
-      const effectiveMaxItems = isGemmaPrimary ? Math.min(cfg.batchMaxItems, 30) : cfg.batchMaxItems;
-      const effectiveMaxChars = isGemmaPrimary ? Math.min(cfg.batchMaxChars, 3500) : cfg.batchMaxChars;
       const maxConcurrency = Math.min(
         cfg.concurrency,
         Math.max(1, cfg.apiKeys.length * primaryPoolSize)
@@ -3575,10 +3547,10 @@ ${userPayloadText}` : userPayloadText
       while (this.activeWorkers < maxConcurrency && groupOffset < orderedGroups.length) {
         const batchGroups = [];
         let chars = 0;
-        while (groupOffset < orderedGroups.length && batchGroups.length < effectiveMaxItems) {
+        while (groupOffset < orderedGroups.length && batchGroups.length < cfg.batchMaxItems) {
           const g = orderedGroups[groupOffset];
           const gLen = (g.text || "").length;
-          if (batchGroups.length > 0 && chars + gLen > effectiveMaxChars) break;
+          if (batchGroups.length > 0 && chars + gLen > cfg.batchMaxChars) break;
           batchGroups.push(g);
           chars += gLen;
           groupOffset += 1;
@@ -5701,10 +5673,10 @@ ${userPayloadText}` : userPayloadText
     });
     modelInline.append(presetLabel, wrapSelect(uiModelSelect));
     const quickChipsDef = [
-      { label: "Gemma Duo", preset: "gemma" },
-      { label: "Gemma 31B", preset: "single", model: "gemma-4-31b-it" },
-      { label: "Gemma 26B", preset: "single", model: "gemma-4-26b-a4b-it" },
-      { label: "Lite Duo", preset: "lite" }
+      { label: "Lite Duo", preset: "lite" },
+      { label: "3.5 Lite", preset: "single", model: "gemini-3.5-flash-lite" },
+      { label: "3.1 Lite", preset: "single", model: "gemini-3.1-flash-lite" },
+      { label: "Quality", preset: "quality" }
     ];
     const quickChipRow = document.createElement("div");
     quickChipRow.className = "gpt-chip-row";
@@ -5814,7 +5786,6 @@ ${userPayloadText}` : userPayloadText
       const presetGroup = document.createElement("optgroup");
       presetGroup.label = "Smart Presets";
       for (const [id, label] of [
-        ["gemma", "Gemma 4 Duo (31B ↔ 26B)"],
         ["lite", "Flash-Lite Duo (3.5 ↔ 3.1)"],
         ["balanced", "Balanced (3.5 Flash-Lite)"],
         ["quality", "Quality Cascade"],
@@ -5962,7 +5933,7 @@ ${userPayloadText}` : userPayloadText
         }
         configStore.save({ knownModels: merged });
         onRefreshState();
-        onToast(`Found ${models.length} Gemini/Gemma models.`);
+        onToast(`Found ${models.length} Gemini models.`);
       } catch (err) {
         onToast(`Model fetch failed: ${err.message}`, "error");
       } finally {
@@ -6629,7 +6600,6 @@ ${userPayloadText}` : userPayloadText
       const st = this.translator.state;
       if (this.uiStatusChip) {
         const presetNames = {
-          gemma: "Gemma Duo",
           lite: "Lite Duo",
           balanced: "Balanced",
           quality: "Quality",

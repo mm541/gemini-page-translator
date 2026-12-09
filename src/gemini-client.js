@@ -92,9 +92,7 @@ export class GeminiClient {
     }
 
     if (!this.omitMaxOutputTokens.has(modelId)) {
-      generationConfig.maxOutputTokens = String(modelId || '').toLowerCase().startsWith('gemma-')
-        ? 16384
-        : 60000;
+      generationConfig.maxOutputTokens = 60000;
     }
 
     const thinkingCfg = resolveThinkingConfig(
@@ -424,7 +422,7 @@ export class GeminiClient {
               this.thinkingOverrides
             );
             if (current && current.thinkingLevel === 'MINIMAL') {
-              this.thinkingOverrides[modelId] = modelId.startsWith('gemma-') ? 'NONE' : 'LOW';
+              this.thinkingOverrides[modelId] = 'LOW';
               continue;
             }
             if (current) {
@@ -513,25 +511,22 @@ export class GeminiClient {
         ? m.supportedGenerationMethods
         : [];
       if (!methods.includes('generateContent')) continue;
-      if (!m.name.startsWith('models/gemini-') && !m.name.startsWith('models/gemma-')) continue;
+      if (!m.name.startsWith('models/gemini-')) continue;
 
       const id = m.name.slice('models/'.length);
       if (/(embedding|imagen|veo|tts|audio|aqa|robotics|computer-use)/i.test(id)) continue;
 
       const known = existingById.get(id);
-      const isGemma = id.startsWith('gemma-');
       let thinkingLevel = known ? known.thinkingLevel : 'LOW';
       if (!known) {
-        if (id.startsWith('gemma-4')) thinkingLevel = 'MINIMAL';
-        else if (isGemma) thinkingLevel = 'NONE';
-        else if (id.includes('flash-lite')) thinkingLevel = 'MINIMAL';
+        if (id.includes('flash-lite')) thinkingLevel = 'MINIMAL';
         else if (id.includes('gemini-2.5')) thinkingLevel = 'BUDGET_0';
       }
 
       filtered.push({
         id,
         name: m.displayName || (known ? known.name : id),
-        defaultRpd: known ? known.defaultRpd : isGemma ? 14000 : id.includes('flash-lite') ? 500 : 20,
+        defaultRpd: known ? known.defaultRpd : id.includes('flash-lite') ? 500 : 20,
         thinkingLevel,
       });
     }

@@ -776,12 +776,6 @@ export class DomTranslator {
         : [];
     const primaryPoolSize =
       tiers[0] && tiers[0].mode === 'alternate' ? Math.max(1, tiers[0].models.length) : 1;
-    const primaryModels = (tiers[0] && tiers[0].models) || [];
-    const isGemmaPrimary =
-      primaryModels.length > 0 &&
-      primaryModels.every((m) => String(m).toLowerCase().startsWith('gemma-'));
-    const effectiveMaxItems = isGemmaPrimary ? Math.min(cfg.batchMaxItems, 30) : cfg.batchMaxItems;
-    const effectiveMaxChars = isGemmaPrimary ? Math.min(cfg.batchMaxChars, 3500) : cfg.batchMaxChars;
     const maxConcurrency = Math.min(
       cfg.concurrency,
       Math.max(1, cfg.apiKeys.length * primaryPoolSize)
@@ -791,10 +785,10 @@ export class DomTranslator {
     while (this.activeWorkers < maxConcurrency && groupOffset < orderedGroups.length) {
       const batchGroups = [];
       let chars = 0;
-      while (groupOffset < orderedGroups.length && batchGroups.length < effectiveMaxItems) {
+      while (groupOffset < orderedGroups.length && batchGroups.length < cfg.batchMaxItems) {
         const g = orderedGroups[groupOffset];
         const gLen = (g.text || '').length;
-        if (batchGroups.length > 0 && chars + gLen > effectiveMaxChars) break;
+        if (batchGroups.length > 0 && chars + gLen > cfg.batchMaxChars) break;
         batchGroups.push(g);
         chars += gLen;
         groupOffset += 1;

@@ -64,20 +64,39 @@ export class ConfigStore {
     const defaultIds = new Set(baseKnown.map((m) => m.id));
     const extras = Array.isArray(merged.knownModels)
       ? merged.knownModels
-          .filter((m) => m && typeof m.id === 'string' && m.id.trim() && !defaultIds.has(m.id.trim()))
+          .filter((m) => {
+            if (!m || typeof m.id !== 'string') return false;
+            const id = m.id.trim();
+            return id && !defaultIds.has(id) && !id.toLowerCase().startsWith('gemma-');
+          })
           .map((m) => ({ ...m, id: m.id.trim() }))
       : [];
     merged.knownModels = [...baseKnown, ...extras];
-    if (!Array.isArray(merged.customModelChain) || merged.customModelChain.length === 0) {
+    if (!Array.isArray(merged.customModelChain)) {
       merged.customModelChain = [...DEFAULT_CONFIG.customModelChain];
+    } else {
+      merged.customModelChain = merged.customModelChain
+        .filter((id) => typeof id === 'string' && id.trim() && !id.trim().toLowerCase().startsWith('gemma-'))
+        .map((id) => id.trim());
+      if (merged.customModelChain.length === 0) {
+        merged.customModelChain = [...DEFAULT_CONFIG.customModelChain];
+      }
     }
     if (!['replace', 'bilingual'].includes(merged.displayMode)) {
       merged.displayMode = 'replace';
     }
-    if (!['gemma', 'lite', 'balanced', 'quality', 'single', 'custom'].includes(merged.modelPreset)) {
+    if (merged.modelPreset === 'gemma') {
+      merged.modelPreset = 'lite';
+    }
+    if (!['lite', 'balanced', 'quality', 'single', 'custom'].includes(merged.modelPreset)) {
       merged.modelPreset = 'balanced';
     }
-    if (!merged.selectedModel || typeof merged.selectedModel !== 'string' || !merged.selectedModel.trim()) {
+    if (
+      !merged.selectedModel ||
+      typeof merged.selectedModel !== 'string' ||
+      !merged.selectedModel.trim() ||
+      merged.selectedModel.trim().toLowerCase().startsWith('gemma-')
+    ) {
       merged.selectedModel = DEFAULT_CONFIG.selectedModel;
     } else {
       merged.selectedModel = merged.selectedModel.trim();
@@ -133,20 +152,6 @@ export class ConfigStore {
   }
 
   getActiveModelTiers() {
-    if (this.config.modelPreset === 'gemma') {
-      return [
-        {
-          mode: 'alternate',
-          poolKey: 'preset:gemma:primary',
-          models: ['gemma-4-31b-it', 'gemma-4-26b-a4b-it'],
-        },
-        {
-          mode: 'alternate',
-          poolKey: 'preset:gemma:fallback',
-          models: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
-        },
-      ];
-    }
     if (this.config.modelPreset === 'lite') {
       return [
         {

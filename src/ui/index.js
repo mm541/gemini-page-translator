@@ -398,7 +398,6 @@ export class TranslatorUI {
 
     if (this.uiStatusChip) {
       const presetNames = {
-        gemma: 'Gemma Duo',
         lite: 'Lite Duo',
         balanced: 'Balanced',
         quality: 'Quality',

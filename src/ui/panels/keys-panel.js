@@ -99,7 +99,7 @@ export function createKeysPanel(ctx) {
       }
       configStore.save({ knownModels: merged });
       onRefreshState();
-      onToast(`Found ${models.length} Gemini/Gemma models.`);
+      onToast(`Found ${models.length} Gemini models.`);
     } catch (err) {
       onToast(`Model fetch failed: ${err.message}`, 'error');
     } finally {

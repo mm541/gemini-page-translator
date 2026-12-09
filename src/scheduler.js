@@ -163,12 +163,6 @@ export function resolveThinkingConfig(modelId, knownModels = DEFAULT_KNOWN_MODEL
   }
 
   const lower = String(modelId || '').toLowerCase();
-  if (lower.startsWith('gemma-4')) {
-    return { thinkingLevel: 'MINIMAL' };
-  }
-  if (lower.startsWith('gemma-')) {
-    return null;
-  }
   if (lower.includes('flash-lite')) {
     return { thinkingLevel: 'MINIMAL' };
   }

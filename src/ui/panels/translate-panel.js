@@ -144,10 +144,10 @@ export function createTranslatePanel(ctx) {
   modelInline.append(presetLabel, wrapSelect(uiModelSelect));
 
   const quickChipsDef = [
-    { label: 'Gemma Duo', preset: 'gemma' },
-    { label: 'Gemma 31B', preset: 'single', model: 'gemma-4-31b-it' },
-    { label: 'Gemma 26B', preset: 'single', model: 'gemma-4-26b-a4b-it' },
     { label: 'Lite Duo', preset: 'lite' },
+    { label: '3.5 Lite', preset: 'single', model: 'gemini-3.5-flash-lite' },
+    { label: '3.1 Lite', preset: 'single', model: 'gemini-3.1-flash-lite' },
+    { label: 'Quality', preset: 'quality' },
   ];
   const quickChipRow = document.createElement('div');
   quickChipRow.className = 'gpt-chip-row';
@@ -273,7 +273,6 @@ export function createTranslatePanel(ctx) {
     const presetGroup = document.createElement('optgroup');
     presetGroup.label = 'Smart Presets';
     for (const [id, label] of [
-      ['gemma', 'Gemma 4 Duo (31B ↔ 26B)'],
       ['lite', 'Flash-Lite Duo (3.5 ↔ 3.1)'],
       ['balanced', 'Balanced (3.5 Flash-Lite)'],
       ['quality', 'Quality Cascade'],
