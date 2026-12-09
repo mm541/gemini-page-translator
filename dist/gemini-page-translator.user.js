@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.7.10
+// @version      1.7.11
 // @description  Whole-page structure-preserving translator powered by Gemini (Flash-Lite Duo 3.5 & 3.1, 3.8 Flash, 4 Hydrogen) & NVIDIA NIM (Nemotron 3.5 Super/Bolt Duo, 3 Ultra 550B) with multi-key rotation and mobile Liquid Glass UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -6144,7 +6144,10 @@ ${userPayloadText}` : userPayloadText
   .gpt-picker-list {
     position: relative;
     z-index: 1;
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
     padding: 8px;
     display: flex;
@@ -6167,6 +6170,7 @@ ${userPayloadText}` : userPayloadText
     display: flex;
     flex-direction: column;
     gap: 4px;
+    flex-shrink: 0;
   }
   .gpt-picker-group-label {
     font-size: 10.5px;
@@ -6183,6 +6187,7 @@ ${userPayloadText}` : userPayloadText
     overflow: hidden;
     display: flex;
     flex-direction: column;
+    flex-shrink: 0;
   }
   .gpt-picker-option {
     appearance: none;
@@ -6200,6 +6205,7 @@ ${userPayloadText}` : userPayloadText
     justify-content: space-between;
     gap: 10px;
     text-align: left;
+    flex-shrink: 0;
     cursor: pointer;
     transition: background 0.14s ease, color 0.14s ease;
   }

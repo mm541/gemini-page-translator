@@ -344,7 +344,10 @@ export const CONTROLS_CSS = `
   .gpt-picker-list {
     position: relative;
     z-index: 1;
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
     padding: 8px;
     display: flex;
@@ -367,6 +370,7 @@ export const CONTROLS_CSS = `
     display: flex;
     flex-direction: column;
     gap: 4px;
+    flex-shrink: 0;
   }
   .gpt-picker-group-label {
     font-size: 10.5px;
@@ -383,6 +387,7 @@ export const CONTROLS_CSS = `
     overflow: hidden;
     display: flex;
     flex-direction: column;
+    flex-shrink: 0;
   }
   .gpt-picker-option {
     appearance: none;
@@ -400,6 +405,7 @@ export const CONTROLS_CSS = `
     justify-content: space-between;
     gap: 10px;
     text-align: left;
+    flex-shrink: 0;
     cursor: pointer;
     transition: background 0.14s ease, color 0.14s ease;
   }

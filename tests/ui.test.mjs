@@ -385,5 +385,22 @@ describe('Shadow DOM & Liquid Glass UI', () => {
     assert.equal(cfgStore.get().modelPreset, 'nim');
     assert.match(modelTrigger.textContent, /NVIDIA NIM Duo/);
     assert.equal(sr.querySelector('.gpt-picker-backdrop'), null);
+
+    // Target Language picker keeps all 15 options including Custom and reveals custom language input
+    const langTrigger = triggers[0];
+    assert.ok(langTrigger);
+    langTrigger.click();
+    const langOpts = sr.querySelectorAll('.gpt-picker-option');
+    assert.equal(langOpts.length, 15, 'All 15 target languages including Custom must render');
+    const customLangOpt = sr.querySelector('.gpt-picker-option[data-value="Custom"]');
+    assert.ok(customLangOpt, 'Custom option must be present in Target Language picker');
+    customLangOpt.click();
+    const customInput = sr.querySelector('input[placeholder*="custom language"]');
+    assert.ok(customInput && customInput.style.display === 'block', 'Clicking Custom must reveal custom language input');
+
+    // Verify flex-shrink: 0 & min-height: 0 CSS guards against squashing bottom items
+    const { UI_CSS } = await import('../src/ui/styles/index.js');
+    assert.match(UI_CSS, /\.gpt-picker-list\s*\{[^}]*min-height:\s*0/);
+    assert.match(UI_CSS, /\.gpt-picker-group-card\s*\{[^}]*flex-shrink:\s*0/);
   });
 });
