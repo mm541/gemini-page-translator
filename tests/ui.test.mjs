@@ -179,6 +179,8 @@ describe('Shadow DOM & Liquid Glass UI', () => {
     assert.equal(UI_CSS.includes('--glint-x'), false);
     assert.equal(sr.querySelector('.gpt-ambient'), null);
     assert.ok(sr.querySelector('.gpt-hero-card'), 'Hero card should render');
+    assert.ok(sr.querySelector('.gpt-hero-card .gpt-btn.primary.hero'), 'Full-width hero CTA should render');
+    assert.equal(sr.querySelectorAll('.gpt-util-grid .gpt-util-btn').length, 3, '3-column utility dock should render 3 buttons');
     assert.equal(sr.querySelector('.gpt-hero-title').textContent, 'Ready to translate');
     assert.match(sr.querySelector('.gpt-hero-sub').textContent, /→ English/);
     assert.ok(sr.querySelectorAll('.gpt-group-card').length >= 3, 'Grouped glass cards should render');

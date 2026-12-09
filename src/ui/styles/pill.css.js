@@ -140,6 +140,7 @@ export const PILL_CSS = `
     appearance: none;
     border: 0;
     background: var(--lg-well);
+    box-shadow: inset 0 0 0 0.5px var(--lg-hairline);
     color: var(--lg-muted);
     width: 30px;
     height: 30px;

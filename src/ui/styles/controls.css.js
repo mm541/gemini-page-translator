@@ -1,19 +1,25 @@
 export const CONTROLS_CSS = `
-  /* Minimal Borderless Hero Action Strip */
+  /* Elevated Liquid Glass Hero Action Card */
   .gpt-hero-card {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 2px 2px 4px;
-    background: transparent;
-    border: none;
-    box-shadow: none;
+    gap: 11px;
+    padding: 14px;
+    border-radius: 22px;
+    background: var(--lg-hero-bg);
+    box-shadow: var(--lg-card-shadow);
   }
   .gpt-hero-status {
     display: flex;
     align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+  }
+  .gpt-hero-left {
+    display: flex;
+    align-items: center;
     gap: 8px;
-    padding: 0 2px;
     min-width: 0;
   }
   .gpt-hero-orb {
@@ -22,7 +28,7 @@ export const CONTROLS_CSS = `
     border-radius: 50%;
     flex-shrink: 0;
     background: var(--lg-accent);
-    box-shadow: 0 0 8px var(--lg-accent-glow);
+    box-shadow: 0 0 10px var(--lg-accent-glow);
   }
   .gpt-hero-orb.translating {
     background: var(--lg-accent);
@@ -31,31 +37,99 @@ export const CONTROLS_CSS = `
   }
   .gpt-hero-orb.translated {
     background: var(--lg-ok);
-    box-shadow: 0 0 9px rgba(48, 209, 88, 0.45);
+    box-shadow: 0 0 10px rgba(48, 209, 88, 0.5);
   }
   .gpt-hero-orb.original {
     background: var(--lg-warn);
-    box-shadow: 0 0 9px rgba(255, 214, 10, 0.42);
-  }
-  .gpt-hero-copy {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    flex-wrap: wrap;
-    min-width: 0;
+    box-shadow: 0 0 10px rgba(255, 214, 10, 0.45);
   }
   .gpt-hero-title {
     font-size: 13.5px;
     font-weight: 600;
     letter-spacing: -0.015em;
     color: var(--lg-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .gpt-hero-sub {
-    font-size: 12px;
+    font-size: 11px;
+    font-weight: 500;
     color: var(--lg-muted);
+    background: var(--lg-well);
+    box-shadow: inset 0 0 0 0.5px var(--lg-hairline);
+    padding: 3px 9px;
+    border-radius: 999px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    max-width: 55%;
+    flex-shrink: 0;
+  }
+
+  /* 3-Column Control-Center Utility Grid */
+  .gpt-util-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .gpt-util-btn {
+    appearance: none;
+    border: 0;
+    background: var(--lg-card);
+    box-shadow: var(--lg-card-shadow);
+    color: var(--lg-text);
+    border-radius: 14px;
+    padding: 9px 6px;
+    min-height: 54px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    cursor: pointer;
+    font: inherit;
+    transition: background 0.18s ease, transform 0.14s ease, box-shadow 0.18s ease;
+  }
+  .gpt-util-btn:hover {
+    background: var(--lg-card-hover);
+  }
+  .gpt-util-btn:active {
+    transform: scale(0.96);
+  }
+  .gpt-util-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--lg-well);
+    color: var(--lg-muted);
+    transition: color 0.18s ease, background 0.18s ease;
+  }
+  .gpt-util-btn.util-rerun:hover .gpt-util-icon {
+    color: var(--lg-accent);
+    background: rgba(41, 151, 255, 0.16);
+  }
+  .gpt-util-btn.util-cache:hover .gpt-util-icon {
+    color: var(--lg-warn);
+    background: rgba(255, 214, 10, 0.16);
+  }
+  .gpt-util-btn.util-clear:hover .gpt-util-icon {
+    color: var(--lg-err);
+    background: rgba(255, 69, 58, 0.16);
+  }
+  .gpt-util-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--lg-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+    line-height: 1.15;
   }
 
   /* iOS-Style Soft Borderless Grouped Glass Sections */
@@ -78,8 +152,8 @@ export const CONTROLS_CSS = `
   .gpt-group-card {
     background: var(--lg-card);
     border: none;
-    border-radius: 18px;
-    padding: 12px 13px;
+    border-radius: 20px;
+    padding: 12px 14px;
     display: flex;
     flex-direction: column;
     gap: 11px;
@@ -262,10 +336,19 @@ export const CONTROLS_CSS = `
   .gpt-btn.primary {
     background: var(--lg-accent-bg);
     color: #ffffff;
-    box-shadow: 0 6px 20px var(--lg-accent-glow), inset 0 0.5px 0 rgba(255, 255, 255, 0.34);
+    box-shadow: 0 8px 24px var(--lg-accent-glow), inset 0 0.5px 0 rgba(255, 255, 255, 0.40);
   }
   .gpt-btn.primary:hover {
     background: var(--lg-accent-hover);
+  }
+  .gpt-btn.primary.hero {
+    width: 100%;
+    flex: none;
+    min-height: 46px;
+    border-radius: 15px;
+    font-size: 14.5px;
+    font-weight: 600;
+    letter-spacing: -0.012em;
   }
   .gpt-btn.danger {
     background: rgba(255, 69, 58, 0.14);
@@ -375,7 +458,7 @@ export const CONTROLS_CSS = `
     background: var(--lg-well);
     box-shadow: var(--lg-well-shadow);
     color: var(--lg-muted);
-    padding: 5px 10px;
+    padding: 5.5px 10.5px;
     border-radius: 999px;
     font: inherit;
     font-size: 11.5px;
@@ -608,6 +691,7 @@ export const CONTROLS_CSS = `
     .gpt-pill,
     .gpt-pill-btn,
     .gpt-pill-gear,
+    .gpt-util-btn,
     .gpt-backdrop,
     .gpt-drawer,
     .gpt-toast,

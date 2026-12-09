@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.7.7
+// @version      1.7.8
 // @description  Whole-page structure-preserving translator powered by Gemini (Flash-Lite Duo 3.5 & 3.1, 3.8 Flash, 4 Hydrogen) & NVIDIA NIM (Nemotron 3.5 Super/Bolt Duo, 3 Ultra 550B) with multi-key rotation and mobile Liquid Glass UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -5131,32 +5131,33 @@ ${userPayloadText}` : userPayloadText
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    --lg-surface: rgba(11, 12, 16, 0.86);
-    --lg-surface-elevated: rgba(16, 18, 24, 0.92);
-    --lg-pill-bg: rgba(12, 13, 18, 0.82);
-    --lg-well: rgba(0, 0, 0, 0.34);
-    --lg-well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.30);
-    --lg-card: rgba(255, 255, 255, 0.048);
-    --lg-card-hover: rgba(255, 255, 255, 0.085);
-    --lg-card-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.065), 0 1px 3px rgba(0, 0, 0, 0.24);
-    --lg-hairline: rgba(255, 255, 255, 0.065);
-    --lg-rim-grad: linear-gradient(155deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.05) 36%, rgba(255, 255, 255, 0.02) 70%, rgba(255, 255, 255, 0.09) 100%);
-    --lg-lens-bg: rgba(255, 255, 255, 0.12);
-    --lg-lens-shadow: 0 2px 8px rgba(0, 0, 0, 0.38), inset 0 0.5px 0 rgba(255, 255, 255, 0.15);
-    --lg-top-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0) 24%);
-    --lg-specular-top: rgba(255, 255, 255, 0.14);
-    --lg-text: rgba(255, 255, 255, 0.95);
-    --lg-muted: rgba(235, 240, 252, 0.58);
+    --lg-surface: rgba(10, 12, 17, 0.88);
+    --lg-surface-elevated: rgba(18, 21, 30, 0.94);
+    --lg-pill-bg: rgba(13, 15, 22, 0.84);
+    --lg-well: rgba(0, 0, 0, 0.36);
+    --lg-well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.36), inset 0 0 0 0.5px rgba(255, 255, 255, 0.045);
+    --lg-card: rgba(255, 255, 255, 0.055);
+    --lg-card-hover: rgba(255, 255, 255, 0.095);
+    --lg-card-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.10), inset 0 0 0 0.5px rgba(255, 255, 255, 0.055), 0 4px 12px rgba(0, 0, 0, 0.22);
+    --lg-hairline: rgba(255, 255, 255, 0.075);
+    --lg-rim-grad: linear-gradient(155deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.06) 36%, rgba(255, 255, 255, 0.025) 70%, rgba(255, 255, 255, 0.12) 100%);
+    --lg-lens-bg: rgba(255, 255, 255, 0.145);
+    --lg-lens-shadow: 0 3px 10px rgba(0, 0, 0, 0.42), inset 0 0.5px 0 rgba(255, 255, 255, 0.22);
+    --lg-top-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0) 28%);
+    --lg-specular-top: rgba(255, 255, 255, 0.18);
+    --lg-text: rgba(255, 255, 255, 0.96);
+    --lg-muted: rgba(235, 240, 252, 0.60);
     --lg-accent: #2997FF;
-    --lg-accent-bg: linear-gradient(180deg, #1E8BFF 0%, #0071E3 100%);
-    --lg-accent-hover: linear-gradient(180deg, #2E95FF 0%, #0B7DF0 100%);
-    --lg-accent-glow: rgba(10, 132, 255, 0.26);
+    --lg-accent-bg: linear-gradient(180deg, #329BFF 0%, #0A7AFF 52%, #0066DB 100%);
+    --lg-accent-hover: linear-gradient(180deg, #43A4FF 0%, #1884FF 52%, #0971E8 100%);
+    --lg-accent-glow: rgba(10, 132, 255, 0.32);
+    --lg-hero-bg: linear-gradient(160deg, rgba(41, 151, 255, 0.10) 0%, rgba(255, 255, 255, 0.04) 48%, rgba(255, 255, 255, 0.025) 100%);
     --lg-ok: #30D158;
     --lg-warn: #FFD60A;
     --lg-err: #FF453A;
-    --lg-shadow-pill: 0 10px 32px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28);
-    --lg-shadow-drawer: 0 32px 84px rgba(0, 0, 0, 0.68), 0 8px 24px rgba(0, 0, 0, 0.38);
-    --lg-backdrop: rgba(0, 0, 0, 0.56);
+    --lg-shadow-pill: 0 12px 34px rgba(0, 0, 0, 0.50), 0 2px 8px rgba(0, 0, 0, 0.30);
+    --lg-shadow-drawer: 0 34px 90px rgba(0, 0, 0, 0.72), 0 10px 28px rgba(0, 0, 0, 0.42);
+    --lg-backdrop: rgba(0, 0, 0, 0.58);
     color: var(--lg-text);
     z-index: 2147483647;
     position: fixed;
@@ -5170,32 +5171,33 @@ ${userPayloadText}` : userPayloadText
   @media (prefers-color-scheme: light) {
     :host {
       color-scheme: light;
-      --lg-surface: rgba(248, 250, 255, 0.62);
-      --lg-surface-elevated: rgba(255, 255, 255, 0.72);
-      --lg-pill-bg: rgba(244, 246, 252, 0.78);
-      --lg-well: rgba(15, 23, 42, 0.065);
-      --lg-well-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.05);
-      --lg-card: rgba(255, 255, 255, 0.46);
-      --lg-card-hover: rgba(255, 255, 255, 0.68);
-      --lg-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), inset 0 0.5px 0 rgba(255, 255, 255, 0.85);
-      --lg-hairline: rgba(15, 23, 42, 0.075);
-      --lg-rim-grad: linear-gradient(150deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.55) 36%, rgba(15, 23, 42, 0.08) 72%, rgba(255, 255, 255, 0.72) 100%);
-      --lg-lens-bg: rgba(255, 255, 255, 0.88);
-      --lg-lens-shadow: 0 2px 8px rgba(15, 23, 42, 0.09), 0 0.5px 1px rgba(15, 23, 42, 0.06);
-      --lg-top-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0) 26%);
-      --lg-specular-top: rgba(255, 255, 255, 0.85);
+      --lg-surface: rgba(247, 249, 255, 0.72);
+      --lg-surface-elevated: rgba(255, 255, 255, 0.82);
+      --lg-pill-bg: rgba(244, 246, 252, 0.82);
+      --lg-well: rgba(15, 23, 42, 0.068);
+      --lg-well-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06), inset 0 0 0 0.5px rgba(15, 23, 42, 0.04);
+      --lg-card: rgba(255, 255, 255, 0.58);
+      --lg-card-hover: rgba(255, 255, 255, 0.80);
+      --lg-card-shadow: 0 2px 6px rgba(15, 23, 42, 0.045), inset 0 0.5px 0 rgba(255, 255, 255, 0.92), inset 0 0 0 0.5px rgba(15, 23, 42, 0.055);
+      --lg-hairline: rgba(15, 23, 42, 0.08);
+      --lg-rim-grad: linear-gradient(150deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.60) 36%, rgba(15, 23, 42, 0.08) 72%, rgba(255, 255, 255, 0.78) 100%);
+      --lg-lens-bg: rgba(255, 255, 255, 0.92);
+      --lg-lens-shadow: 0 2px 8px rgba(15, 23, 42, 0.10), 0 0.5px 1px rgba(15, 23, 42, 0.06);
+      --lg-top-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0) 28%);
+      --lg-specular-top: rgba(255, 255, 255, 0.88);
       --lg-text: rgba(15, 23, 42, 0.94);
-      --lg-muted: rgba(15, 23, 42, 0.54);
+      --lg-muted: rgba(15, 23, 42, 0.56);
       --lg-accent: #007AFF;
-      --lg-accent-bg: rgba(0, 122, 255, 0.90);
-      --lg-accent-hover: rgba(0, 112, 240, 0.96);
+      --lg-accent-bg: linear-gradient(180deg, #1A88FF 0%, #0070F0 100%);
+      --lg-accent-hover: linear-gradient(180deg, #0D7DF5 0%, #0063D8 100%);
       --lg-accent-glow: rgba(0, 122, 255, 0.24);
+      --lg-hero-bg: linear-gradient(160deg, rgba(0, 122, 255, 0.075) 0%, rgba(255, 255, 255, 0.72) 55%, rgba(255, 255, 255, 0.60) 100%);
       --lg-ok: #248A3D;
       --lg-warn: #B25000;
       --lg-err: #D70015;
       --lg-shadow-pill: 0 8px 24px rgba(15, 23, 42, 0.16), 0 1px 4px rgba(15, 23, 42, 0.10), 0 0 0 0.5px rgba(15, 23, 42, 0.12);
-      --lg-shadow-drawer: 0 24px 60px rgba(15, 23, 42, 0.18), 0 6px 18px rgba(15, 23, 42, 0.08);
-      --lg-backdrop: rgba(15, 23, 42, 0.22);
+      --lg-shadow-drawer: 0 24px 64px rgba(15, 23, 42, 0.18), 0 6px 18px rgba(15, 23, 42, 0.08);
+      --lg-backdrop: rgba(15, 23, 42, 0.24);
     }
   }
 
@@ -5364,6 +5366,7 @@ ${userPayloadText}` : userPayloadText
     appearance: none;
     border: 0;
     background: var(--lg-well);
+    box-shadow: inset 0 0 0 0.5px var(--lg-hairline);
     color: var(--lg-muted);
     width: 30px;
     height: 30px;
@@ -5564,43 +5567,45 @@ ${userPayloadText}` : userPayloadText
     min-width: 0;
   }
   .gpt-brand-badge {
-    width: 30px;
-    height: 30px;
-    border-radius: 10px;
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
     flex-shrink: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: var(--lg-well);
+    background: linear-gradient(145deg, rgba(41, 151, 255, 0.22), rgba(41, 151, 255, 0.06));
+    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.24), inset 0 0 0 0.5px rgba(41, 151, 255, 0.25);
     color: var(--lg-accent);
   }
   .gpt-title-stack {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 2px;
+    gap: 3px;
     min-width: 0;
   }
   .gpt-title {
-    font-size: 15px;
+    font-size: 15.5px;
     font-weight: 700;
-    letter-spacing: -0.02em;
-    line-height: 1.18;
+    letter-spacing: -0.022em;
+    line-height: 1.15;
     color: var(--lg-text);
   }
   .gpt-status-chip {
     appearance: none;
     border: 0;
     background: var(--lg-well);
+    box-shadow: inset 0 0 0 0.5px var(--lg-hairline);
     color: var(--lg-muted);
     font: inherit;
     font-size: 11px;
     font-weight: 600;
     line-height: 1;
-    padding: 3px 8px;
+    padding: 3.5px 9px;
     border-radius: 999px;
     cursor: pointer;
-    transition: background 0.18s ease, color 0.18s ease;
+    transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
   }
   .gpt-status-chip:hover {
     background: var(--lg-card-hover);
@@ -5609,15 +5614,17 @@ ${userPayloadText}` : userPayloadText
   .gpt-status-chip.warn {
     color: var(--lg-warn);
     background: rgba(255, 214, 10, 0.15);
+    box-shadow: inset 0 0 0 0.5px rgba(255, 214, 10, 0.25);
   }
 
   .gpt-close {
     appearance: none;
     border: 0;
     background: var(--lg-well);
+    box-shadow: inset 0 0 0 0.5px var(--lg-hairline);
     color: var(--lg-muted);
-    width: 30px;
-    height: 30px;
+    width: 31px;
+    height: 31px;
     border-radius: 999px;
     display: inline-flex;
     align-items: center;
@@ -5778,21 +5785,27 @@ ${userPayloadText}` : userPayloadText
 
   // src/ui/styles/controls.css.js
   var CONTROLS_CSS = `
-  /* Minimal Borderless Hero Action Strip */
+  /* Elevated Liquid Glass Hero Action Card */
   .gpt-hero-card {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 2px 2px 4px;
-    background: transparent;
-    border: none;
-    box-shadow: none;
+    gap: 11px;
+    padding: 14px;
+    border-radius: 22px;
+    background: var(--lg-hero-bg);
+    box-shadow: var(--lg-card-shadow);
   }
   .gpt-hero-status {
     display: flex;
     align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+  }
+  .gpt-hero-left {
+    display: flex;
+    align-items: center;
     gap: 8px;
-    padding: 0 2px;
     min-width: 0;
   }
   .gpt-hero-orb {
@@ -5801,7 +5814,7 @@ ${userPayloadText}` : userPayloadText
     border-radius: 50%;
     flex-shrink: 0;
     background: var(--lg-accent);
-    box-shadow: 0 0 8px var(--lg-accent-glow);
+    box-shadow: 0 0 10px var(--lg-accent-glow);
   }
   .gpt-hero-orb.translating {
     background: var(--lg-accent);
@@ -5810,31 +5823,99 @@ ${userPayloadText}` : userPayloadText
   }
   .gpt-hero-orb.translated {
     background: var(--lg-ok);
-    box-shadow: 0 0 9px rgba(48, 209, 88, 0.45);
+    box-shadow: 0 0 10px rgba(48, 209, 88, 0.5);
   }
   .gpt-hero-orb.original {
     background: var(--lg-warn);
-    box-shadow: 0 0 9px rgba(255, 214, 10, 0.42);
-  }
-  .gpt-hero-copy {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    flex-wrap: wrap;
-    min-width: 0;
+    box-shadow: 0 0 10px rgba(255, 214, 10, 0.45);
   }
   .gpt-hero-title {
     font-size: 13.5px;
     font-weight: 600;
     letter-spacing: -0.015em;
     color: var(--lg-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .gpt-hero-sub {
-    font-size: 12px;
+    font-size: 11px;
+    font-weight: 500;
     color: var(--lg-muted);
+    background: var(--lg-well);
+    box-shadow: inset 0 0 0 0.5px var(--lg-hairline);
+    padding: 3px 9px;
+    border-radius: 999px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    max-width: 55%;
+    flex-shrink: 0;
+  }
+
+  /* 3-Column Control-Center Utility Grid */
+  .gpt-util-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .gpt-util-btn {
+    appearance: none;
+    border: 0;
+    background: var(--lg-card);
+    box-shadow: var(--lg-card-shadow);
+    color: var(--lg-text);
+    border-radius: 14px;
+    padding: 9px 6px;
+    min-height: 54px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    cursor: pointer;
+    font: inherit;
+    transition: background 0.18s ease, transform 0.14s ease, box-shadow 0.18s ease;
+  }
+  .gpt-util-btn:hover {
+    background: var(--lg-card-hover);
+  }
+  .gpt-util-btn:active {
+    transform: scale(0.96);
+  }
+  .gpt-util-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--lg-well);
+    color: var(--lg-muted);
+    transition: color 0.18s ease, background 0.18s ease;
+  }
+  .gpt-util-btn.util-rerun:hover .gpt-util-icon {
+    color: var(--lg-accent);
+    background: rgba(41, 151, 255, 0.16);
+  }
+  .gpt-util-btn.util-cache:hover .gpt-util-icon {
+    color: var(--lg-warn);
+    background: rgba(255, 214, 10, 0.16);
+  }
+  .gpt-util-btn.util-clear:hover .gpt-util-icon {
+    color: var(--lg-err);
+    background: rgba(255, 69, 58, 0.16);
+  }
+  .gpt-util-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--lg-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+    line-height: 1.15;
   }
 
   /* iOS-Style Soft Borderless Grouped Glass Sections */
@@ -5857,8 +5938,8 @@ ${userPayloadText}` : userPayloadText
   .gpt-group-card {
     background: var(--lg-card);
     border: none;
-    border-radius: 18px;
-    padding: 12px 13px;
+    border-radius: 20px;
+    padding: 12px 14px;
     display: flex;
     flex-direction: column;
     gap: 11px;
@@ -6041,10 +6122,19 @@ ${userPayloadText}` : userPayloadText
   .gpt-btn.primary {
     background: var(--lg-accent-bg);
     color: #ffffff;
-    box-shadow: 0 6px 20px var(--lg-accent-glow), inset 0 0.5px 0 rgba(255, 255, 255, 0.34);
+    box-shadow: 0 8px 24px var(--lg-accent-glow), inset 0 0.5px 0 rgba(255, 255, 255, 0.40);
   }
   .gpt-btn.primary:hover {
     background: var(--lg-accent-hover);
+  }
+  .gpt-btn.primary.hero {
+    width: 100%;
+    flex: none;
+    min-height: 46px;
+    border-radius: 15px;
+    font-size: 14.5px;
+    font-weight: 600;
+    letter-spacing: -0.012em;
   }
   .gpt-btn.danger {
     background: rgba(255, 69, 58, 0.14);
@@ -6154,7 +6244,7 @@ ${userPayloadText}` : userPayloadText
     background: var(--lg-well);
     box-shadow: var(--lg-well-shadow);
     color: var(--lg-muted);
-    padding: 5px 10px;
+    padding: 5.5px 10.5px;
     border-radius: 999px;
     font: inherit;
     font-size: 11.5px;
@@ -6387,6 +6477,7 @@ ${userPayloadText}` : userPayloadText
     .gpt-pill,
     .gpt-pill-btn,
     .gpt-pill-gear,
+    .gpt-util-btn,
     .gpt-backdrop,
     .gpt-drawer,
     .gpt-toast,
@@ -6943,70 +7034,81 @@ ${userPayloadText}` : userPayloadText
     heroCard.className = "gpt-hero-card";
     const heroStatus = document.createElement("div");
     heroStatus.className = "gpt-hero-status";
+    const heroLeft = document.createElement("div");
+    heroLeft.className = "gpt-hero-left";
     const heroOrb = document.createElement("span");
     heroOrb.className = "gpt-hero-orb";
-    const heroCopy = document.createElement("div");
-    heroCopy.className = "gpt-hero-copy";
     const heroTitle = document.createElement("div");
     heroTitle.className = "gpt-hero-title";
     heroTitle.textContent = "Ready to translate";
+    heroLeft.append(heroOrb, heroTitle);
     const heroSub = document.createElement("div");
     heroSub.className = "gpt-hero-sub";
     heroSub.textContent = `${location.hostname || "Current page"} · → English`;
-    heroCopy.append(heroTitle, heroSub);
-    heroStatus.append(heroOrb, heroCopy);
-    const actionRow = document.createElement("div");
-    actionRow.className = "gpt-btn-row";
+    heroStatus.append(heroLeft, heroSub);
     const uiPrimaryBtn = document.createElement("button");
     uiPrimaryBtn.type = "button";
-    uiPrimaryBtn.className = "gpt-btn primary";
-    uiPrimaryBtn.style.flex = "1.35";
+    uiPrimaryBtn.className = "gpt-btn primary hero";
     const primaryLabel = document.createTextNode("Translate Page");
-    uiPrimaryBtn.append(createSvgIcon("sparkle", 15), primaryLabel);
+    uiPrimaryBtn.append(createSvgIcon("sparkle", 16), primaryLabel);
     uiPrimaryBtn.addEventListener("click", () => {
       onCloseDrawer();
       translator.toggle();
     });
-    const uiRetranslateBtn = document.createElement("button");
-    uiRetranslateBtn.type = "button";
-    uiRetranslateBtn.className = "gpt-btn";
-    uiRetranslateBtn.style.flex = "0.9";
-    uiRetranslateBtn.append(createSvgIcon("refresh", 14), document.createTextNode("Re-translate"));
-    uiRetranslateBtn.addEventListener("click", () => {
-      onCloseDrawer();
-      translator.retranslate();
-    });
-    actionRow.append(uiPrimaryBtn, uiRetranslateBtn);
-    const utilRow = document.createElement("div");
-    utilRow.className = "gpt-btn-row";
-    const uiFlushCacheBtn = document.createElement("button");
-    uiFlushCacheBtn.type = "button";
-    uiFlushCacheBtn.className = "gpt-btn sm";
-    uiFlushCacheBtn.style.flex = "1";
-    uiFlushCacheBtn.dataset.action = "flush-cache";
-    const flushCacheLabel = document.createTextNode("Flush Cache");
-    uiFlushCacheBtn.append(createSvgIcon("trash", 13), flushCacheLabel);
-    uiFlushCacheBtn.addEventListener("click", () => {
-      if (cache) cache.clear();
-      onRefreshState();
-      if (typeof onToast === "function") onToast("Translation cache flushed.");
-    });
-    const uiClearSessionBtn = document.createElement("button");
-    uiClearSessionBtn.type = "button";
-    uiClearSessionBtn.className = "gpt-btn sm";
-    uiClearSessionBtn.style.flex = "1";
-    uiClearSessionBtn.dataset.action = "clear-session";
-    const clearSessionLabel = document.createTextNode("Clear Page");
-    uiClearSessionBtn.append(createSvgIcon("close", 13), clearSessionLabel);
-    uiClearSessionBtn.addEventListener("click", () => {
-      if (translator && typeof translator.clearSession === "function") {
-        translator.clearSession();
+    const makeUtilTile = (cls, iconName, labelNode, onClick, actionName = null) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `gpt-util-btn ${cls}`;
+      if (actionName) btn.dataset.action = actionName;
+      const iconWrap = document.createElement("span");
+      iconWrap.className = "gpt-util-icon";
+      iconWrap.appendChild(createSvgIcon(iconName, 15));
+      const lbl = document.createElement("span");
+      lbl.className = "gpt-util-label";
+      lbl.appendChild(labelNode);
+      btn.append(iconWrap, lbl);
+      btn.addEventListener("click", onClick);
+      return btn;
+    };
+    const utilGrid = document.createElement("div");
+    utilGrid.className = "gpt-util-grid";
+    const uiRetranslateBtn = makeUtilTile(
+      "util-rerun",
+      "refresh",
+      document.createTextNode("Re-translate"),
+      () => {
+        onCloseDrawer();
+        translator.retranslate();
       }
-      onRefreshState();
-      if (typeof onToast === "function") onToast("Page session cleared.");
-    });
-    utilRow.append(uiFlushCacheBtn, uiClearSessionBtn);
-    heroCard.append(heroStatus, actionRow, utilRow);
+    );
+    const flushCacheLabel = document.createTextNode("Flush Cache");
+    const uiFlushCacheBtn = makeUtilTile(
+      "util-cache",
+      "trash",
+      flushCacheLabel,
+      () => {
+        if (cache) cache.clear();
+        onRefreshState();
+        if (typeof onToast === "function") onToast("Translation cache flushed.");
+      },
+      "flush-cache"
+    );
+    const clearSessionLabel = document.createTextNode("Clear Page");
+    const uiClearSessionBtn = makeUtilTile(
+      "util-clear",
+      "close",
+      clearSessionLabel,
+      () => {
+        if (translator && typeof translator.clearSession === "function") {
+          translator.clearSession();
+        }
+        onRefreshState();
+        if (typeof onToast === "function") onToast("Page session cleared.");
+      },
+      "clear-session"
+    );
+    utilGrid.append(uiRetranslateBtn, uiFlushCacheBtn, uiClearSessionBtn);
+    heroCard.append(heroStatus, uiPrimaryBtn, utilGrid);
     const langRow = document.createElement("div");
     langRow.className = "gpt-group-row";
     const langInline = document.createElement("div");

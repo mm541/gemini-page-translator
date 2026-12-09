@@ -128,43 +128,45 @@ export const DRAWER_CSS = `
     min-width: 0;
   }
   .gpt-brand-badge {
-    width: 30px;
-    height: 30px;
-    border-radius: 10px;
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
     flex-shrink: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: var(--lg-well);
+    background: linear-gradient(145deg, rgba(41, 151, 255, 0.22), rgba(41, 151, 255, 0.06));
+    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.24), inset 0 0 0 0.5px rgba(41, 151, 255, 0.25);
     color: var(--lg-accent);
   }
   .gpt-title-stack {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 2px;
+    gap: 3px;
     min-width: 0;
   }
   .gpt-title {
-    font-size: 15px;
+    font-size: 15.5px;
     font-weight: 700;
-    letter-spacing: -0.02em;
-    line-height: 1.18;
+    letter-spacing: -0.022em;
+    line-height: 1.15;
     color: var(--lg-text);
   }
   .gpt-status-chip {
     appearance: none;
     border: 0;
     background: var(--lg-well);
+    box-shadow: inset 0 0 0 0.5px var(--lg-hairline);
     color: var(--lg-muted);
     font: inherit;
     font-size: 11px;
     font-weight: 600;
     line-height: 1;
-    padding: 3px 8px;
+    padding: 3.5px 9px;
     border-radius: 999px;
     cursor: pointer;
-    transition: background 0.18s ease, color 0.18s ease;
+    transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
   }
   .gpt-status-chip:hover {
     background: var(--lg-card-hover);
@@ -173,15 +175,17 @@ export const DRAWER_CSS = `
   .gpt-status-chip.warn {
     color: var(--lg-warn);
     background: rgba(255, 214, 10, 0.15);
+    box-shadow: inset 0 0 0 0.5px rgba(255, 214, 10, 0.25);
   }
 
   .gpt-close {
     appearance: none;
     border: 0;
     background: var(--lg-well);
+    box-shadow: inset 0 0 0 0.5px var(--lg-hairline);
     color: var(--lg-muted);
-    width: 30px;
-    height: 30px;
+    width: 31px;
+    height: 31px;
     border-radius: 999px;
     display: inline-flex;
     align-items: center;

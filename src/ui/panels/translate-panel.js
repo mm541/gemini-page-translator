@@ -8,82 +8,96 @@ export function createTranslatePanel(ctx) {
   const panel = document.createElement('div');
   panel.className = 'gpt-panel';
 
-  // 1. Hero Action Card
+  // 1. Elevated Hero Action Card
   const heroCard = document.createElement('div');
   heroCard.className = 'gpt-hero-card';
 
   const heroStatus = document.createElement('div');
   heroStatus.className = 'gpt-hero-status';
+  const heroLeft = document.createElement('div');
+  heroLeft.className = 'gpt-hero-left';
   const heroOrb = document.createElement('span');
   heroOrb.className = 'gpt-hero-orb';
 
-  const heroCopy = document.createElement('div');
-  heroCopy.className = 'gpt-hero-copy';
   const heroTitle = document.createElement('div');
   heroTitle.className = 'gpt-hero-title';
   heroTitle.textContent = 'Ready to translate';
+  heroLeft.append(heroOrb, heroTitle);
+
   const heroSub = document.createElement('div');
   heroSub.className = 'gpt-hero-sub';
   heroSub.textContent = `${location.hostname || 'Current page'} · → English`;
-  heroCopy.append(heroTitle, heroSub);
-  heroStatus.append(heroOrb, heroCopy);
+  heroStatus.append(heroLeft, heroSub);
 
-  const actionRow = document.createElement('div');
-  actionRow.className = 'gpt-btn-row';
   const uiPrimaryBtn = document.createElement('button');
   uiPrimaryBtn.type = 'button';
-  uiPrimaryBtn.className = 'gpt-btn primary';
-  uiPrimaryBtn.style.flex = '1.35';
+  uiPrimaryBtn.className = 'gpt-btn primary hero';
   const primaryLabel = document.createTextNode('Translate Page');
-  uiPrimaryBtn.append(createSvgIcon('sparkle', 15), primaryLabel);
+  uiPrimaryBtn.append(createSvgIcon('sparkle', 16), primaryLabel);
   uiPrimaryBtn.addEventListener('click', () => {
     onCloseDrawer();
     translator.toggle();
   });
 
-  const uiRetranslateBtn = document.createElement('button');
-  uiRetranslateBtn.type = 'button';
-  uiRetranslateBtn.className = 'gpt-btn';
-  uiRetranslateBtn.style.flex = '0.9';
-  uiRetranslateBtn.append(createSvgIcon('refresh', 14), document.createTextNode('Re-translate'));
-  uiRetranslateBtn.addEventListener('click', () => {
-    onCloseDrawer();
-    translator.retranslate();
-  });
-  actionRow.append(uiPrimaryBtn, uiRetranslateBtn);
+  const makeUtilTile = (cls, iconName, labelNode, onClick, actionName = null) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `gpt-util-btn ${cls}`;
+    if (actionName) btn.dataset.action = actionName;
+    const iconWrap = document.createElement('span');
+    iconWrap.className = 'gpt-util-icon';
+    iconWrap.appendChild(createSvgIcon(iconName, 15));
+    const lbl = document.createElement('span');
+    lbl.className = 'gpt-util-label';
+    lbl.appendChild(labelNode);
+    btn.append(iconWrap, lbl);
+    btn.addEventListener('click', onClick);
+    return btn;
+  };
 
-  const utilRow = document.createElement('div');
-  utilRow.className = 'gpt-btn-row';
-  const uiFlushCacheBtn = document.createElement('button');
-  uiFlushCacheBtn.type = 'button';
-  uiFlushCacheBtn.className = 'gpt-btn sm';
-  uiFlushCacheBtn.style.flex = '1';
-  uiFlushCacheBtn.dataset.action = 'flush-cache';
-  const flushCacheLabel = document.createTextNode('Flush Cache');
-  uiFlushCacheBtn.append(createSvgIcon('trash', 13), flushCacheLabel);
-  uiFlushCacheBtn.addEventListener('click', () => {
-    if (cache) cache.clear();
-    onRefreshState();
-    if (typeof onToast === 'function') onToast('Translation cache flushed.');
-  });
+  const utilGrid = document.createElement('div');
+  utilGrid.className = 'gpt-util-grid';
 
-  const uiClearSessionBtn = document.createElement('button');
-  uiClearSessionBtn.type = 'button';
-  uiClearSessionBtn.className = 'gpt-btn sm';
-  uiClearSessionBtn.style.flex = '1';
-  uiClearSessionBtn.dataset.action = 'clear-session';
-  const clearSessionLabel = document.createTextNode('Clear Page');
-  uiClearSessionBtn.append(createSvgIcon('close', 13), clearSessionLabel);
-  uiClearSessionBtn.addEventListener('click', () => {
-    if (translator && typeof translator.clearSession === 'function') {
-      translator.clearSession();
+  const uiRetranslateBtn = makeUtilTile(
+    'util-rerun',
+    'refresh',
+    document.createTextNode('Re-translate'),
+    () => {
+      onCloseDrawer();
+      translator.retranslate();
     }
-    onRefreshState();
-    if (typeof onToast === 'function') onToast('Page session cleared.');
-  });
-  utilRow.append(uiFlushCacheBtn, uiClearSessionBtn);
+  );
 
-  heroCard.append(heroStatus, actionRow, utilRow);
+  const flushCacheLabel = document.createTextNode('Flush Cache');
+  const uiFlushCacheBtn = makeUtilTile(
+    'util-cache',
+    'trash',
+    flushCacheLabel,
+    () => {
+      if (cache) cache.clear();
+      onRefreshState();
+      if (typeof onToast === 'function') onToast('Translation cache flushed.');
+    },
+    'flush-cache'
+  );
+
+  const clearSessionLabel = document.createTextNode('Clear Page');
+  const uiClearSessionBtn = makeUtilTile(
+    'util-clear',
+    'close',
+    clearSessionLabel,
+    () => {
+      if (translator && typeof translator.clearSession === 'function') {
+        translator.clearSession();
+      }
+      onRefreshState();
+      if (typeof onToast === 'function') onToast('Page session cleared.');
+    },
+    'clear-session'
+  );
+
+  utilGrid.append(uiRetranslateBtn, uiFlushCacheBtn, uiClearSessionBtn);
+  heroCard.append(heroStatus, uiPrimaryBtn, utilGrid);
 
   // 2. Language & View Group
   const langRow = document.createElement('div');
