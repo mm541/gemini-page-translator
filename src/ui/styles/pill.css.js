@@ -11,8 +11,8 @@ export const PILL_CSS = `
     padding: 4px;
     border-radius: 999px;
     background: var(--lg-top-sheen), var(--lg-pill-bg);
-    backdrop-filter: blur(32px) saturate(210%);
-    -webkit-backdrop-filter: blur(32px) saturate(210%);
+    backdrop-filter: blur(32px) saturate(165%);
+    -webkit-backdrop-filter: blur(32px) saturate(165%);
     border: none;
     box-shadow: var(--lg-shadow-pill);
     color: var(--lg-text);

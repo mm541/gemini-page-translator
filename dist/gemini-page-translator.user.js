@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.4.1
+// @version      1.4.2
 // @description  Whole-page structure-preserving translator powered by Gemini (Flash-Lite Duo 3.5 & 3.1, 3.8 Flash, 4 Hydrogen) with multi-key round-robin, model waterfall, and Edge Android mobile UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -3757,31 +3757,34 @@ ${userPayloadText}` : userPayloadText
     color-scheme: dark;
     --gpt-css-ready: 1;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    --lg-surface: rgba(20, 22, 28, 0.50);
-    --lg-surface-elevated: rgba(26, 28, 36, 0.62);
-    --lg-pill-bg: rgba(22, 24, 30, 0.46);
-    --lg-well: rgba(255, 255, 255, 0.08);
-    --lg-card: rgba(255, 255, 255, 0.065);
-    --lg-card-hover: rgba(255, 255, 255, 0.11);
-    --lg-card-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
-    --lg-hairline: rgba(255, 255, 255, 0.085);
-    --lg-rim-grad: linear-gradient(150deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.10) 34%, rgba(255, 255, 255, 0.04) 68%, rgba(255, 255, 255, 0.18) 100%);
-    --lg-lens-bg: rgba(255, 255, 255, 0.18);
-    --lg-lens-shadow: 0 2px 10px rgba(0, 0, 0, 0.22), inset 0 0.5px 0 rgba(255, 255, 255, 0.28);
-    --lg-top-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0) 28%);
-    --lg-specular-top: rgba(255, 255, 255, 0.20);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    --lg-surface: rgba(11, 12, 16, 0.86);
+    --lg-surface-elevated: rgba(16, 18, 24, 0.92);
+    --lg-pill-bg: rgba(12, 13, 18, 0.82);
+    --lg-well: rgba(0, 0, 0, 0.34);
+    --lg-well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.30);
+    --lg-card: rgba(255, 255, 255, 0.048);
+    --lg-card-hover: rgba(255, 255, 255, 0.085);
+    --lg-card-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.065), 0 1px 3px rgba(0, 0, 0, 0.24);
+    --lg-hairline: rgba(255, 255, 255, 0.065);
+    --lg-rim-grad: linear-gradient(155deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.05) 36%, rgba(255, 255, 255, 0.02) 70%, rgba(255, 255, 255, 0.09) 100%);
+    --lg-lens-bg: rgba(255, 255, 255, 0.12);
+    --lg-lens-shadow: 0 2px 8px rgba(0, 0, 0, 0.38), inset 0 0.5px 0 rgba(255, 255, 255, 0.15);
+    --lg-top-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0) 24%);
+    --lg-specular-top: rgba(255, 255, 255, 0.14);
     --lg-text: rgba(255, 255, 255, 0.95);
     --lg-muted: rgba(235, 240, 252, 0.58);
-    --lg-accent: #0A84FF;
-    --lg-accent-bg: rgba(10, 132, 255, 0.88);
-    --lg-accent-hover: rgba(24, 144, 255, 0.96);
-    --lg-accent-glow: rgba(10, 132, 255, 0.32);
+    --lg-accent: #2997FF;
+    --lg-accent-bg: linear-gradient(180deg, #1E8BFF 0%, #0071E3 100%);
+    --lg-accent-hover: linear-gradient(180deg, #2E95FF 0%, #0B7DF0 100%);
+    --lg-accent-glow: rgba(10, 132, 255, 0.26);
     --lg-ok: #30D158;
     --lg-warn: #FFD60A;
     --lg-err: #FF453A;
-    --lg-shadow-pill: 0 10px 30px rgba(0, 0, 0, 0.36), 0 2px 8px rgba(0, 0, 0, 0.20);
-    --lg-shadow-drawer: 0 28px 70px rgba(0, 0, 0, 0.50), 0 6px 20px rgba(0, 0, 0, 0.26);
-    --lg-backdrop: rgba(0, 0, 0, 0.34);
+    --lg-shadow-pill: 0 10px 32px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28);
+    --lg-shadow-drawer: 0 32px 84px rgba(0, 0, 0, 0.68), 0 8px 24px rgba(0, 0, 0, 0.38);
+    --lg-backdrop: rgba(0, 0, 0, 0.56);
     color: var(--lg-text);
     z-index: 2147483647;
     position: fixed;
@@ -3799,6 +3802,7 @@ ${userPayloadText}` : userPayloadText
       --lg-surface-elevated: rgba(255, 255, 255, 0.72);
       --lg-pill-bg: rgba(244, 246, 252, 0.78);
       --lg-well: rgba(15, 23, 42, 0.065);
+      --lg-well-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.05);
       --lg-card: rgba(255, 255, 255, 0.46);
       --lg-card-hover: rgba(255, 255, 255, 0.68);
       --lg-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), inset 0 0.5px 0 rgba(255, 255, 255, 0.85);
@@ -3859,8 +3863,8 @@ ${userPayloadText}` : userPayloadText
     padding: 4px;
     border-radius: 999px;
     background: var(--lg-top-sheen), var(--lg-pill-bg);
-    backdrop-filter: blur(32px) saturate(210%);
-    -webkit-backdrop-filter: blur(32px) saturate(210%);
+    backdrop-filter: blur(32px) saturate(165%);
+    -webkit-backdrop-filter: blur(32px) saturate(165%);
     border: none;
     box-shadow: var(--lg-shadow-pill);
     color: var(--lg-text);
@@ -4067,8 +4071,8 @@ ${userPayloadText}` : userPayloadText
     height: 100dvh;
     z-index: 2;
     background: var(--lg-backdrop);
-    backdrop-filter: blur(10px) saturate(140%);
-    -webkit-backdrop-filter: blur(10px) saturate(140%);
+    backdrop-filter: blur(14px) saturate(130%);
+    -webkit-backdrop-filter: blur(14px) saturate(130%);
     pointer-events: none;
     opacity: 0;
     visibility: hidden;
@@ -4091,8 +4095,8 @@ ${userPayloadText}` : userPayloadText
     max-height: 86vh;
     max-height: min(86dvh, calc(var(--gpt-vvh, 100vh) - 24px));
     background: var(--lg-top-sheen), var(--lg-surface);
-    backdrop-filter: blur(44px) saturate(210%);
-    -webkit-backdrop-filter: blur(44px) saturate(210%);
+    backdrop-filter: blur(48px) saturate(165%);
+    -webkit-backdrop-filter: blur(48px) saturate(165%);
     border: none;
     border-radius: 28px;
     box-shadow: var(--lg-shadow-drawer);
@@ -4270,6 +4274,7 @@ ${userPayloadText}` : userPayloadText
     border-radius: 999px;
     background: var(--lg-well);
     border: none;
+    box-shadow: var(--lg-well-shadow);
     flex-shrink: 0;
   }
   .gpt-tab-indicator {
@@ -4315,9 +4320,11 @@ ${userPayloadText}` : userPayloadText
   .gpt-body {
     position: relative;
     z-index: 1;
-    padding: 12px 16px 20px;
+    padding: 14px 16px 22px;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 14px), transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 14px), transparent 100%);
     scrollbar-width: thin;
     scrollbar-color: var(--lg-hairline) transparent;
     display: flex;
@@ -4578,6 +4585,7 @@ ${userPayloadText}` : userPayloadText
   .gpt-textarea {
     width: 100%;
     background: var(--lg-well);
+    box-shadow: var(--lg-well-shadow);
     color: var(--lg-text);
     border: 1px solid transparent;
     border-radius: 12px;
@@ -4717,6 +4725,7 @@ ${userPayloadText}` : userPayloadText
     grid-template-columns: repeat(var(--seg-count, 2), 1fr);
     gap: 0;
     background: var(--lg-well);
+    box-shadow: var(--lg-well-shadow);
     border: none;
     padding: 3px;
     border-radius: 999px;
@@ -4771,6 +4780,7 @@ ${userPayloadText}` : userPayloadText
     appearance: none;
     border: 0;
     background: var(--lg-well);
+    box-shadow: var(--lg-well-shadow);
     color: var(--lg-muted);
     padding: 5px 10px;
     border-radius: 999px;
@@ -4782,6 +4792,7 @@ ${userPayloadText}` : userPayloadText
     transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
   }
   .gpt-chip:hover {
+    background: var(--lg-card-hover);
     color: var(--lg-text);
   }
   .gpt-chip:active {
@@ -4790,7 +4801,7 @@ ${userPayloadText}` : userPayloadText
   .gpt-chip.active {
     background: var(--lg-accent-bg);
     color: #ffffff;
-    box-shadow: 0 3px 10px var(--lg-accent-glow);
+    box-shadow: 0 3px 10px var(--lg-accent-glow), inset 0 0.5px 0 rgba(255, 255, 255, 0.22);
   }
 
   /* Custom Liquid Glass Pill Switch */
@@ -4834,6 +4845,7 @@ ${userPayloadText}` : userPayloadText
     height: 27px;
     border-radius: 999px;
     background: var(--lg-well);
+    box-shadow: var(--lg-well-shadow);
     border: none;
     position: relative;
     flex-shrink: 0;
@@ -4846,7 +4858,7 @@ ${userPayloadText}` : userPayloadText
     position: absolute;
     top: 2px;
     left: 2px;
-    background: #ffffff;
+    background: #f2f2f7;
     box-shadow: 0 2px 5px rgba(0, 0, 0, 0.24);
     transition: transform 0.26s cubic-bezier(0.22, 1.15, 0.36, 1);
   }

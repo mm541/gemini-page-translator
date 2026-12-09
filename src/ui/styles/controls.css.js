@@ -178,6 +178,7 @@ export const CONTROLS_CSS = `
   .gpt-textarea {
     width: 100%;
     background: var(--lg-well);
+    box-shadow: var(--lg-well-shadow);
     color: var(--lg-text);
     border: 1px solid transparent;
     border-radius: 12px;
@@ -317,6 +318,7 @@ export const CONTROLS_CSS = `
     grid-template-columns: repeat(var(--seg-count, 2), 1fr);
     gap: 0;
     background: var(--lg-well);
+    box-shadow: var(--lg-well-shadow);
     border: none;
     padding: 3px;
     border-radius: 999px;
@@ -371,6 +373,7 @@ export const CONTROLS_CSS = `
     appearance: none;
     border: 0;
     background: var(--lg-well);
+    box-shadow: var(--lg-well-shadow);
     color: var(--lg-muted);
     padding: 5px 10px;
     border-radius: 999px;
@@ -382,6 +385,7 @@ export const CONTROLS_CSS = `
     transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
   }
   .gpt-chip:hover {
+    background: var(--lg-card-hover);
     color: var(--lg-text);
   }
   .gpt-chip:active {
@@ -390,7 +394,7 @@ export const CONTROLS_CSS = `
   .gpt-chip.active {
     background: var(--lg-accent-bg);
     color: #ffffff;
-    box-shadow: 0 3px 10px var(--lg-accent-glow);
+    box-shadow: 0 3px 10px var(--lg-accent-glow), inset 0 0.5px 0 rgba(255, 255, 255, 0.22);
   }
 
   /* Custom Liquid Glass Pill Switch */
@@ -434,6 +438,7 @@ export const CONTROLS_CSS = `
     height: 27px;
     border-radius: 999px;
     background: var(--lg-well);
+    box-shadow: var(--lg-well-shadow);
     border: none;
     position: relative;
     flex-shrink: 0;
@@ -446,7 +451,7 @@ export const CONTROLS_CSS = `
     position: absolute;
     top: 2px;
     left: 2px;
-    background: #ffffff;
+    background: #f2f2f7;
     box-shadow: 0 2px 5px rgba(0, 0, 0, 0.24);
     transition: transform 0.26s cubic-bezier(0.22, 1.15, 0.36, 1);
   }

@@ -7,8 +7,8 @@ export const DRAWER_CSS = `
     height: 100dvh;
     z-index: 2;
     background: var(--lg-backdrop);
-    backdrop-filter: blur(10px) saturate(140%);
-    -webkit-backdrop-filter: blur(10px) saturate(140%);
+    backdrop-filter: blur(14px) saturate(130%);
+    -webkit-backdrop-filter: blur(14px) saturate(130%);
     pointer-events: none;
     opacity: 0;
     visibility: hidden;
@@ -31,8 +31,8 @@ export const DRAWER_CSS = `
     max-height: 86vh;
     max-height: min(86dvh, calc(var(--gpt-vvh, 100vh) - 24px));
     background: var(--lg-top-sheen), var(--lg-surface);
-    backdrop-filter: blur(44px) saturate(210%);
-    -webkit-backdrop-filter: blur(44px) saturate(210%);
+    backdrop-filter: blur(48px) saturate(165%);
+    -webkit-backdrop-filter: blur(48px) saturate(165%);
     border: none;
     border-radius: 28px;
     box-shadow: var(--lg-shadow-drawer);
@@ -210,6 +210,7 @@ export const DRAWER_CSS = `
     border-radius: 999px;
     background: var(--lg-well);
     border: none;
+    box-shadow: var(--lg-well-shadow);
     flex-shrink: 0;
   }
   .gpt-tab-indicator {
@@ -255,9 +256,11 @@ export const DRAWER_CSS = `
   .gpt-body {
     position: relative;
     z-index: 1;
-    padding: 12px 16px 20px;
+    padding: 14px 16px 22px;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 14px), transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 14px), transparent 100%);
     scrollbar-width: thin;
     scrollbar-color: var(--lg-hairline) transparent;
     display: flex;
