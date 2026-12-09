@@ -18,6 +18,7 @@ import {
 } from './providers/index.js';
 import { KeyModelScheduler } from './client/scheduler.js';
 import { TranslationClient, GeminiClient } from './client/translation-client.js';
+import { SseLineDecoder, IncrementalTranslationScanner } from './client/stream-parser.js';
 import { shouldSkipText } from './lang-detect.js';
 import {
   buildBatches,
@@ -109,6 +110,8 @@ if (isTestEnv) {
     detectKeyProvider,
     NVIDIA_NIM_PROVIDER_ID,
     extractNimResponseText,
+    SseLineDecoder,
+    IncrementalTranslationScanner,
     TranslationCache,
     ConfigStore,
     QuotaStore,

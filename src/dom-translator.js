@@ -812,11 +812,45 @@ export class DomTranslator {
     this.pageApiCalls += 1;
     const cfg = this.configStore.get();
     const signal = this.abortController ? this.abortController.signal : undefined;
+    const groupById = new Map(groupsBatch.map((g) => [g.id, g]));
+    const appliedGroupIds = new Set();
+    let appliedInBatch = 0;
+
+    const applyGroupResult = (group, translated) => {
+      if (!group || appliedGroupIds.has(group.id)) return;
+      appliedGroupIds.add(group.id);
+      let appliedInGroup = 0;
+      for (const unit of group.units) {
+        this.inQueueKeys.delete(unit.key);
+        if (typeof translated === 'string') {
+          if (this._applyUnitTranslation(unit, translated)) {
+            appliedInBatch += 1;
+            appliedInGroup += 1;
+            this.appliedUnitsCount += 1;
+          }
+        } else {
+          this._unmarkUnitForRetry(unit);
+        }
+        this.totalCompleted += 1;
+      }
+      const hasBlockUnit = group.units.some((u) => u.kind === 'block');
+      if (typeof translated === 'string' && cfg.enableCache && (!hasBlockUnit || appliedInGroup > 0)) {
+        this.cache.set(cfg.targetLang, cfg.style, group.text, translated);
+      }
+      this._emitProgress();
+    };
 
     try {
       const uniqueItems = groupsBatch.map((g) => ({ id: g.id, text: g.text }));
       const resultMap = await this.client.translateBatch(uniqueItems, document.title, {
         signal,
+        onItem: (groupId, translated) => {
+          if (signal && signal.aborted) return;
+          const group = groupById.get(groupId);
+          if (group && !appliedGroupIds.has(group.id)) {
+            applyGroupResult(group, translated);
+          }
+        },
         onModelSwitch: (fromModel, toModel) => {
           this._toast(`Quota fallback: ${fromModel} → ${toModel}`, 'info');
         },
@@ -827,27 +861,9 @@ export class DomTranslator {
 
       if (signal && signal.aborted) return;
 
-      let appliedInBatch = 0;
       for (const group of groupsBatch) {
-        const translated = resultMap.get(group.id);
-        let appliedInGroup = 0;
-        for (const unit of group.units) {
-          this.inQueueKeys.delete(unit.key);
-          if (typeof translated === 'string') {
-            if (this._applyUnitTranslation(unit, translated)) {
-              appliedInBatch += 1;
-              appliedInGroup += 1;
-              this.appliedUnitsCount += 1;
-            }
-          } else {
-            this._unmarkUnitForRetry(unit);
-          }
-          this.totalCompleted += 1;
-        }
-        const hasBlockUnit = group.units.some((u) => u.kind === 'block');
-        if (typeof translated === 'string' && cfg.enableCache && (!hasBlockUnit || appliedInGroup > 0)) {
-          this.cache.set(cfg.targetLang, cfg.style, group.text, translated);
-        }
+        if (appliedGroupIds.has(group.id)) continue;
+        applyGroupResult(group, resultMap.get(group.id));
       }
 
       if (appliedInBatch === 0 && groupsBatch.length > 0 && resultMap.size === 0) {
@@ -871,6 +887,7 @@ export class DomTranslator {
         this._toast(msg, 'error');
       }
       for (const group of groupsBatch) {
+        if (appliedGroupIds.has(group.id)) continue;
         for (const unit of group.units) {
           this.inQueueKeys.delete(unit.key);
           this._unmarkUnitForRetry(unit);

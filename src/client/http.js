@@ -1,11 +1,18 @@
 async function fetchRequestPromise(opts) {
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timeoutMs = opts.timeout || 60000;
   let timedOut = false;
   let aborted = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    if (ctrl) ctrl.abort();
-  }, opts.timeout || 60000);
+  let timer = null;
+
+  const resetTimer = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timedOut = true;
+      if (ctrl) ctrl.abort();
+    }, timeoutMs);
+  };
+  resetTimer();
 
   const onExternalAbort = () => {
     aborted = true;
@@ -30,10 +37,43 @@ async function fetchRequestPromise(opts) {
       mode: 'cors',
       credentials: 'omit',
     });
-    const responseText = await res.text();
+
     const retryAfter =
       res.headers && typeof res.headers.get === 'function' ? res.headers.get('retry-after') : null;
     const responseHeaders = retryAfter ? `retry-after: ${retryAfter}` : '';
+
+    if (
+      typeof opts.onChunk === 'function' &&
+      res.status >= 200 &&
+      res.status < 300 &&
+      res.body &&
+      typeof res.body.getReader === 'function'
+    ) {
+      const reader = res.body.getReader();
+      const decoder = typeof TextDecoder === 'function' ? new TextDecoder('utf-8') : null;
+      let responseText = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        resetTimer();
+        const delta = decoder ? decoder.decode(value, { stream: true }) : String(value || '');
+        if (delta) {
+          responseText += delta;
+          opts.onChunk(delta);
+        }
+      }
+      if (decoder) {
+        const tail = decoder.decode();
+        if (tail) {
+          responseText += tail;
+          opts.onChunk(tail);
+        }
+      }
+      return { status: res.status, responseText, responseHeaders };
+    }
+
+    const responseText = await res.text();
+    resetTimer();
     return { status: res.status, responseText, responseHeaders };
   } catch (err) {
     if (aborted || (opts.signal && opts.signal.aborted)) {
@@ -50,25 +90,47 @@ async function fetchRequestPromise(opts) {
     e.isNetwork = true;
     throw e;
   } finally {
-    clearTimeout(timer);
+    if (timer) clearTimeout(timer);
     if (opts.signal) {
       opts.signal.removeEventListener('abort', onExternalAbort);
     }
   }
 }
 
-export function gmRequestPromise(opts) {
+export async function gmRequestPromise(opts) {
   const canFetchFallback =
     opts &&
     opts.allowFetchFallback !== false &&
     typeof fetch === 'function' &&
     /^https:\/\/generativelanguage\.googleapis\.com\//.test(String(opts.url || ''));
 
+  if (opts && opts.preferFetchStream && canFetchFallback) {
+    let emittedChunk = false;
+    const wrappedOpts = {
+      ...opts,
+      onChunk:
+        typeof opts.onChunk === 'function'
+          ? (chunk) => {
+              emittedChunk = true;
+              opts.onChunk(chunk);
+            }
+          : undefined,
+    };
+    try {
+      return await fetchRequestPromise(wrappedOpts);
+    } catch (err) {
+      if (emittedChunk || !(err && err.isNetwork) || typeof GM_xmlhttpRequest !== 'function') {
+        throw err;
+      }
+      // Strict page CSP blocked fetch(); fall through to GM_xmlhttpRequest
+    }
+  }
+
   if (typeof GM_xmlhttpRequest !== 'function') {
     if (canFetchFallback) {
       return fetchRequestPromise(opts);
     }
-    return Promise.reject(new Error('GM_xmlhttpRequest is unavailable.'));
+    throw new Error('GM_xmlhttpRequest is unavailable.');
   }
 
   return new Promise((resolve, reject) => {
@@ -77,6 +139,9 @@ export function gmRequestPromise(opts) {
     let watchdogTimer = null;
     let onAbort = null;
     let req = null;
+    let streamOffset = 0;
+
+    const timeoutMs = opts.timeout || 60000;
 
     const cleanup = () => {
       if (watchdogTimer) {
@@ -85,6 +150,31 @@ export function gmRequestPromise(opts) {
       }
       if (opts.signal && onAbort) {
         opts.signal.removeEventListener('abort', onAbort);
+      }
+    };
+
+    const resetWatchdog = () => {
+      if (settled) return;
+      if (watchdogTimer) clearTimeout(watchdogTimer);
+      watchdogTimer = setTimeout(() => {
+        if (settled) return;
+        try {
+          if (req && typeof req.abort === 'function') req.abort();
+        } catch (_) {
+          // Ignore
+        }
+        const e = new Error('Request timed out');
+        e.isTimeout = true;
+        settleReject(e);
+      }, timeoutMs + 1500);
+    };
+
+    const emitDeltaFromText = (fullText) => {
+      if (typeof opts.onChunk !== 'function' || typeof fullText !== 'string') return;
+      if (fullText.length > streamOffset) {
+        const delta = fullText.slice(streamOffset);
+        streamOffset = fullText.length;
+        opts.onChunk(delta);
       }
     };
 
@@ -104,7 +194,7 @@ export function gmRequestPromise(opts) {
 
     const tryFallbackOrReject = (err) => {
       if (settled || aborted) return;
-      if (canFetchFallback) {
+      if (canFetchFallback && streamOffset === 0) {
         settled = true;
         cleanup();
         fetchRequestPromise(opts).then(resolve, reject);
@@ -112,8 +202,6 @@ export function gmRequestPromise(opts) {
       }
       settleReject(err);
     };
-
-    const timeoutMs = opts.timeout || 60000;
 
     if (opts.signal) {
       onAbort = () => {
@@ -141,7 +229,17 @@ export function gmRequestPromise(opts) {
       headers: opts.headers || {},
       data: opts.data,
       timeout: timeoutMs,
+      onprogress: (e) => {
+        if (settled || aborted) return;
+        resetWatchdog();
+        if (e && typeof e.responseText === 'string') {
+          emitDeltaFromText(e.responseText);
+        }
+      },
       onload: (res) => {
+        if (!settled && !aborted && res && res.status >= 200 && res.status < 300) {
+          emitDeltaFromText(res.responseText);
+        }
         settleResolve(res);
       },
       onerror: (err) => {
@@ -157,17 +255,7 @@ export function gmRequestPromise(opts) {
     });
 
     if (!settled) {
-      watchdogTimer = setTimeout(() => {
-        if (settled) return;
-        try {
-          if (req && typeof req.abort === 'function') req.abort();
-        } catch (_) {
-          // Ignore
-        }
-        const e = new Error('Request timed out');
-        e.isTimeout = true;
-        settleReject(e);
-      }, timeoutMs + 1500);
+      resetWatchdog();
     }
   });
 }

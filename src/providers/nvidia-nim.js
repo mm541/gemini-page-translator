@@ -45,8 +45,9 @@ export const nvidiaNimProvider = {
   id: NVIDIA_NIM_PROVIDER_ID,
   name: 'NVIDIA NIM',
   apiBase: NVIDIA_NIM_API_BASE,
+  supportsBrowserCors: false,
 
-  buildRequest({ items, modelId, keyObj, systemInstruction, state = {} }) {
+  buildRequest({ items, modelId, keyObj, systemInstruction, state = {}, stream = false }) {
     const userPayloadText = JSON.stringify({
       items: items.map((it) => ({ id: it.id, text: it.text })),
     });
@@ -72,6 +73,10 @@ export const nvidiaNimProvider = {
       body.chat_template_kwargs = { enable_thinking: false };
     }
 
+    if (stream) {
+      body.stream = true;
+    }
+
     return {
       url: `${NVIDIA_NIM_API_BASE}/chat/completions`,
       method: 'POST',
@@ -86,6 +91,28 @@ export const nvidiaNimProvider = {
   parseResponse(responseText) {
     const data = JSON.parse(responseText);
     return extractNimResponseText(data);
+  },
+
+  parseStreamChunk(dataStr) {
+    const data = JSON.parse(dataStr);
+    const choice = data && Array.isArray(data.choices) ? data.choices[0] : null;
+    if (!choice) {
+      return { textDelta: '', finishReason: '' };
+    }
+    const rawFinish = choice.finish_reason || '';
+    if (rawFinish === 'content_filter') {
+      const e = new Error('Blocked by NVIDIA NIM safety filter (content_filter)');
+      e.isSafetyBlock = true;
+      throw e;
+    }
+    const textDelta =
+      choice.delta && typeof choice.delta.content === 'string'
+        ? choice.delta.content
+        : choice.message && typeof choice.message.content === 'string'
+          ? choice.message.content
+          : '';
+    const finishReason = rawFinish === 'length' ? 'MAX_TOKENS' : rawFinish || '';
+    return { textDelta, finishReason };
   },
 
   classifyError({ status, responseText, responseHeaders, modelId, state = {} }) {

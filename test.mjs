@@ -120,6 +120,7 @@ describe('ESM source modules', () => {
         'resolveModelProvider',
       ],
       './src/client/http.js': ['gmRequestPromise'],
+      './src/client/stream-parser.js': ['SseLineDecoder', 'IncrementalTranslationScanner'],
       './src/client/scheduler.js': ['KeyModelScheduler'],
       './src/client/translation-client.js': ['TranslationClient', 'GeminiClient'],
       './src/lang-detect.js': ['shouldSkipText', 'ENGLISH_COMMON_WORDS', 'FOREIGN_LATIN_STOPWORDS'],
@@ -2380,5 +2381,197 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     assert.equal(cfgStore.get().modelPreset, 'single');
     assert.equal(cfgStore.get().selectedModel, 'nvidia/nemotron-3-ultra-550b-a55b');
     assert.equal(statusChip.textContent, '2 keys · Nemotron 3 Ultra 550B (NIM)');
+  });
+
+  it('streams SSE incrementally for both Gemini and NVIDIA NIM, updates DOM live, survives truncation & resets idle watchdog', async (t) => {
+    const { api, dom, document, setRequestHandler } = loadUserscriptInJsdom(
+      '<!doctype html><html><body><p id="p1">First sentence</p><p id="p2">Second sentence</p></body></html>'
+    );
+    t.after(() => dom.window.close());
+
+    // 1. SseLineDecoder + IncrementalTranslationScanner edge cases (split CRLF, escaped quotes, LaTeX braces, <think>)
+    const sse = new api.SseLineDecoder();
+    const d1 = sse.push('data: {"a":1}\r\n\r\n: keepalive\n');
+    const d2 = sse.push('data: {"b":2}\ndata: [DO');
+    const d3 = sse.push('NE]\n');
+    assert.deepEqual(Array.from(d1), ['{"a":1}']);
+    assert.deepEqual(Array.from(d2), ['{"b":2}']);
+    assert.deepEqual(Array.from(d3), []);
+
+    const scanner = new api.IncrementalTranslationScanner();
+    const s1 = scanner.push('<think>reasoning {not json}</think>\n```json\n{"translations":[{"id":0,"text":"Hi \\"brace\\""');
+    assert.equal(s1.length, 0);
+    const s2 = scanner.push(',"extra":{"nested":1}},{"id":1,"text":"$a_{1}$"}');
+    assert.equal(s2.length, 2);
+    assert.equal(s2[0].text, 'Hi "brace"');
+    assert.equal(s2[1].text, '$a_{1}$');
+
+    // 2. gmRequestPromise ReadableStream SSE via fetch() + idle-timer reset across delayed chunks
+    const { gmRequestPromise } = await import('./src/client/http.js');
+    const prevGM = globalThis.GM_xmlhttpRequest;
+    const prevFetch = globalThis.fetch;
+    try {
+      const chunks = [];
+      const encoder = new TextEncoder();
+      globalThis.fetch = async () => ({
+        status: 200,
+        headers: { get: () => null },
+        body: {
+          getReader() {
+            const parts = [
+              'data: {"c":1}\n\n',
+              'data: {"c":2}\n\n',
+              'data: {"c":3}\n\n',
+            ];
+            let idx = 0;
+            return {
+              async read() {
+                if (idx >= parts.length) return { done: true, value: undefined };
+                await new Promise((r) => setTimeout(r, 20));
+                return { done: false, value: encoder.encode(parts[idx++]) };
+              },
+            };
+          },
+        },
+      });
+      const res = await gmRequestPromise({
+        url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse',
+        method: 'POST',
+        headers: {},
+        data: '{}',
+        timeout: 45, // Total > 60ms across 3 chunks, succeeds because idle timer resets per chunk
+        preferFetchStream: true,
+        onChunk: (c) => chunks.push(c),
+      });
+      assert.equal(res.status, 200);
+      assert.equal(chunks.length, 3);
+    } finally {
+      globalThis.GM_xmlhttpRequest = prevGM;
+      globalThis.fetch = prevFetch;
+    }
+
+    // 3. Gemini DomTranslator updates #p1 BEFORE #p2 finishes arriving over SSE onprogress
+    const cfgStore = new api.ConfigStore();
+    const keys = api.parseApiKeys('Gem1: AIzaStreamGem1\nNim1: nvapi-StreamNim1');
+    cfgStore.save({ apiKeys: keys, modelPreset: 'lite', enableCache: true, targetLang: 'Hindi' });
+    const qs = new api.QuotaStore();
+    const sched = new api.KeyModelScheduler(cfgStore, qs);
+    const client = new api.TranslationClient(cfgStore, qs, sched);
+
+    let doneResolve;
+    const donePromise = new Promise((r) => {
+      doneResolve = r;
+    });
+    const translator = new api.DomTranslator(cfgStore, new api.TranslationCache(() => 100), client, {
+      onStateChange: (st) => {
+        if (st === 'translated') doneResolve();
+      },
+    });
+
+    let sawP1BeforeFinish = false;
+    let gemStreamUrl = '';
+    setRequestHandler((opts) => {
+      gemStreamUrl = opts.url;
+      let acc = '';
+      setTimeout(() => {
+        acc +=
+          'data: ' +
+          JSON.stringify({
+            candidates: [
+              { content: { parts: [{ text: '{"translations":[{"id":0,"text":"पहला वाक्य"}' }] } },
+            ],
+          }) +
+          '\n\n';
+        opts.onprogress({ responseText: acc });
+        // #p1 should already be updated live before #p2 is even sent!
+        setTimeout(() => {
+          sawP1BeforeFinish = document.getElementById('p1').textContent === 'पहला वाक्य';
+          assert.equal(document.getElementById('p2').textContent, 'Second sentence');
+          acc +=
+            'data: ' +
+            JSON.stringify({
+              candidates: [
+                {
+                  finishReason: 'STOP',
+                  content: { parts: [{ text: ',{"id":1,"text":"दूसरा वाक्य"}]}' }] },
+                },
+              ],
+            }) +
+            '\n\n';
+          opts.onprogress({ responseText: acc });
+          opts.onload({ status: 200, responseText: acc });
+        }, 5);
+      }, 5);
+      return { abort() {} };
+    });
+
+    translator.start();
+    await donePromise;
+    assert.match(gemStreamUrl, /:streamGenerateContent\?alt=sse$/);
+    assert.equal(sawP1BeforeFinish, true);
+    assert.equal(document.getElementById('p1').textContent, 'पहला वाक्य');
+    assert.equal(document.getElementById('p2').textContent, 'दूसरा वाक्य');
+
+    // 4. NVIDIA NIM SSE streaming + truncation survival (keeps streamed item 0 and retries ONLY item 1)
+    cfgStore.save({ modelPreset: 'nim' });
+    const nimRequests = [];
+    setRequestHandler((opts) => {
+      const body = JSON.parse(opts.data);
+      const sentItems = JSON.parse(body.messages[1].content).items;
+      nimRequests.push({ model: body.model, stream: body.stream, itemCount: sentItems.length });
+      if (sentItems.length === 2) {
+        let acc =
+          'data: ' +
+          JSON.stringify({
+            choices: [{ delta: { content: '{"translations":[{"id":0,"text":"NIM-0"}' }, finish_reason: null }],
+          }) +
+          '\n\n' +
+          'data: ' +
+          JSON.stringify({
+            choices: [{ delta: { content: ',{"id":1,"text":"cut' }, finish_reason: 'length' }],
+          }) +
+          '\n\n';
+        setTimeout(() => {
+          opts.onprogress({ responseText: acc });
+          opts.onload({ status: 200, responseText: acc });
+        }, 0);
+        return { abort() {} };
+      }
+      const acc =
+        'data: ' +
+        JSON.stringify({
+          choices: [
+            { delta: { content: '{"translations":[{"id":0,"text":"NIM-1"}]}' }, finish_reason: 'stop' },
+          ],
+        }) +
+        '\n\ndata: [DONE]\n\n';
+      setTimeout(() => {
+        opts.onprogress({ responseText: acc });
+        opts.onload({ status: 200, responseText: acc });
+      }, 0);
+      return { abort() {} };
+    });
+
+    const streamedItems = [];
+    const nimOut = await client.translateBatch(
+      [
+        { id: 101, text: 'One' },
+        { id: 102, text: 'Two' },
+      ],
+      'Title',
+      {
+        onItem: (id, txt) => streamedItems.push([id, txt]),
+      }
+    );
+    assert.equal(nimOut.get(101), 'NIM-0');
+    assert.equal(nimOut.get(102), 'NIM-1');
+    assert.equal(nimRequests.length, 2);
+    assert.equal(nimRequests[0].stream, true);
+    assert.equal(nimRequests[0].itemCount, 2);
+    assert.equal(nimRequests[1].itemCount, 1, 'Truncation retry must request ONLY missing item');
+    assert.deepEqual(streamedItems, [
+      [101, 'NIM-0'],
+      [102, 'NIM-1'],
+    ]);
   });
 });

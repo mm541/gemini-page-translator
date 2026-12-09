@@ -120,8 +120,9 @@ export const geminiProvider = {
   id: GEMINI_PROVIDER_ID,
   name: 'Google Gemini',
   apiBase: GEMINI_API_BASE,
+  supportsBrowserCors: true,
 
-  buildRequest({ items, modelId, keyObj, cfg, systemInstruction, state = {} }) {
+  buildRequest({ items, modelId, keyObj, cfg, systemInstruction, state = {}, stream = false }) {
     const userPayloadText = JSON.stringify({
       items: items.map((it) => ({ id: it.id, text: it.text })),
     });
@@ -197,7 +198,9 @@ export const geminiProvider = {
     }
 
     return {
-      url: `${GEMINI_API_BASE}/models/${encodeURIComponent(modelId)}:generateContent`,
+      url: stream
+        ? `${GEMINI_API_BASE}/models/${encodeURIComponent(modelId)}:streamGenerateContent?alt=sse`
+        : `${GEMINI_API_BASE}/models/${encodeURIComponent(modelId)}:generateContent`,
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -210,6 +213,33 @@ export const geminiProvider = {
   parseResponse(responseText) {
     const data = JSON.parse(responseText);
     return extractResponseText(data);
+  },
+
+  parseStreamChunk(dataStr) {
+    const data = JSON.parse(dataStr);
+    const blockReason = data && data.promptFeedback && data.promptFeedback.blockReason;
+    const candidate = data && Array.isArray(data.candidates) ? data.candidates[0] : null;
+    if (!candidate) {
+      if (blockReason) {
+        const e = new Error(`Blocked by Gemini safety filter (${blockReason})`);
+        e.isSafetyBlock = true;
+        throw e;
+      }
+      return { textDelta: '', finishReason: '' };
+    }
+    const finishReason = candidate.finishReason || '';
+    const parts =
+      candidate.content && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];
+    const textDelta = parts
+      .filter((p) => p && !p.thought && typeof p.text === 'string')
+      .map((p) => p.text)
+      .join('');
+    if (!textDelta && SAFETY_BLOCK_REASONS.has(finishReason)) {
+      const e = new Error(`Blocked by Gemini filter (${finishReason})`);
+      e.isSafetyBlock = true;
+      throw e;
+    }
+    return { textDelta, finishReason };
   },
 
   classifyError({ status, responseText, responseHeaders, modelId, cfg, state = {} }) {

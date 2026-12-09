@@ -1,4 +1,5 @@
 import { gmRequestPromise } from './http.js';
+import { SseLineDecoder, IncrementalTranslationScanner } from './stream-parser.js';
 import { DEFAULT_PROVIDER_ID, getProvider, resolveModelProvider } from '../providers/index.js';
 
 export class TranslationClient {
@@ -126,7 +127,7 @@ export class TranslationClient {
   async translateBatch(items, pageTitle, opts = {}) {
     if (!items || items.length === 0) return new Map();
 
-    const { signal, onModelSwitch, onStatus } = opts;
+    const { signal, onModelSwitch, onStatus, onItem } = opts;
     const attemptedPairs = new Set();
     const rpmWaitPairs = new Set();
     const maxAttempts = Math.max(8, (this.configStore.get().apiKeys.length || 1) * 5);
@@ -211,6 +212,63 @@ export class TranslationClient {
             ? 25000
             : 45000;
 
+      const useStream = Boolean(
+        typeof onItem === 'function' &&
+          typeof provider.parseStreamChunk === 'function' &&
+          opts.stream !== false
+      );
+      const isTestHookActive =
+        typeof globalThis !== 'undefined' && typeof globalThis.__GPT_TEST_HOOK__ === 'function';
+
+      const sseDecoder = useStream ? new SseLineDecoder() : null;
+      const jsonScanner = useStream ? new IncrementalTranslationScanner() : null;
+      const streamedMap = new Map();
+      let sawSseChunk = false;
+      let streamFullText = '';
+      let streamFinishReason = '';
+      let streamSafetyErr = null;
+
+      const processSsePayloads = (payloads) => {
+        for (const payload of payloads) {
+          sawSseChunk = true;
+          if (streamSafetyErr) continue;
+          let chunkParsed;
+          try {
+            chunkParsed = provider.parseStreamChunk(payload);
+          } catch (chunkErr) {
+            if (chunkErr && chunkErr.isSafetyBlock) {
+              streamSafetyErr = chunkErr;
+              continue;
+            }
+            // Ignore malformed individual SSE control frame
+            continue;
+          }
+          if (chunkParsed.finishReason) {
+            streamFinishReason = chunkParsed.finishReason;
+          }
+          if (!chunkParsed.textDelta) continue;
+          streamFullText += chunkParsed.textDelta;
+          const entries = jsonScanner.push(chunkParsed.textDelta);
+          for (const entry of entries) {
+            const idx = Number(entry.id);
+            if (
+              Number.isInteger(idx) &&
+              idx >= 0 &&
+              idx < origIds.length &&
+              !streamedMap.has(origIds[idx])
+            ) {
+              const origId = origIds[idx];
+              streamedMap.set(origId, entry.text);
+              try {
+                onItem(origId, entry.text);
+              } catch (_) {
+                // Keep stream parsing isolated from caller errors
+              }
+            }
+          }
+        }
+      };
+
       try {
         const systemInstruction = this._buildSystemInstruction(
           cfg.targetLang,
@@ -225,6 +283,7 @@ export class TranslationClient {
           cfg,
           systemInstruction,
           state: this.providerState,
+          stream: useStream,
         });
 
         const res = await this.requestFn({
@@ -234,6 +293,14 @@ export class TranslationClient {
           data: typeof req.body === 'string' ? req.body : JSON.stringify(req.body),
           timeout: requestTimeoutMs,
           signal,
+          onChunk: useStream
+            ? (chunk) => {
+                processSsePayloads(sseDecoder.push(chunk));
+              }
+            : undefined,
+          preferFetchStream: Boolean(
+            useStream && provider.supportsBrowserCors && !isTestHookActive
+          ),
         });
 
         if (res.status >= 200 && res.status < 300) {
@@ -246,51 +313,135 @@ export class TranslationClient {
             return new Map([...leftMap, ...rightMap]);
           };
 
-          let extracted;
-          try {
-            extracted = provider.parseResponse(res.responseText);
-          } catch (extractErr) {
-            if (extractErr && extractErr.isSafetyBlock) {
-              console.warn('[Gemini Page Translator]', extractErr.message);
+          const finishRemaining = async (countSuccess = true) => {
+            if (countSuccess) this.quotaStore.recordSuccess(keyObj.id, modelId);
+            this.scheduler.releaseSlot(pairKey);
+            const remaining = items.filter((it) => !streamedMap.has(it.id));
+            if (remaining.length === 0) return streamedMap;
+            const restMap = await this.translateBatch(remaining, pageTitle, opts);
+            for (const [k, v] of restMap.entries()) {
+              streamedMap.set(k, v);
+            }
+            return streamedMap;
+          };
+
+          if (useStream) {
+            if (!sawSseChunk && /(?:^|\n)data:\s*/.test(res.responseText || '')) {
+              processSsePayloads(sseDecoder.push(res.responseText));
+            }
+            processSsePayloads(sseDecoder.flush());
+          }
+
+          let finalMap = null;
+
+          if (sawSseChunk) {
+            if (streamSafetyErr && streamedMap.size === 0) {
+              console.warn('[Gemini Page Translator]', streamSafetyErr.message);
               if (items.length > 1) {
                 return await splitAndRetry(false);
               }
               this.scheduler.releaseSlot(pairKey);
               return new Map();
             }
-            throw extractErr;
-          }
 
-          const { text, finishReason } = extracted;
+            // Catch any trailing items or 1-based/positional mapping via final JSON parse
+            const cleanedFull = streamFullText
+              .replace(/<think>[\s\S]*?<\/think>/gi, '')
+              .trim()
+              .replace(/^```(?:json)?\s*/i, '')
+              .replace(/\s*```$/i, '')
+              .trim();
+            if (cleanedFull) {
+              try {
+                const parsedFull = JSON.parse(cleanedFull);
+                const fullList = Array.isArray(parsedFull && parsedFull.translations)
+                  ? parsedFull.translations
+                  : Array.isArray(parsedFull)
+                    ? parsedFull
+                    : null;
+                if (fullList) {
+                  const mapped = this._mapResponseItems(fullList, origIds);
+                  for (const [k, v] of mapped.entries()) {
+                    if (!streamedMap.has(k)) {
+                      streamedMap.set(k, v);
+                      if (typeof onItem === 'function') {
+                        try {
+                          onItem(k, v);
+                        } catch (_) {}
+                      }
+                    }
+                  }
+                }
+              } catch (_) {
+                // Ignore if stream truncated mid-JSON; streamedMap holds all completed items
+              }
+            }
 
-          if (finishReason === 'MAX_TOKENS' && items.length > 1) {
-            return await splitAndRetry(true);
-          }
+            if (streamedMap.size === 0 && items.length > 1) {
+              return await splitAndRetry(!streamSafetyErr);
+            }
+            if (
+              streamedMap.size > 0 &&
+              streamedMap.size < items.length &&
+              (streamFinishReason === 'MAX_TOKENS' || streamSafetyErr)
+            ) {
+              return await finishRemaining(!streamSafetyErr);
+            }
+            finalMap = streamedMap;
+          } else {
+            let extracted;
+            try {
+              extracted = provider.parseResponse(res.responseText);
+            } catch (extractErr) {
+              if (extractErr && extractErr.isSafetyBlock) {
+                console.warn('[Gemini Page Translator]', extractErr.message);
+                if (items.length > 1) {
+                  return await splitAndRetry(false);
+                }
+                this.scheduler.releaseSlot(pairKey);
+                return new Map();
+              }
+              throw extractErr;
+            }
 
-          let parsed;
-          try {
-            parsed = JSON.parse(text);
-          } catch (parseErr) {
-            if (items.length > 1) {
+            const { text, finishReason } = extracted;
+
+            if (finishReason === 'MAX_TOKENS' && items.length > 1) {
               return await splitAndRetry(true);
             }
-            throw parseErr;
-          }
 
-          const list = Array.isArray(parsed && parsed.translations)
-            ? parsed.translations
-            : Array.isArray(parsed)
-              ? parsed
-              : null;
-
-          if (!list) {
-            if (items.length > 1) {
-              return await splitAndRetry(true);
+            let parsed;
+            try {
+              parsed = JSON.parse(text);
+            } catch (parseErr) {
+              if (items.length > 1) {
+                return await splitAndRetry(true);
+              }
+              throw parseErr;
             }
-            throw new Error('Unexpected JSON schema in model response.');
-          }
 
-          const map = this._mapResponseItems(list, origIds);
+            const list = Array.isArray(parsed && parsed.translations)
+              ? parsed.translations
+              : Array.isArray(parsed)
+                ? parsed
+                : null;
+
+            if (!list) {
+              if (items.length > 1) {
+                return await splitAndRetry(true);
+              }
+              throw new Error('Unexpected JSON schema in model response.');
+            }
+
+            finalMap = this._mapResponseItems(list, origIds);
+            if (typeof onItem === 'function') {
+              for (const [k, v] of finalMap.entries()) {
+                try {
+                  onItem(k, v);
+                } catch (_) {}
+              }
+            }
+          }
 
           this.quotaStore.recordSuccess(keyObj.id, modelId);
           const isSameAlternateTier = tierMode === 'alternate' && this.lastTierIndex === tierIndex;
@@ -304,7 +455,7 @@ export class TranslationClient {
           }
           this.lastModelUsed = modelId;
           this.lastTierIndex = tierIndex;
-          return map;
+          return finalMap;
         }
 
         // Non-2xx HTTP response delegated to provider classifier
@@ -373,6 +524,19 @@ export class TranslationClient {
         const isSlowOrTimeout = Boolean(err && err.isTimeout);
         const cooldownMs = isSlowOrTimeout ? 30000 : 10000;
         this.quotaStore.recordTransientError(keyObj.id, modelId, cooldownMs, lastFailureReason);
+        if (streamedMap.size > 0 && streamedMap.size < items.length) {
+          this.scheduler.releaseSlot(pairKey);
+          const remaining = items.filter((it) => !streamedMap.has(it.id));
+          try {
+            const restMap = await this.translateBatch(remaining, pageTitle, opts);
+            for (const [k, v] of restMap.entries()) {
+              streamedMap.set(k, v);
+            }
+            return streamedMap;
+          } catch (_) {
+            return streamedMap;
+          }
+        }
         if (isSlowOrTimeout && attemptedPairs.size < totalPairs && typeof onStatus === 'function') {
           onStatus(`${modelId} slow — switching model...`);
         }

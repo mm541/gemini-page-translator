@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.6.1
+// @version      1.7.0
 // @description  Whole-page structure-preserving translator powered by Gemini (Flash-Lite Duo 3.5 & 3.1, 3.8 Flash, 4 Hydrogen) & NVIDIA NIM (Nemotron 3.5 Super/Bolt Duo, 3 Ultra 550B) with multi-key rotation and mobile Liquid Glass UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -234,7 +234,8 @@
     id: GEMINI_PROVIDER_ID,
     name: "Google Gemini",
     apiBase: GEMINI_API_BASE,
-    buildRequest({ items, modelId, keyObj, cfg, systemInstruction, state = {} }) {
+    supportsBrowserCors: true,
+    buildRequest({ items, modelId, keyObj, cfg, systemInstruction, state = {}, stream = false }) {
       const userPayloadText = JSON.stringify({
         items: items.map((it) => ({ id: it.id, text: it.text }))
       });
@@ -303,7 +304,7 @@ ${userPayloadText}` : userPayloadText
         ];
       }
       return {
-        url: `${GEMINI_API_BASE}/models/${encodeURIComponent(modelId)}:generateContent`,
+        url: stream ? `${GEMINI_API_BASE}/models/${encodeURIComponent(modelId)}:streamGenerateContent?alt=sse` : `${GEMINI_API_BASE}/models/${encodeURIComponent(modelId)}:generateContent`,
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -315,6 +316,28 @@ ${userPayloadText}` : userPayloadText
     parseResponse(responseText) {
       const data = JSON.parse(responseText);
       return extractResponseText(data);
+    },
+    parseStreamChunk(dataStr) {
+      const data = JSON.parse(dataStr);
+      const blockReason = data && data.promptFeedback && data.promptFeedback.blockReason;
+      const candidate = data && Array.isArray(data.candidates) ? data.candidates[0] : null;
+      if (!candidate) {
+        if (blockReason) {
+          const e = new Error(`Blocked by Gemini safety filter (${blockReason})`);
+          e.isSafetyBlock = true;
+          throw e;
+        }
+        return { textDelta: "", finishReason: "" };
+      }
+      const finishReason = candidate.finishReason || "";
+      const parts = candidate.content && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];
+      const textDelta = parts.filter((p) => p && !p.thought && typeof p.text === "string").map((p) => p.text).join("");
+      if (!textDelta && SAFETY_BLOCK_REASONS.has(finishReason)) {
+        const e = new Error(`Blocked by Gemini filter (${finishReason})`);
+        e.isSafetyBlock = true;
+        throw e;
+      }
+      return { textDelta, finishReason };
     },
     classifyError({ status, responseText, responseHeaders, modelId, cfg, state = {} }) {
       let errJson = null;
@@ -458,7 +481,8 @@ ${userPayloadText}` : userPayloadText
     id: NVIDIA_NIM_PROVIDER_ID,
     name: "NVIDIA NIM",
     apiBase: NVIDIA_NIM_API_BASE,
-    buildRequest({ items, modelId, keyObj, systemInstruction, state = {} }) {
+    supportsBrowserCors: false,
+    buildRequest({ items, modelId, keyObj, systemInstruction, state = {}, stream = false }) {
       const userPayloadText = JSON.stringify({
         items: items.map((it) => ({ id: it.id, text: it.text }))
       });
@@ -479,6 +503,9 @@ ${userPayloadText}` : userPayloadText
       if (!(state.thinkingOverrides && state.thinkingOverrides[modelId] === "NONE")) {
         body.chat_template_kwargs = { enable_thinking: false };
       }
+      if (stream) {
+        body.stream = true;
+      }
       return {
         url: `${NVIDIA_NIM_API_BASE}/chat/completions`,
         method: "POST",
@@ -492,6 +519,22 @@ ${userPayloadText}` : userPayloadText
     parseResponse(responseText) {
       const data = JSON.parse(responseText);
       return extractNimResponseText(data);
+    },
+    parseStreamChunk(dataStr) {
+      const data = JSON.parse(dataStr);
+      const choice = data && Array.isArray(data.choices) ? data.choices[0] : null;
+      if (!choice) {
+        return { textDelta: "", finishReason: "" };
+      }
+      const rawFinish = choice.finish_reason || "";
+      if (rawFinish === "content_filter") {
+        const e = new Error("Blocked by NVIDIA NIM safety filter (content_filter)");
+        e.isSafetyBlock = true;
+        throw e;
+      }
+      const textDelta = choice.delta && typeof choice.delta.content === "string" ? choice.delta.content : choice.message && typeof choice.message.content === "string" ? choice.message.content : "";
+      const finishReason = rawFinish === "length" ? "MAX_TOKENS" : rawFinish || "";
+      return { textDelta, finishReason };
     },
     classifyError({ status, responseText, responseHeaders, modelId, state = {} }) {
       let errJson = null;
@@ -1384,12 +1427,18 @@ ${userPayloadText}` : userPayloadText
   // src/client/http.js
   async function fetchRequestPromise(opts) {
     const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    const timeoutMs = opts.timeout || 6e4;
     let timedOut = false;
     let aborted = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      if (ctrl) ctrl.abort();
-    }, opts.timeout || 6e4);
+    let timer = null;
+    const resetTimer = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timedOut = true;
+        if (ctrl) ctrl.abort();
+      }, timeoutMs);
+    };
+    resetTimer();
     const onExternalAbort = () => {
       aborted = true;
       if (ctrl) ctrl.abort();
@@ -1412,9 +1461,33 @@ ${userPayloadText}` : userPayloadText
         mode: "cors",
         credentials: "omit"
       });
-      const responseText = await res.text();
       const retryAfter = res.headers && typeof res.headers.get === "function" ? res.headers.get("retry-after") : null;
       const responseHeaders = retryAfter ? `retry-after: ${retryAfter}` : "";
+      if (typeof opts.onChunk === "function" && res.status >= 200 && res.status < 300 && res.body && typeof res.body.getReader === "function") {
+        const reader = res.body.getReader();
+        const decoder = typeof TextDecoder === "function" ? new TextDecoder("utf-8") : null;
+        let responseText2 = "";
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          resetTimer();
+          const delta = decoder ? decoder.decode(value, { stream: true }) : String(value || "");
+          if (delta) {
+            responseText2 += delta;
+            opts.onChunk(delta);
+          }
+        }
+        if (decoder) {
+          const tail = decoder.decode();
+          if (tail) {
+            responseText2 += tail;
+            opts.onChunk(tail);
+          }
+        }
+        return { status: res.status, responseText: responseText2, responseHeaders };
+      }
+      const responseText = await res.text();
+      resetTimer();
       return { status: res.status, responseText, responseHeaders };
     } catch (err) {
       if (aborted || opts.signal && opts.signal.aborted) {
@@ -1431,19 +1504,36 @@ ${userPayloadText}` : userPayloadText
       e.isNetwork = true;
       throw e;
     } finally {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       if (opts.signal) {
         opts.signal.removeEventListener("abort", onExternalAbort);
       }
     }
   }
-  function gmRequestPromise(opts) {
+  async function gmRequestPromise(opts) {
     const canFetchFallback = opts && opts.allowFetchFallback !== false && typeof fetch === "function" && /^https:\/\/generativelanguage\.googleapis\.com\//.test(String(opts.url || ""));
+    if (opts && opts.preferFetchStream && canFetchFallback) {
+      let emittedChunk = false;
+      const wrappedOpts = {
+        ...opts,
+        onChunk: typeof opts.onChunk === "function" ? (chunk) => {
+          emittedChunk = true;
+          opts.onChunk(chunk);
+        } : void 0
+      };
+      try {
+        return await fetchRequestPromise(wrappedOpts);
+      } catch (err) {
+        if (emittedChunk || !(err && err.isNetwork) || typeof GM_xmlhttpRequest !== "function") {
+          throw err;
+        }
+      }
+    }
     if (typeof GM_xmlhttpRequest !== "function") {
       if (canFetchFallback) {
         return fetchRequestPromise(opts);
       }
-      return Promise.reject(new Error("GM_xmlhttpRequest is unavailable."));
+      throw new Error("GM_xmlhttpRequest is unavailable.");
     }
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -1451,6 +1541,8 @@ ${userPayloadText}` : userPayloadText
       let watchdogTimer = null;
       let onAbort = null;
       let req = null;
+      let streamOffset = 0;
+      const timeoutMs = opts.timeout || 6e4;
       const cleanup = () => {
         if (watchdogTimer) {
           clearTimeout(watchdogTimer);
@@ -1458,6 +1550,28 @@ ${userPayloadText}` : userPayloadText
         }
         if (opts.signal && onAbort) {
           opts.signal.removeEventListener("abort", onAbort);
+        }
+      };
+      const resetWatchdog = () => {
+        if (settled) return;
+        if (watchdogTimer) clearTimeout(watchdogTimer);
+        watchdogTimer = setTimeout(() => {
+          if (settled) return;
+          try {
+            if (req && typeof req.abort === "function") req.abort();
+          } catch (_) {
+          }
+          const e = new Error("Request timed out");
+          e.isTimeout = true;
+          settleReject(e);
+        }, timeoutMs + 1500);
+      };
+      const emitDeltaFromText = (fullText) => {
+        if (typeof opts.onChunk !== "function" || typeof fullText !== "string") return;
+        if (fullText.length > streamOffset) {
+          const delta = fullText.slice(streamOffset);
+          streamOffset = fullText.length;
+          opts.onChunk(delta);
         }
       };
       const settleResolve = (val) => {
@@ -1474,7 +1588,7 @@ ${userPayloadText}` : userPayloadText
       };
       const tryFallbackOrReject = (err) => {
         if (settled || aborted) return;
-        if (canFetchFallback) {
+        if (canFetchFallback && streamOffset === 0) {
           settled = true;
           cleanup();
           fetchRequestPromise(opts).then(resolve, reject);
@@ -1482,7 +1596,6 @@ ${userPayloadText}` : userPayloadText
         }
         settleReject(err);
       };
-      const timeoutMs = opts.timeout || 6e4;
       if (opts.signal) {
         onAbort = () => {
           if (settled) return;
@@ -1507,7 +1620,17 @@ ${userPayloadText}` : userPayloadText
         headers: opts.headers || {},
         data: opts.data,
         timeout: timeoutMs,
+        onprogress: (e) => {
+          if (settled || aborted) return;
+          resetWatchdog();
+          if (e && typeof e.responseText === "string") {
+            emitDeltaFromText(e.responseText);
+          }
+        },
         onload: (res) => {
+          if (!settled && !aborted && res && res.status >= 200 && res.status < 300) {
+            emitDeltaFromText(res.responseText);
+          }
           settleResolve(res);
         },
         onerror: (err) => {
@@ -1522,19 +1645,146 @@ ${userPayloadText}` : userPayloadText
         }
       });
       if (!settled) {
-        watchdogTimer = setTimeout(() => {
-          if (settled) return;
-          try {
-            if (req && typeof req.abort === "function") req.abort();
-          } catch (_) {
-          }
-          const e = new Error("Request timed out");
-          e.isTimeout = true;
-          settleReject(e);
-        }, timeoutMs + 1500);
+        resetWatchdog();
       }
     });
   }
+
+  // src/client/stream-parser.js
+  var SseLineDecoder = class {
+    constructor() {
+      this.remainder = "";
+    }
+    _consumeLine(line) {
+      const clean = line.endsWith("\r") ? line.slice(0, -1) : line;
+      if (!clean || clean.startsWith(":")) return null;
+      if (!clean.startsWith("data:")) return null;
+      const payload = clean.slice(5).trimStart();
+      if (!payload || payload === "[DONE]") return null;
+      return payload;
+    }
+    push(chunk) {
+      if (typeof chunk !== "string" || !chunk) return [];
+      this.remainder += chunk;
+      const payloads = [];
+      let nlIdx = this.remainder.indexOf("\n");
+      while (nlIdx !== -1) {
+        const line = this.remainder.slice(0, nlIdx);
+        this.remainder = this.remainder.slice(nlIdx + 1);
+        const item = this._consumeLine(line);
+        if (item !== null) payloads.push(item);
+        nlIdx = this.remainder.indexOf("\n");
+      }
+      return payloads;
+    }
+    flush() {
+      if (!this.remainder) return [];
+      const last = this.remainder;
+      this.remainder = "";
+      const item = this._consumeLine(last);
+      return item !== null ? [item] : [];
+    }
+  };
+  var IncrementalTranslationScanner = class {
+    constructor() {
+      this.buffer = "";
+      this.arrayStarted = false;
+      this.ended = false;
+      this.cursor = 0;
+      this.objStart = -1;
+      this.objDepth = 0;
+      this.inString = false;
+      this.escaped = false;
+    }
+    _tryStartArray() {
+      let text = this.buffer;
+      const trimmedStart = text.trimStart();
+      if (/^<th(?:i(?:n(?:k(?:>)?)?)?)?$/i.test(trimmedStart) && text.length < 32) {
+        return false;
+      }
+      if (/^<think>/i.test(trimmedStart)) {
+        const closeIdx = text.search(/<\/think>/i);
+        if (closeIdx === -1) return false;
+        text = text.slice(closeIdx + "</think>".length);
+        this.buffer = text;
+      }
+      const clean = text.replace(/^\s*```(?:json)?\s*/i, "");
+      const propMatch = /"translations"\s*:\s*\[/.exec(text);
+      if (propMatch) {
+        this.cursor = propMatch.index + propMatch[0].length;
+        this.arrayStarted = true;
+        return true;
+      }
+      if (clean.startsWith("[")) {
+        const bracketIdx = text.indexOf("[");
+        if (bracketIdx !== -1) {
+          this.cursor = bracketIdx + 1;
+          this.arrayStarted = true;
+          return true;
+        }
+      }
+      return false;
+    }
+    push(delta) {
+      if (this.ended || typeof delta !== "string" || !delta) return [];
+      this.buffer += delta;
+      if (!this.arrayStarted && !this._tryStartArray()) {
+        return [];
+      }
+      const out = [];
+      const len = this.buffer.length;
+      while (this.cursor < len && !this.ended) {
+        const ch = this.buffer[this.cursor];
+        this.cursor += 1;
+        if (this.objStart === -1) {
+          if (ch === "{") {
+            this.objStart = this.cursor - 1;
+            this.objDepth = 1;
+            this.inString = false;
+            this.escaped = false;
+          } else if (ch === "]") {
+            this.ended = true;
+            break;
+          }
+          continue;
+        }
+        if (this.escaped) {
+          this.escaped = false;
+          continue;
+        }
+        if (ch === "\\" && this.inString) {
+          this.escaped = true;
+          continue;
+        }
+        if (ch === '"') {
+          this.inString = !this.inString;
+          continue;
+        }
+        if (this.inString) continue;
+        if (ch === "{") {
+          this.objDepth += 1;
+        } else if (ch === "}") {
+          this.objDepth -= 1;
+          if (this.objDepth === 0) {
+            const objSlice = this.buffer.slice(this.objStart, this.cursor);
+            this.objStart = -1;
+            try {
+              const parsed = JSON.parse(objSlice);
+              if (parsed && parsed.id !== void 0 && typeof parsed.text === "string") {
+                out.push({ id: parsed.id, text: parsed.text });
+              }
+            } catch (_) {
+            }
+          }
+        }
+      }
+      if (this.cursor > 8192 && this.objStart === -1) {
+        this.buffer = this.buffer.slice(this.cursor);
+        this.cursor = 0;
+      }
+      return out;
+    }
+  };
 
   // src/client/translation-client.js
   var TranslationClient = class {
@@ -1649,7 +1899,7 @@ ${userPayloadText}` : userPayloadText
     }
     async translateBatch(items, pageTitle, opts = {}) {
       if (!items || items.length === 0) return /* @__PURE__ */ new Map();
-      const { signal, onModelSwitch, onStatus } = opts;
+      const { signal, onModelSwitch, onStatus, onItem } = opts;
       const attemptedPairs = /* @__PURE__ */ new Set();
       const rpmWaitPairs = /* @__PURE__ */ new Set();
       const maxAttempts = Math.max(8, (this.configStore.get().apiKeys.length || 1) * 5);
@@ -1721,6 +1971,50 @@ ${userPayloadText}` : userPayloadText
         );
         const hasFallback = attemptedPairs.size + 1 < totalPairs;
         const requestTimeoutMs = providerId === "nvidia-nim" ? Math.max(hasFallback ? 45e3 : 75e3, Math.min(12e4, wireItems.length * 1e3)) : hasFallback ? 25e3 : 45e3;
+        const useStream = Boolean(
+          typeof onItem === "function" && typeof provider.parseStreamChunk === "function" && opts.stream !== false
+        );
+        const isTestHookActive = typeof globalThis !== "undefined" && typeof globalThis.__GPT_TEST_HOOK__ === "function";
+        const sseDecoder = useStream ? new SseLineDecoder() : null;
+        const jsonScanner = useStream ? new IncrementalTranslationScanner() : null;
+        const streamedMap = /* @__PURE__ */ new Map();
+        let sawSseChunk = false;
+        let streamFullText = "";
+        let streamFinishReason = "";
+        let streamSafetyErr = null;
+        const processSsePayloads = (payloads) => {
+          for (const payload of payloads) {
+            sawSseChunk = true;
+            if (streamSafetyErr) continue;
+            let chunkParsed;
+            try {
+              chunkParsed = provider.parseStreamChunk(payload);
+            } catch (chunkErr) {
+              if (chunkErr && chunkErr.isSafetyBlock) {
+                streamSafetyErr = chunkErr;
+                continue;
+              }
+              continue;
+            }
+            if (chunkParsed.finishReason) {
+              streamFinishReason = chunkParsed.finishReason;
+            }
+            if (!chunkParsed.textDelta) continue;
+            streamFullText += chunkParsed.textDelta;
+            const entries = jsonScanner.push(chunkParsed.textDelta);
+            for (const entry of entries) {
+              const idx = Number(entry.id);
+              if (Number.isInteger(idx) && idx >= 0 && idx < origIds.length && !streamedMap.has(origIds[idx])) {
+                const origId = origIds[idx];
+                streamedMap.set(origId, entry.text);
+                try {
+                  onItem(origId, entry.text);
+                } catch (_) {
+                }
+              }
+            }
+          }
+        };
         try {
           const systemInstruction = this._buildSystemInstruction(
             cfg.targetLang,
@@ -1734,7 +2028,8 @@ ${userPayloadText}` : userPayloadText
             keyObj,
             cfg,
             systemInstruction,
-            state: this.providerState
+            state: this.providerState,
+            stream: useStream
           });
           const res = await this.requestFn({
             method: req.method || "POST",
@@ -1742,7 +2037,13 @@ ${userPayloadText}` : userPayloadText
             headers: req.headers || {},
             data: typeof req.body === "string" ? req.body : JSON.stringify(req.body),
             timeout: requestTimeoutMs,
-            signal
+            signal,
+            onChunk: useStream ? (chunk) => {
+              processSsePayloads(sseDecoder.push(chunk));
+            } : void 0,
+            preferFetchStream: Boolean(
+              useStream && provider.supportsBrowserCors && !isTestHookActive
+            )
           });
           if (res.status >= 200 && res.status < 300) {
             const splitAndRetry = async (countSuccess = true) => {
@@ -1753,41 +2054,107 @@ ${userPayloadText}` : userPayloadText
               const rightMap = await this.translateBatch(items.slice(mid), pageTitle, opts);
               return new Map([...leftMap, ...rightMap]);
             };
-            let extracted;
-            try {
-              extracted = provider.parseResponse(res.responseText);
-            } catch (extractErr) {
-              if (extractErr && extractErr.isSafetyBlock) {
-                console.warn("[Gemini Page Translator]", extractErr.message);
+            const finishRemaining = async (countSuccess = true) => {
+              if (countSuccess) this.quotaStore.recordSuccess(keyObj.id, modelId);
+              this.scheduler.releaseSlot(pairKey);
+              const remaining = items.filter((it) => !streamedMap.has(it.id));
+              if (remaining.length === 0) return streamedMap;
+              const restMap = await this.translateBatch(remaining, pageTitle, opts);
+              for (const [k, v] of restMap.entries()) {
+                streamedMap.set(k, v);
+              }
+              return streamedMap;
+            };
+            if (useStream) {
+              if (!sawSseChunk && /(?:^|\n)data:\s*/.test(res.responseText || "")) {
+                processSsePayloads(sseDecoder.push(res.responseText));
+              }
+              processSsePayloads(sseDecoder.flush());
+            }
+            let finalMap = null;
+            if (sawSseChunk) {
+              if (streamSafetyErr && streamedMap.size === 0) {
+                console.warn("[Gemini Page Translator]", streamSafetyErr.message);
                 if (items.length > 1) {
                   return await splitAndRetry(false);
                 }
                 this.scheduler.releaseSlot(pairKey);
                 return /* @__PURE__ */ new Map();
               }
-              throw extractErr;
-            }
-            const { text, finishReason } = extracted;
-            if (finishReason === "MAX_TOKENS" && items.length > 1) {
-              return await splitAndRetry(true);
-            }
-            let parsed;
-            try {
-              parsed = JSON.parse(text);
-            } catch (parseErr) {
-              if (items.length > 1) {
+              const cleanedFull = streamFullText.replace(/<think>[\s\S]*?<\/think>/gi, "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+              if (cleanedFull) {
+                try {
+                  const parsedFull = JSON.parse(cleanedFull);
+                  const fullList = Array.isArray(parsedFull && parsedFull.translations) ? parsedFull.translations : Array.isArray(parsedFull) ? parsedFull : null;
+                  if (fullList) {
+                    const mapped = this._mapResponseItems(fullList, origIds);
+                    for (const [k, v] of mapped.entries()) {
+                      if (!streamedMap.has(k)) {
+                        streamedMap.set(k, v);
+                        if (typeof onItem === "function") {
+                          try {
+                            onItem(k, v);
+                          } catch (_) {
+                          }
+                        }
+                      }
+                    }
+                  }
+                } catch (_) {
+                }
+              }
+              if (streamedMap.size === 0 && items.length > 1) {
+                return await splitAndRetry(!streamSafetyErr);
+              }
+              if (streamedMap.size > 0 && streamedMap.size < items.length && (streamFinishReason === "MAX_TOKENS" || streamSafetyErr)) {
+                return await finishRemaining(!streamSafetyErr);
+              }
+              finalMap = streamedMap;
+            } else {
+              let extracted;
+              try {
+                extracted = provider.parseResponse(res.responseText);
+              } catch (extractErr) {
+                if (extractErr && extractErr.isSafetyBlock) {
+                  console.warn("[Gemini Page Translator]", extractErr.message);
+                  if (items.length > 1) {
+                    return await splitAndRetry(false);
+                  }
+                  this.scheduler.releaseSlot(pairKey);
+                  return /* @__PURE__ */ new Map();
+                }
+                throw extractErr;
+              }
+              const { text, finishReason } = extracted;
+              if (finishReason === "MAX_TOKENS" && items.length > 1) {
                 return await splitAndRetry(true);
               }
-              throw parseErr;
-            }
-            const list = Array.isArray(parsed && parsed.translations) ? parsed.translations : Array.isArray(parsed) ? parsed : null;
-            if (!list) {
-              if (items.length > 1) {
-                return await splitAndRetry(true);
+              let parsed;
+              try {
+                parsed = JSON.parse(text);
+              } catch (parseErr) {
+                if (items.length > 1) {
+                  return await splitAndRetry(true);
+                }
+                throw parseErr;
               }
-              throw new Error("Unexpected JSON schema in model response.");
+              const list = Array.isArray(parsed && parsed.translations) ? parsed.translations : Array.isArray(parsed) ? parsed : null;
+              if (!list) {
+                if (items.length > 1) {
+                  return await splitAndRetry(true);
+                }
+                throw new Error("Unexpected JSON schema in model response.");
+              }
+              finalMap = this._mapResponseItems(list, origIds);
+              if (typeof onItem === "function") {
+                for (const [k, v] of finalMap.entries()) {
+                  try {
+                    onItem(k, v);
+                  } catch (_) {
+                  }
+                }
+              }
             }
-            const map = this._mapResponseItems(list, origIds);
             this.quotaStore.recordSuccess(keyObj.id, modelId);
             const isSameAlternateTier = tierMode === "alternate" && this.lastTierIndex === tierIndex;
             if (this.lastModelUsed && this.lastModelUsed !== modelId && !isSameAlternateTier && typeof onModelSwitch === "function") {
@@ -1795,7 +2162,7 @@ ${userPayloadText}` : userPayloadText
             }
             this.lastModelUsed = modelId;
             this.lastTierIndex = tierIndex;
-            return map;
+            return finalMap;
           }
           const errInfo = provider.classifyError({
             status: res.status,
@@ -1852,6 +2219,19 @@ ${userPayloadText}` : userPayloadText
           const isSlowOrTimeout = Boolean(err && err.isTimeout);
           const cooldownMs = isSlowOrTimeout ? 3e4 : 1e4;
           this.quotaStore.recordTransientError(keyObj.id, modelId, cooldownMs, lastFailureReason);
+          if (streamedMap.size > 0 && streamedMap.size < items.length) {
+            this.scheduler.releaseSlot(pairKey);
+            const remaining = items.filter((it) => !streamedMap.has(it.id));
+            try {
+              const restMap = await this.translateBatch(remaining, pageTitle, opts);
+              for (const [k, v] of restMap.entries()) {
+                streamedMap.set(k, v);
+              }
+              return streamedMap;
+            } catch (_) {
+              return streamedMap;
+            }
+          }
           if (isSlowOrTimeout && attemptedPairs.size < totalPairs && typeof onStatus === "function") {
             onStatus(`${modelId} slow — switching model...`);
           }
@@ -3906,10 +4286,43 @@ ${userPayloadText}` : userPayloadText
       this.pageApiCalls += 1;
       const cfg = this.configStore.get();
       const signal = this.abortController ? this.abortController.signal : void 0;
+      const groupById = new Map(groupsBatch.map((g) => [g.id, g]));
+      const appliedGroupIds = /* @__PURE__ */ new Set();
+      let appliedInBatch = 0;
+      const applyGroupResult = (group, translated) => {
+        if (!group || appliedGroupIds.has(group.id)) return;
+        appliedGroupIds.add(group.id);
+        let appliedInGroup = 0;
+        for (const unit of group.units) {
+          this.inQueueKeys.delete(unit.key);
+          if (typeof translated === "string") {
+            if (this._applyUnitTranslation(unit, translated)) {
+              appliedInBatch += 1;
+              appliedInGroup += 1;
+              this.appliedUnitsCount += 1;
+            }
+          } else {
+            this._unmarkUnitForRetry(unit);
+          }
+          this.totalCompleted += 1;
+        }
+        const hasBlockUnit = group.units.some((u) => u.kind === "block");
+        if (typeof translated === "string" && cfg.enableCache && (!hasBlockUnit || appliedInGroup > 0)) {
+          this.cache.set(cfg.targetLang, cfg.style, group.text, translated);
+        }
+        this._emitProgress();
+      };
       try {
         const uniqueItems = groupsBatch.map((g) => ({ id: g.id, text: g.text }));
         const resultMap = await this.client.translateBatch(uniqueItems, document.title, {
           signal,
+          onItem: (groupId, translated) => {
+            if (signal && signal.aborted) return;
+            const group = groupById.get(groupId);
+            if (group && !appliedGroupIds.has(group.id)) {
+              applyGroupResult(group, translated);
+            }
+          },
           onModelSwitch: (fromModel, toModel) => {
             this._toast(`Quota fallback: ${fromModel} → ${toModel}`, "info");
           },
@@ -3918,27 +4331,9 @@ ${userPayloadText}` : userPayloadText
           }
         });
         if (signal && signal.aborted) return;
-        let appliedInBatch = 0;
         for (const group of groupsBatch) {
-          const translated = resultMap.get(group.id);
-          let appliedInGroup = 0;
-          for (const unit of group.units) {
-            this.inQueueKeys.delete(unit.key);
-            if (typeof translated === "string") {
-              if (this._applyUnitTranslation(unit, translated)) {
-                appliedInBatch += 1;
-                appliedInGroup += 1;
-                this.appliedUnitsCount += 1;
-              }
-            } else {
-              this._unmarkUnitForRetry(unit);
-            }
-            this.totalCompleted += 1;
-          }
-          const hasBlockUnit = group.units.some((u) => u.kind === "block");
-          if (typeof translated === "string" && cfg.enableCache && (!hasBlockUnit || appliedInGroup > 0)) {
-            this.cache.set(cfg.targetLang, cfg.style, group.text, translated);
-          }
+          if (appliedGroupIds.has(group.id)) continue;
+          applyGroupResult(group, resultMap.get(group.id));
         }
         if (appliedInBatch === 0 && groupsBatch.length > 0 && resultMap.size === 0) {
           console.warn(
@@ -3960,6 +4355,7 @@ ${userPayloadText}` : userPayloadText
           this._toast(msg, "error");
         }
         for (const group of groupsBatch) {
+          if (appliedGroupIds.has(group.id)) continue;
           for (const unit of group.units) {
             this.inQueueKeys.delete(unit.key);
             this._unmarkUnitForRetry(unit);
@@ -7143,6 +7539,8 @@ ${userPayloadText}` : userPayloadText
       detectKeyProvider,
       NVIDIA_NIM_PROVIDER_ID,
       extractNimResponseText,
+      SseLineDecoder,
+      IncrementalTranslationScanner,
       TranslationCache,
       ConfigStore,
       QuotaStore,
