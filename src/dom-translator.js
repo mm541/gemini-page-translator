@@ -90,7 +90,7 @@ export class DomTranslator {
 
     const cfg = this.configStore.get();
     if (!cfg.apiKeys || cfg.apiKeys.length === 0) {
-      this._toast('Add at least one Gemini API key in Settings first.', 'warn');
+      this._toast('Add at least one API key in Settings first.', 'warn');
       if (typeof this.hooks.onRequireKeys === 'function') {
         this.hooks.onRequireKeys();
       }
@@ -869,11 +869,11 @@ export class DomTranslator {
       if (appliedInBatch === 0 && groupsBatch.length > 0 && resultMap.size === 0) {
         console.warn(
           '[Gemini Page Translator]',
-          'Gemini returned 0 matching translations for batch of',
+          'Model returned 0 matching translations for batch of',
           groupsBatch.length
         );
         this.hadBatchError = true;
-        this.lastErrorMsg = 'Gemini returned no matching translations';
+        this.lastErrorMsg = 'Model returned no matching translations';
         this._toast('Translation response had no matching items.', 'warn');
       }
 

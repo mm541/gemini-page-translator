@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.7.2
+// @version      1.7.3
 // @description  Whole-page structure-preserving translator powered by Gemini (Flash-Lite Duo 3.5 & 3.1, 3.8 Flash, 4 Hydrogen) & NVIDIA NIM (Nemotron 3.5 Super/Bolt Duo, 3 Ultra 550B) with multi-key rotation and mobile Liquid Glass UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -2177,7 +2177,7 @@ ${userPayloadText}` : userPayloadText
           if (slot.error === "ALL_RPD_EXHAUSTED") {
             throw new Error("All API keys reached daily quota (RPD) — resets midnight PT.");
           }
-          throw new Error("No available Gemini models/keys. Check Settings → Keys & Models.");
+          throw new Error("No available models/keys. Check Settings → Keys & Models.");
         }
         if (slot.waitMs) {
           if (rpmWaitCount >= 2) {
@@ -3926,7 +3926,7 @@ ${userPayloadText}` : userPayloadText
       if (this.state === "translating") return;
       const cfg = this.configStore.get();
       if (!cfg.apiKeys || cfg.apiKeys.length === 0) {
-        this._toast("Add at least one Gemini API key in Settings first.", "warn");
+        this._toast("Add at least one API key in Settings first.", "warn");
         if (typeof this.hooks.onRequireKeys === "function") {
           this.hooks.onRequireKeys();
         }
@@ -4585,11 +4585,11 @@ ${userPayloadText}` : userPayloadText
         if (appliedInBatch === 0 && groupsBatch.length > 0 && resultMap.size === 0) {
           console.warn(
             "[Gemini Page Translator]",
-            "Gemini returned 0 matching translations for batch of",
+            "Model returned 0 matching translations for batch of",
             groupsBatch.length
           );
           this.hadBatchError = true;
-          this.lastErrorMsg = "Gemini returned no matching translations";
+          this.lastErrorMsg = "Model returned no matching translations";
           this._toast("Translation response had no matching items.", "warn");
         }
         this._emitProgress();
@@ -7480,7 +7480,7 @@ ${userPayloadText}` : userPayloadText
       titleStack.className = "gpt-title-stack";
       const title = document.createElement("div");
       title.className = "gpt-title";
-      title.textContent = "Gemini Translator";
+      title.textContent = "Translator";
       this.uiStatusChip = document.createElement("button");
       this.uiStatusChip.type = "button";
       this.uiStatusChip.className = "gpt-status-chip";

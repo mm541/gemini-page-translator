@@ -195,7 +195,7 @@ export class TranslatorUI {
     titleStack.className = 'gpt-title-stack';
     const title = document.createElement('div');
     title.className = 'gpt-title';
-    title.textContent = 'Gemini Translator';
+    title.textContent = 'Translator';
 
     this.uiStatusChip = document.createElement('button');
     this.uiStatusChip.type = 'button';

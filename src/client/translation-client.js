@@ -162,7 +162,7 @@ export class TranslationClient {
         if (slot.error === 'ALL_RPD_EXHAUSTED') {
           throw new Error('All API keys reached daily quota (RPD) — resets midnight PT.');
         }
-        throw new Error('No available Gemini models/keys. Check Settings → Keys & Models.');
+        throw new Error('No available models/keys. Check Settings → Keys & Models.');
       }
 
       if (slot.waitMs) {
