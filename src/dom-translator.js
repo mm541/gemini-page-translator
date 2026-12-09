@@ -770,7 +770,16 @@ export class DomTranslator {
       g.units.push(unit);
     }
 
-    const maxConcurrency = Math.min(cfg.concurrency, Math.max(1, cfg.apiKeys.length));
+    const tiers =
+      typeof this.configStore.getActiveModelTiers === 'function'
+        ? this.configStore.getActiveModelTiers()
+        : [];
+    const primaryPoolSize =
+      tiers[0] && tiers[0].mode === 'alternate' ? Math.max(1, tiers[0].models.length) : 1;
+    const maxConcurrency = Math.min(
+      cfg.concurrency,
+      Math.max(1, cfg.apiKeys.length * primaryPoolSize)
+    );
     let groupOffset = 0;
 
     while (this.activeWorkers < maxConcurrency && groupOffset < orderedGroups.length) {

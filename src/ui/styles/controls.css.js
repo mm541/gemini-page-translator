@@ -158,7 +158,8 @@ export const CONTROLS_CSS = `
   }
   .gpt-inline-field .gpt-select-wrap {
     width: auto;
-    min-width: 146px;
+    min-width: 150px;
+    max-width: 66%;
   }
   .gpt-select-chevron {
     position: absolute;
@@ -358,6 +359,38 @@ export const CONTROLS_CSS = `
   }
   .gpt-seg-btn.active {
     color: var(--lg-text);
+  }
+
+  /* 1-Tap Model Quick-Pick Chips */
+  .gpt-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .gpt-chip {
+    appearance: none;
+    border: 0;
+    background: var(--lg-well);
+    color: var(--lg-muted);
+    padding: 5px 10px;
+    border-radius: 999px;
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+  }
+  .gpt-chip:hover {
+    color: var(--lg-text);
+  }
+  .gpt-chip:active {
+    transform: scale(0.96);
+  }
+  .gpt-chip.active {
+    background: var(--lg-accent-bg);
+    color: #ffffff;
+    box-shadow: 0 3px 10px var(--lg-accent-glow);
   }
 
   /* Custom Liquid Glass Pill Switch */

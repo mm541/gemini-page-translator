@@ -397,8 +397,18 @@ export class TranslatorUI {
     const st = this.translator.state;
 
     if (this.uiStatusChip) {
-      const presetNames = { balanced: 'Balanced', quality: 'Quality', custom: 'Custom' };
-      const presetName = presetNames[cfg.modelPreset] || 'Balanced';
+      const presetNames = {
+        gemma: 'Gemma Duo',
+        lite: 'Lite Duo',
+        balanced: 'Balanced',
+        quality: 'Quality',
+        custom: cfg.modelRotation === 'alternate' ? 'Custom Alt' : 'Custom',
+      };
+      let presetName = presetNames[cfg.modelPreset] || 'Balanced';
+      if (cfg.modelPreset === 'single') {
+        const meta = (cfg.knownModels || []).find((m) => m.id === cfg.selectedModel);
+        presetName = (meta && meta.name) || cfg.selectedModel || 'Single';
+      }
       if (cfg.apiKeys.length === 0) {
         this.uiStatusChip.textContent = 'No API key · Tap to add';
         this.uiStatusChip.classList.add('warn');

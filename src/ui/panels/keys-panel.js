@@ -1,7 +1,7 @@
 import { DEFAULT_KNOWN_MODELS } from '../../constants.js';
 import { maskKey, parseApiKeys, formatApiKeysText } from '../../utils.js';
 import { createSvgIcon } from '../icons.js';
-import { wrapSelect, createGlassGroup } from '../primitives.js';
+import { wrapSelect, createSwitch, createGlassGroup } from '../primitives.js';
 
 export function createKeysPanel(ctx) {
   const { configStore, quotaStore, client, onToast, onRefreshState } = ctx;
@@ -99,7 +99,7 @@ export function createKeysPanel(ctx) {
       }
       configStore.save({ knownModels: merged });
       onRefreshState();
-      onToast(`Found ${models.length} Gemini models.`);
+      onToast(`Found ${models.length} Gemini/Gemma models.`);
     } catch (err) {
       onToast(`Model fetch failed: ${err.message}`, 'error');
     } finally {
@@ -133,7 +133,18 @@ export function createKeysPanel(ctx) {
     }
   });
   addRow.append(addModelWrap, addModelBtn);
-  chainSection.append(chainHeader, uiModelChainList, addRow);
+  const rotateSw = createSwitch(
+    'Alternate custom models evenly (round-robin)',
+    (checked) => {
+      configStore.save({
+        modelRotation: checked ? 'alternate' : 'waterfall',
+        modelPreset: 'custom',
+      });
+      onRefreshState();
+    }
+  );
+
+  chainSection.append(chainHeader, rotateSw.lbl, uiModelChainList, addRow);
 
   panel.append(vaultGroup.wrap, quotaGroup, chainSection);
 
@@ -143,10 +154,21 @@ export function createKeysPanel(ctx) {
     const now = Date.now();
     uiQuotaList.textContent = '';
 
-    const primaryModelMeta = (cfg.knownModels || []).find((m) => m.id === chain[0]);
-    const baseRpd = (primaryModelMeta && primaryModelMeta.defaultRpd) || 20;
-    summaryLeft.textContent = `${cfg.apiKeys.length} active key(s) · Primary: ${chain[0] || '-'}`;
-    summaryRight.textContent = `${cfg.apiKeys.length * baseRpd} req/day`;
+    const tiers = configStore.getActiveModelTiers();
+    const primaryTier = tiers[0];
+    if (primaryTier && primaryTier.mode === 'alternate' && primaryTier.models.length > 1) {
+      const tierRpd = primaryTier.models.reduce((sum, id) => {
+        const meta = (cfg.knownModels || []).find((m) => m.id === id);
+        return sum + ((meta && meta.defaultRpd) || 20);
+      }, 0);
+      summaryLeft.textContent = `${cfg.apiKeys.length} active key(s) · Alternating (${primaryTier.models.length} models)`;
+      summaryRight.textContent = `${cfg.apiKeys.length * tierRpd} req/day`;
+    } else {
+      const primaryModelMeta = (cfg.knownModels || []).find((m) => m.id === chain[0]);
+      const baseRpd = (primaryModelMeta && primaryModelMeta.defaultRpd) || 20;
+      summaryLeft.textContent = `${cfg.apiKeys.length} active key(s) · Primary: ${chain[0] || '-'}`;
+      summaryRight.textContent = `${cfg.apiKeys.length * baseRpd} req/day`;
+    }
 
     if (cfg.apiKeys.length === 0) {
       const empty = document.createElement('div');
@@ -306,6 +328,7 @@ export function createKeysPanel(ctx) {
 
   const sync = (cfg) => {
     uiKeysTextarea.value = formatApiKeysText(cfg.apiKeys);
+    rotateSw.chk.checked = cfg.modelRotation === 'alternate';
     renderQuotaCards(cfg);
     renderModelChain(cfg);
   };

@@ -16,7 +16,10 @@ export class GeminiClient {
     this.thinkingOverrides = {};
     this.omitMaxOutputTokens = new Set();
     this.omitSafetySettings = new Set();
+    this.omitSystemInstruction = new Set();
+    this.omitResponseSchema = new Set();
     this.lastModelUsed = null;
+    this.lastTierIndex = null;
   }
 
   _buildSystemInstruction(targetLang, style, customPrompt) {
@@ -48,10 +51,19 @@ export class GeminiClient {
 
   _buildPayload(items, pageTitle, modelId) {
     const cfg = this.configStore.get();
+    const sysText = this._buildSystemInstruction(cfg.targetLang, cfg.style, cfg.customPrompt);
+    const userPayloadText = JSON.stringify({
+      pageTitle: pageTitle || '',
+      items: items.map((it) => ({ id: it.id, text: it.text })),
+    });
+
     const generationConfig = {
       temperature: 0.2,
-      responseMimeType: 'application/json',
-      responseSchema: {
+    };
+
+    if (!this.omitResponseSchema.has(modelId)) {
+      generationConfig.responseMimeType = 'application/json';
+      generationConfig.responseSchema = {
         type: 'OBJECT',
         properties: {
           translations: {
@@ -67,8 +79,8 @@ export class GeminiClient {
           },
         },
         required: ['translations'],
-      },
-    };
+      };
+    }
 
     if (!this.omitMaxOutputTokens.has(modelId)) {
       generationConfig.maxOutputTokens = 60000;
@@ -84,28 +96,26 @@ export class GeminiClient {
     }
 
     const body = {
-      systemInstruction: {
-        parts: [
-          {
-            text: this._buildSystemInstruction(cfg.targetLang, cfg.style, cfg.customPrompt),
-          },
-        ],
-      },
       contents: [
         {
           role: 'user',
           parts: [
             {
-              text: JSON.stringify({
-                pageTitle: pageTitle || '',
-                items: items.map((it) => ({ id: it.id, text: it.text })),
-              }),
+              text: this.omitSystemInstruction.has(modelId)
+                ? `${sysText}\n\nTranslate this JSON payload and return ONLY valid JSON:\n${userPayloadText}`
+                : userPayloadText,
             },
           ],
         },
       ],
       generationConfig,
     };
+
+    if (!this.omitSystemInstruction.has(modelId)) {
+      body.systemInstruction = {
+        parts: [{ text: sysText }],
+      };
+    }
 
     if (!this.omitSafetySettings.has(modelId)) {
       body.safetySettings = [
@@ -235,7 +245,7 @@ export class GeminiClient {
       }
 
       attempts += 1;
-      const { keyObj, modelId, pairKey } = slot;
+      const { keyObj, modelId, pairKey, tierIndex = 0, tierMode = 'waterfall' } = slot;
 
       try {
         const url = `${GEMINI_API_BASE}/models/${encodeURIComponent(modelId)}:generateContent`;
@@ -312,10 +322,17 @@ export class GeminiClient {
           const map = this._mapResponseItems(list, origIds);
 
           this.quotaStore.recordSuccess(keyObj.id, modelId);
-          if (this.lastModelUsed && this.lastModelUsed !== modelId && typeof onModelSwitch === 'function') {
+          const isSameAlternateTier = tierMode === 'alternate' && this.lastTierIndex === tierIndex;
+          if (
+            this.lastModelUsed &&
+            this.lastModelUsed !== modelId &&
+            !isSameAlternateTier &&
+            typeof onModelSwitch === 'function'
+          ) {
             onModelSwitch(this.lastModelUsed, modelId);
           }
           this.lastModelUsed = modelId;
+          this.lastTierIndex = tierIndex;
           return map;
         }
 
@@ -367,6 +384,20 @@ export class GeminiClient {
           }
           if (/safety|HARM_CATEGORY/i.test(errMsg) && !this.omitSafetySettings.has(modelId)) {
             this.omitSafetySettings.add(modelId);
+            continue;
+          }
+          if (
+            /system.?instruction|developer instruction/i.test(errMsg) &&
+            !this.omitSystemInstruction.has(modelId)
+          ) {
+            this.omitSystemInstruction.add(modelId);
+            continue;
+          }
+          if (
+            /response.?schema|response.?mime|json mode|structured output/i.test(errMsg) &&
+            !this.omitResponseSchema.has(modelId)
+          ) {
+            this.omitResponseSchema.add(modelId);
             continue;
           }
           if (/thinking/i.test(errMsg)) {
@@ -456,22 +487,24 @@ export class GeminiClient {
         ? m.supportedGenerationMethods
         : [];
       if (!methods.includes('generateContent')) continue;
-      if (!m.name.startsWith('models/gemini-')) continue;
+      if (!m.name.startsWith('models/gemini-') && !m.name.startsWith('models/gemma-')) continue;
 
       const id = m.name.slice('models/'.length);
       if (/(embedding|imagen|veo|tts|audio|aqa|robotics|computer-use)/i.test(id)) continue;
 
       const known = existingById.get(id);
+      const isGemma = id.startsWith('gemma-');
       let thinkingLevel = known ? known.thinkingLevel : 'LOW';
       if (!known) {
-        if (id.includes('flash-lite')) thinkingLevel = 'MINIMAL';
+        if (isGemma) thinkingLevel = 'NONE';
+        else if (id.includes('flash-lite')) thinkingLevel = 'MINIMAL';
         else if (id.includes('gemini-2.5')) thinkingLevel = 'BUDGET_0';
       }
 
       filtered.push({
         id,
         name: m.displayName || (known ? known.name : id),
-        defaultRpd: known ? known.defaultRpd : id.includes('flash-lite') ? 500 : 20,
+        defaultRpd: known ? known.defaultRpd : isGemma ? 1500 : id.includes('flash-lite') ? 500 : 20,
         thinkingLevel,
       });
     }

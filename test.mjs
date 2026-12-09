@@ -1765,4 +1765,211 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
       globalThis.fetch = prevFetch;
     }
   });
+
+  it('adds Gemma 4 31B/26B and Gemini 3.1 Flash-Lite, alternates models with persistence & fallback, and provides 1-tap model picker', async (t) => {
+    const { api, dom, window, setRequestHandler } = loadUserscriptInJsdom();
+
+    // 1. DEFAULT_KNOWN_MODELS includes Gemma 4 31B, 26B MoE, and Gemini 3.1 Flash-Lite
+    const knownById = new Map(api.DEFAULT_KNOWN_MODELS.map((m) => [m.id, m]));
+    assert.deepEqual(
+      { rpd: knownById.get('gemma-4-31b-it').defaultRpd, think: knownById.get('gemma-4-31b-it').thinkingLevel },
+      { rpd: 1500, think: 'NONE' }
+    );
+    assert.deepEqual(
+      { rpd: knownById.get('gemma-4-26b-a4b-it').defaultRpd, think: knownById.get('gemma-4-26b-a4b-it').thinkingLevel },
+      { rpd: 1500, think: 'NONE' }
+    );
+    assert.deepEqual(
+      { rpd: knownById.get('gemini-3.1-flash-lite').defaultRpd, think: knownById.get('gemini-3.1-flash-lite').thinkingLevel },
+      { rpd: 500, think: 'MINIMAL' }
+    );
+    assert.equal(api.resolveThinkingConfig('gemma-4-31b-it'), null);
+    assert.equal(api.resolveThinkingConfig('gemma-4-26b-a4b-it'), null);
+
+    // 2. Legacy saved config without new models auto-merges defaults while keeping custom models
+    window.GM_setValue('gpt_config_v1', {
+      configVersion: 3,
+      apiKeys: [],
+      knownModels: [
+        { id: 'gemini-3.5-flash-lite', name: 'Old Lite', defaultRpd: 500, thinkingLevel: 'MINIMAL' },
+        { id: 'custom-experimental-model', name: 'Custom Exp', defaultRpd: 50, thinkingLevel: 'LOW' },
+      ],
+    });
+    const cfgStore = new api.ConfigStore();
+    const mergedIds = cfgStore.get().knownModels.map((m) => m.id);
+    assert.ok(mergedIds.includes('gemma-4-31b-it'));
+    assert.ok(mergedIds.includes('gemma-4-26b-a4b-it'));
+    assert.ok(mergedIds.includes('gemini-3.1-flash-lite'));
+    assert.ok(mergedIds.includes('custom-experimental-model'));
+
+    // 3. Gemma Duo alternates 31B <-> 26B across requests, persists across QuotaStore reload, suppresses intra-tier switch toasts, and falls back to Lite on 429 RPD
+    const keys = api.parseApiKeys('Main: AIzaGemmaTestKey1');
+    cfgStore.save({ apiKeys: keys, modelPreset: 'gemma' });
+    let qs = new api.QuotaStore();
+    let sched = new api.KeyModelScheduler(cfgStore, qs);
+    let client = new api.GeminiClient(cfgStore, qs, sched);
+
+    const usedModels = [];
+    const switchEvents = [];
+    let sentThinkingConfigs = [];
+    setRequestHandler((opts) => {
+      const m = opts.url.match(/\/models\/([^:]+):generateContent/);
+      const modelId = decodeURIComponent(m[1]);
+      usedModels.push(modelId);
+      const reqBody = JSON.parse(opts.data);
+      sentThinkingConfigs.push(reqBody.generationConfig.thinkingConfig || null);
+      assert.equal(reqBody.generationConfig.responseMimeType, 'application/json');
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: { parts: [{ text: JSON.stringify({ translations: [{ id: 0, text: `OK:${modelId}` }] }) }] },
+            },
+          ],
+        }),
+      });
+      return { abort() {} };
+    });
+
+    await client.translateBatch([{ id: 1, text: 'Uno' }], 'T', {
+      onModelSwitch: (from, to) => switchEvents.push([from, to]),
+    });
+    await client.translateBatch([{ id: 2, text: 'Dos' }], 'T', {
+      onModelSwitch: (from, to) => switchEvents.push([from, to]),
+    });
+
+    // Simulate reload with a fresh QuotaStore & Scheduler reading persisted state
+    qs = new api.QuotaStore();
+    sched = new api.KeyModelScheduler(cfgStore, qs);
+    client = new api.GeminiClient(cfgStore, qs, sched);
+    client.lastModelUsed = usedModels[usedModels.length - 1];
+    client.lastTierIndex = 0;
+
+    await client.translateBatch([{ id: 3, text: 'Tres' }], 'T', {
+      onModelSwitch: (from, to) => switchEvents.push([from, to]),
+    });
+
+    assert.deepEqual(usedModels, ['gemma-4-31b-it', 'gemma-4-26b-a4b-it', 'gemma-4-31b-it']);
+    assert.deepEqual(sentThinkingConfigs, [null, null, null]);
+    assert.equal(switchEvents.length, 0, 'Alternating within primary duo must not emit fallback toast');
+
+    // Exhaust both Gemma 4 models with 429 RPD -> falls back to Flash-Lite tier and emits onModelSwitch
+    setRequestHandler((opts) => {
+      const m = opts.url.match(/\/models\/([^:]+):generateContent/);
+      const modelId = decodeURIComponent(m[1]);
+      if (modelId.startsWith('gemma-')) {
+        opts.onload({
+          status: 429,
+          responseText: JSON.stringify({
+            error: { message: 'Quota exceeded for quota metric GenerateRequestsPerDay' },
+          }),
+        });
+        return { abort() {} };
+      }
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: { parts: [{ text: JSON.stringify({ translations: [{ id: 0, text: `FB:${modelId}` }] }) }] },
+            },
+          ],
+        }),
+      });
+      return { abort() {} };
+    });
+
+    const fbRes = await client.translateBatch([{ id: 4, text: 'Cuatro' }], 'T', {
+      onModelSwitch: (from, to) => switchEvents.push([from, to]),
+    });
+    assert.equal(fbRes.get(4), 'FB:gemini-3.5-flash-lite');
+    assert.equal(switchEvents.length, 1);
+    assert.equal(switchEvents[0][1], 'gemini-3.5-flash-lite');
+
+    // 4. Custom chain with modelRotation: 'alternate' rotates evenly
+    cfgStore.save({
+      modelPreset: 'custom',
+      modelRotation: 'alternate',
+      customModelChain: ['gemini-3.8-flash', 'gemini-3.1-flash-lite'],
+    });
+    const customPicked = [];
+    for (let i = 0; i < 3; i++) {
+      const slot = sched.acquireSlot();
+      customPicked.push(slot.modelId);
+      sched.releaseSlot(slot.pairKey);
+    }
+    assert.deepEqual(customPicked, ['gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-3.8-flash']);
+
+    // 5. fetchAvailableModels includes models/gemma-* alongside models/gemini-*
+    setRequestHandler((opts) => {
+      assert.match(opts.url, /\/v1beta\/models/);
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({
+          models: [
+            {
+              name: 'models/gemma-4-31b-it',
+              displayName: 'Gemma 4 31B',
+              supportedGenerationMethods: ['generateContent'],
+            },
+            {
+              name: 'models/gemma-4-custom-27b',
+              displayName: 'Gemma 4 Custom 27B',
+              supportedGenerationMethods: ['generateContent'],
+            },
+            {
+              name: 'models/gemini-3.1-flash-lite',
+              displayName: 'Gemini 3.1 Flash-Lite',
+              supportedGenerationMethods: ['generateContent'],
+            },
+          ],
+        }),
+      });
+      return { abort() {} };
+    });
+    const fetched = await client.fetchAvailableModels(keys[0].key);
+    assert.ok(fetched.some((m) => m.id === 'gemma-4-31b-it' && m.defaultRpd === 1500 && m.thinkingLevel === 'NONE'));
+    assert.ok(fetched.some((m) => m.id === 'gemma-4-custom-27b' && m.defaultRpd === 1500 && m.thinkingLevel === 'NONE'));
+    assert.ok(fetched.some((m) => m.id === 'gemini-3.1-flash-lite' && m.defaultRpd === 500 && m.thinkingLevel === 'MINIMAL'));
+
+    // 6. Translate panel 1-tap chips & Model dropdown update preset, selectedModel, and status chip
+    const fakeTranslator = { state: 'idle', toggle: () => {}, retranslate: () => {} };
+    const ui = new api.TranslatorUI(cfgStore, qs, new api.TranslationCache(() => 100), client, fakeTranslator);
+    ui.mount();
+    t.after(() => {
+      if (ui.hostObserver) ui.hostObserver.disconnect();
+      ui.dockPill();
+      if (ui.scrollFadeTimer) clearTimeout(ui.scrollFadeTimer);
+      dom.window.close();
+    });
+
+    ui.openDrawer('translate');
+    const sr = ui.shadow;
+    const statusChip = sr.querySelector('.gpt-status-chip');
+
+    // Click "Gemma Duo" chip
+    const gemmaDuoChip = Array.from(sr.querySelectorAll('.gpt-chip')).find((b) => b.textContent === 'Gemma Duo');
+    gemmaDuoChip.click();
+    assert.equal(cfgStore.get().modelPreset, 'gemma');
+    assert.equal(statusChip.textContent, '1 key · Gemma Duo');
+    assert.equal(ui.uiModelSelect.value, 'preset:gemma');
+
+    // Click "Gemma 26B" chip
+    const gemma26Chip = Array.from(sr.querySelectorAll('.gpt-chip')).find((b) => b.textContent === 'Gemma 26B');
+    gemma26Chip.click();
+    assert.equal(cfgStore.get().modelPreset, 'single');
+    assert.equal(cfgStore.get().selectedModel, 'gemma-4-26b-a4b-it');
+    assert.equal(statusChip.textContent, '1 key · Gemma 4 26B MoE');
+    assert.equal(ui.uiModelSelect.value, 'model:gemma-4-26b-a4b-it');
+
+    // Change Model dropdown to Gemini 3.1 Flash-Lite
+    ui.uiModelSelect.value = 'model:gemini-3.1-flash-lite';
+    ui.uiModelSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
+    assert.equal(cfgStore.get().modelPreset, 'single');
+    assert.equal(cfgStore.get().selectedModel, 'gemini-3.1-flash-lite');
+    assert.equal(statusChip.textContent, '1 key · Gemini 3.1 Flash-Lite');
+  });
 });

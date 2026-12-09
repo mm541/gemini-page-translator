@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.2.2
-// @description  Whole-page structure-preserving translator powered by Gemini (3.5 Flash-Lite, 3.8 Flash, 4 Hydrogen) with multi-key round-robin, model waterfall, and Edge Android mobile UI.
+// @version      1.3.0
+// @description  Whole-page structure-preserving translator powered by Gemini & Gemma 4 (31B/26B alternating duo, 3.5 & 3.1 Flash-Lite, 3.8 Flash, 4 Hydrogen) with multi-key round-robin, model waterfall, and Edge Android mobile UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
 // @exclude      *://aistudio.google.com/*
@@ -30,8 +30,26 @@
   var GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
   var DEFAULT_KNOWN_MODELS = [
     {
+      id: "gemma-4-31b-it",
+      name: "Gemma 4 31B",
+      defaultRpd: 1500,
+      thinkingLevel: "NONE"
+    },
+    {
+      id: "gemma-4-26b-a4b-it",
+      name: "Gemma 4 26B MoE",
+      defaultRpd: 1500,
+      thinkingLevel: "NONE"
+    },
+    {
       id: "gemini-3.5-flash-lite",
       name: "Gemini 3.5 Flash-Lite",
+      defaultRpd: 500,
+      thinkingLevel: "MINIMAL"
+    },
+    {
+      id: "gemini-3.1-flash-lite",
+      name: "Gemini 3.1 Flash-Lite",
       defaultRpd: 500,
       thinkingLevel: "MINIMAL"
     },
@@ -55,6 +73,8 @@
     }
   ];
   var MODEL_PRESETS = {
+    gemma: ["gemma-4-31b-it", "gemma-4-26b-a4b-it", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
+    lite: ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
     balanced: ["gemini-3.5-flash-lite"],
     quality: ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
   };
@@ -65,7 +85,10 @@
     displayMode: "replace",
     // 'replace' | 'bilingual'
     modelPreset: "balanced",
-    // 'balanced' | 'quality' | 'custom'
+    // 'gemma' | 'lite' | 'balanced' | 'quality' | 'single' | 'custom'
+    selectedModel: "gemma-4-31b-it",
+    modelRotation: "waterfall",
+    // 'waterfall' | 'alternate'
     customModelChain: ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"],
     knownModels: DEFAULT_KNOWN_MODELS.map((m) => ({ ...m })),
     style: "natural",
@@ -257,18 +280,25 @@
           label: k.label && String(k.label).trim() || `Key ${idx + 1}`
         };
       });
-      if (!Array.isArray(merged.knownModels) || merged.knownModels.length === 0) {
-        merged.knownModels = DEFAULT_KNOWN_MODELS.map((m) => ({ ...m }));
-      }
+      const baseKnown = DEFAULT_KNOWN_MODELS.map((m) => ({ ...m }));
+      const defaultIds = new Set(baseKnown.map((m) => m.id));
+      const extras = Array.isArray(merged.knownModels) ? merged.knownModels.filter((m) => m && typeof m.id === "string" && m.id.trim() && !defaultIds.has(m.id.trim())).map((m) => ({ ...m, id: m.id.trim() })) : [];
+      merged.knownModels = [...baseKnown, ...extras];
       if (!Array.isArray(merged.customModelChain) || merged.customModelChain.length === 0) {
         merged.customModelChain = [...DEFAULT_CONFIG.customModelChain];
       }
       if (!["replace", "bilingual"].includes(merged.displayMode)) {
         merged.displayMode = "replace";
       }
-      if (!["balanced", "quality", "custom"].includes(merged.modelPreset)) {
+      if (!["gemma", "lite", "balanced", "quality", "single", "custom"].includes(merged.modelPreset)) {
         merged.modelPreset = "balanced";
       }
+      if (!merged.selectedModel || typeof merged.selectedModel !== "string" || !merged.selectedModel.trim()) {
+        merged.selectedModel = DEFAULT_CONFIG.selectedModel;
+      } else {
+        merged.selectedModel = merged.selectedModel.trim();
+      }
+      merged.modelRotation = merged.modelRotation === "alternate" ? "alternate" : "waterfall";
       if (!["natural", "literal", "concise"].includes(merged.style)) {
         merged.style = "natural";
       }
@@ -314,14 +344,77 @@
       gmSet(STORAGE_KEYS.CONFIG, this.config);
       return this.config;
     }
-    getActiveModelChain() {
+    getActiveModelTiers() {
+      if (this.config.modelPreset === "gemma") {
+        return [
+          {
+            mode: "alternate",
+            poolKey: "preset:gemma:primary",
+            models: ["gemma-4-31b-it", "gemma-4-26b-a4b-it"]
+          },
+          {
+            mode: "alternate",
+            poolKey: "preset:gemma:fallback",
+            models: ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+          }
+        ];
+      }
+      if (this.config.modelPreset === "lite") {
+        return [
+          {
+            mode: "alternate",
+            poolKey: "preset:lite:primary",
+            models: ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+          }
+        ];
+      }
       if (this.config.modelPreset === "balanced") {
-        return [...MODEL_PRESETS.balanced];
+        return [
+          {
+            mode: "waterfall",
+            poolKey: "preset:balanced",
+            models: [...MODEL_PRESETS.balanced]
+          }
+        ];
       }
       if (this.config.modelPreset === "quality") {
-        return [...MODEL_PRESETS.quality];
+        return [
+          {
+            mode: "waterfall",
+            poolKey: "preset:quality",
+            models: [...MODEL_PRESETS.quality]
+          }
+        ];
       }
-      return this.config.customModelChain.length > 0 ? [...this.config.customModelChain] : [...MODEL_PRESETS.balanced];
+      if (this.config.modelPreset === "single") {
+        return [
+          {
+            mode: "waterfall",
+            poolKey: "preset:single",
+            models: [this.config.selectedModel || DEFAULT_CONFIG.selectedModel]
+          }
+        ];
+      }
+      return [
+        {
+          mode: this.config.modelRotation === "alternate" ? "alternate" : "waterfall",
+          poolKey: "custom",
+          models: this.config.customModelChain.length > 0 ? [...this.config.customModelChain] : [...MODEL_PRESETS.balanced]
+        }
+      ];
+    }
+    getActiveModelChain() {
+      const out = [];
+      const seen = /* @__PURE__ */ new Set();
+      for (const tier of this.getActiveModelTiers()) {
+        for (const m of tier.models) {
+          if (!seen.has(m)) {
+            seen.add(m);
+            out.push(m);
+          }
+        }
+      }
+      return out;
     }
     exportJson() {
       return JSON.stringify(this.config, null, 2);
@@ -356,12 +449,13 @@
     _rolloverIfNeeded(state) {
       const todayPt = getPacificDateString(new Date(this.nowFn()));
       if (!state || typeof state !== "object" || !state.quotaVersion || Number(state.quotaVersion) < 2) {
-        return { quotaVersion: 2, ptDate: todayPt, rrIndex: {}, stats: {} };
+        return { quotaVersion: 2, ptDate: todayPt, rrIndex: {}, modelRrIndex: {}, stats: {} };
       }
       const next = {
         quotaVersion: 2,
         ptDate: state.ptDate || todayPt,
         rrIndex: state.rrIndex && typeof state.rrIndex === "object" ? { ...state.rrIndex } : {},
+        modelRrIndex: state.modelRrIndex && typeof state.modelRrIndex === "object" ? { ...state.modelRrIndex } : {},
         stats: state.stats && typeof state.stats === "object" ? { ...state.stats } : {}
       };
       if (next.ptDate !== todayPt) {
@@ -422,6 +516,17 @@
     setRrIndex(modelId, idx) {
       this.ensureToday();
       this.state.rrIndex[modelId] = idx;
+    }
+    getModelRrIndex(poolKey) {
+      this.ensureToday();
+      return Number(this.state.modelRrIndex && this.state.modelRrIndex[poolKey] || 0);
+    }
+    setModelRrIndex(poolKey, idx) {
+      this.ensureToday();
+      if (!this.state.modelRrIndex || typeof this.state.modelRrIndex !== "object") {
+        this.state.modelRrIndex = {};
+      }
+      this.state.modelRrIndex[poolKey] = idx;
     }
     recordSuccess(keyId, modelId) {
       const stat = this.getStat(keyId, modelId);
@@ -499,7 +604,7 @@
     }
     resetAll() {
       const ptDate = getPacificDateString(new Date(this.nowFn()));
-      this.state = { quotaVersion: 2, ptDate, rrIndex: {}, stats: {} };
+      this.state = { quotaVersion: 2, ptDate, rrIndex: {}, modelRrIndex: {}, stats: {} };
       gmSet(STORAGE_KEYS.QUOTA, this.state);
     }
     save() {
@@ -535,6 +640,10 @@
           }
         }
         this.state.stats = mergedStats;
+        this.state.modelRrIndex = {
+          ...fresh.modelRrIndex && typeof fresh.modelRrIndex === "object" ? fresh.modelRrIndex : {},
+          ...this.state.modelRrIndex && typeof this.state.modelRrIndex === "object" ? this.state.modelRrIndex : {}
+        };
       }
       gmSet(STORAGE_KEYS.QUOTA, this.state);
     }
@@ -648,42 +757,86 @@
       if (!keys || keys.length === 0) {
         return { error: "NO_KEYS" };
       }
-      const chain = this.configStore.getActiveModelChain();
+      const tiers = typeof this.configStore.getActiveModelTiers === "function" ? this.configStore.getActiveModelTiers() : [{ mode: "waterfall", poolKey: "default", models: this.configStore.getActiveModelChain() }];
       const ptDate = this.quotaStore.ensureToday();
       const now = this.nowFn();
       let minCooldownUntil = Infinity;
       let hasAvailableModel = false;
       let hasNonInvalidKey = false;
       let hasNonRpdExhausted = false;
-      for (const modelId of chain) {
-        if (this.unavailableModels.has(modelId)) continue;
-        hasAvailableModel = true;
-        const startIdx = this.quotaStore.getRrIndex(modelId) % keys.length;
-        for (let pass = 0; pass < 2; pass++) {
-          for (let offset = 0; offset < keys.length; offset++) {
-            const idx = (startIdx + offset) % keys.length;
-            const keyObj = keys[idx];
-            const pairKey = this.quotaStore.getPairKey(keyObj.id, modelId);
-            const stat = this.quotaStore.getStat(keyObj.id, modelId);
-            if (stat.invalid) continue;
-            hasNonInvalidKey = true;
-            if (stat.rpdExhaustedDate === ptDate) continue;
-            hasNonRpdExhausted = true;
-            if (stat.rpmCooldownUntil > now) {
-              if (!attemptedPairs.has(pairKey) || rpmWaitPairs.has(pairKey)) {
-                if (stat.rpmCooldownUntil < minCooldownUntil) {
-                  minCooldownUntil = stat.rpmCooldownUntil;
+      for (let tierIndex = 0; tierIndex < tiers.length; tierIndex++) {
+        const tier = tiers[tierIndex];
+        const models = Array.isArray(tier.models) ? tier.models : [];
+        if (models.length === 0) continue;
+        if (tier.mode === "alternate" && models.length > 1) {
+          const startModelIdx = this.quotaStore.getModelRrIndex(tier.poolKey) % models.length;
+          for (let pass = 0; pass < 2; pass++) {
+            for (let mOffset = 0; mOffset < models.length; mOffset++) {
+              const modelIdx = (startModelIdx + mOffset) % models.length;
+              const modelId = models[modelIdx];
+              if (this.unavailableModels.has(modelId)) continue;
+              hasAvailableModel = true;
+              const startKeyIdx = this.quotaStore.getRrIndex(modelId) % keys.length;
+              for (let kOffset = 0; kOffset < keys.length; kOffset++) {
+                const idx = (startKeyIdx + kOffset) % keys.length;
+                const keyObj = keys[idx];
+                const pairKey = this.quotaStore.getPairKey(keyObj.id, modelId);
+                const stat = this.quotaStore.getStat(keyObj.id, modelId);
+                if (stat.invalid) continue;
+                hasNonInvalidKey = true;
+                if (stat.rpdExhaustedDate === ptDate) continue;
+                hasNonRpdExhausted = true;
+                if (stat.rpmCooldownUntil > now) {
+                  if (!attemptedPairs.has(pairKey) || rpmWaitPairs.has(pairKey)) {
+                    if (stat.rpmCooldownUntil < minCooldownUntil) {
+                      minCooldownUntil = stat.rpmCooldownUntil;
+                    }
+                  }
+                  continue;
                 }
+                if (attemptedPairs.has(pairKey)) continue;
+                if (pass === 0 && this.inFlightPairs.has(pairKey)) {
+                  continue;
+                }
+                this.quotaStore.setRrIndex(modelId, (idx + 1) % keys.length);
+                this.quotaStore.setModelRrIndex(tier.poolKey, (modelIdx + 1) % models.length);
+                this.inFlightPairs.add(pairKey);
+                return { keyObj, modelId, pairKey, tierIndex, tierMode: "alternate" };
               }
-              continue;
             }
-            if (attemptedPairs.has(pairKey)) continue;
-            if (pass === 0 && this.inFlightPairs.has(pairKey)) {
-              continue;
+          }
+        } else {
+          for (const modelId of models) {
+            if (this.unavailableModels.has(modelId)) continue;
+            hasAvailableModel = true;
+            const startIdx = this.quotaStore.getRrIndex(modelId) % keys.length;
+            for (let pass = 0; pass < 2; pass++) {
+              for (let offset = 0; offset < keys.length; offset++) {
+                const idx = (startIdx + offset) % keys.length;
+                const keyObj = keys[idx];
+                const pairKey = this.quotaStore.getPairKey(keyObj.id, modelId);
+                const stat = this.quotaStore.getStat(keyObj.id, modelId);
+                if (stat.invalid) continue;
+                hasNonInvalidKey = true;
+                if (stat.rpdExhaustedDate === ptDate) continue;
+                hasNonRpdExhausted = true;
+                if (stat.rpmCooldownUntil > now) {
+                  if (!attemptedPairs.has(pairKey) || rpmWaitPairs.has(pairKey)) {
+                    if (stat.rpmCooldownUntil < minCooldownUntil) {
+                      minCooldownUntil = stat.rpmCooldownUntil;
+                    }
+                  }
+                  continue;
+                }
+                if (attemptedPairs.has(pairKey)) continue;
+                if (pass === 0 && this.inFlightPairs.has(pairKey)) {
+                  continue;
+                }
+                this.quotaStore.setRrIndex(modelId, (idx + 1) % keys.length);
+                this.inFlightPairs.add(pairKey);
+                return { keyObj, modelId, pairKey, tierIndex, tierMode: "waterfall" };
+              }
             }
-            this.quotaStore.setRrIndex(modelId, (idx + 1) % keys.length);
-            this.inFlightPairs.add(pairKey);
-            return { keyObj, modelId, pairKey };
           }
         }
       }
@@ -719,6 +872,9 @@
       return { thinkingLevel: meta.thinkingLevel };
     }
     const lower = String(modelId || "").toLowerCase();
+    if (lower.startsWith("gemma-")) {
+      return null;
+    }
     if (lower.includes("flash-lite")) {
       return { thinkingLevel: "MINIMAL" };
     }
@@ -914,7 +1070,10 @@
       this.thinkingOverrides = {};
       this.omitMaxOutputTokens = /* @__PURE__ */ new Set();
       this.omitSafetySettings = /* @__PURE__ */ new Set();
+      this.omitSystemInstruction = /* @__PURE__ */ new Set();
+      this.omitResponseSchema = /* @__PURE__ */ new Set();
       this.lastModelUsed = null;
+      this.lastTierIndex = null;
     }
     _buildSystemInstruction(targetLang, style, customPrompt) {
       let styleDesc = "Translate naturally, accurately, and idiomatically into the target language.";
@@ -943,10 +1102,17 @@
     }
     _buildPayload(items, pageTitle, modelId) {
       const cfg = this.configStore.get();
+      const sysText = this._buildSystemInstruction(cfg.targetLang, cfg.style, cfg.customPrompt);
+      const userPayloadText = JSON.stringify({
+        pageTitle: pageTitle || "",
+        items: items.map((it) => ({ id: it.id, text: it.text }))
+      });
       const generationConfig = {
-        temperature: 0.2,
-        responseMimeType: "application/json",
-        responseSchema: {
+        temperature: 0.2
+      };
+      if (!this.omitResponseSchema.has(modelId)) {
+        generationConfig.responseMimeType = "application/json";
+        generationConfig.responseSchema = {
           type: "OBJECT",
           properties: {
             translations: {
@@ -962,8 +1128,8 @@
             }
           },
           required: ["translations"]
-        }
-      };
+        };
+      }
       if (!this.omitMaxOutputTokens.has(modelId)) {
         generationConfig.maxOutputTokens = 6e4;
       }
@@ -976,28 +1142,26 @@
         generationConfig.thinkingConfig = thinkingCfg;
       }
       const body = {
-        systemInstruction: {
-          parts: [
-            {
-              text: this._buildSystemInstruction(cfg.targetLang, cfg.style, cfg.customPrompt)
-            }
-          ]
-        },
         contents: [
           {
             role: "user",
             parts: [
               {
-                text: JSON.stringify({
-                  pageTitle: pageTitle || "",
-                  items: items.map((it) => ({ id: it.id, text: it.text }))
-                })
+                text: this.omitSystemInstruction.has(modelId) ? `${sysText}
+
+Translate this JSON payload and return ONLY valid JSON:
+${userPayloadText}` : userPayloadText
               }
             ]
           }
         ],
         generationConfig
       };
+      if (!this.omitSystemInstruction.has(modelId)) {
+        body.systemInstruction = {
+          parts: [{ text: sysText }]
+        };
+      }
       if (!this.omitSafetySettings.has(modelId)) {
         body.safetySettings = [
           { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
@@ -1109,7 +1273,7 @@
           continue;
         }
         attempts += 1;
-        const { keyObj, modelId, pairKey } = slot;
+        const { keyObj, modelId, pairKey, tierIndex = 0, tierMode = "waterfall" } = slot;
         try {
           const url = `${GEMINI_API_BASE}/models/${encodeURIComponent(modelId)}:generateContent`;
           const payload = this._buildPayload(wireItems, pageTitle, modelId);
@@ -1170,10 +1334,12 @@
             }
             const map = this._mapResponseItems(list, origIds);
             this.quotaStore.recordSuccess(keyObj.id, modelId);
-            if (this.lastModelUsed && this.lastModelUsed !== modelId && typeof onModelSwitch === "function") {
+            const isSameAlternateTier = tierMode === "alternate" && this.lastTierIndex === tierIndex;
+            if (this.lastModelUsed && this.lastModelUsed !== modelId && !isSameAlternateTier && typeof onModelSwitch === "function") {
               onModelSwitch(this.lastModelUsed, modelId);
             }
             this.lastModelUsed = modelId;
+            this.lastTierIndex = tierIndex;
             return map;
           }
           let errJson = null;
@@ -1219,6 +1385,14 @@
             }
             if (/safety|HARM_CATEGORY/i.test(errMsg) && !this.omitSafetySettings.has(modelId)) {
               this.omitSafetySettings.add(modelId);
+              continue;
+            }
+            if (/system.?instruction|developer instruction/i.test(errMsg) && !this.omitSystemInstruction.has(modelId)) {
+              this.omitSystemInstruction.add(modelId);
+              continue;
+            }
+            if (/response.?schema|response.?mime|json mode|structured output/i.test(errMsg) && !this.omitResponseSchema.has(modelId)) {
+              this.omitResponseSchema.add(modelId);
               continue;
             }
             if (/thinking/i.test(errMsg)) {
@@ -1296,19 +1470,21 @@
         if (!m || typeof m.name !== "string") continue;
         const methods = Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
         if (!methods.includes("generateContent")) continue;
-        if (!m.name.startsWith("models/gemini-")) continue;
+        if (!m.name.startsWith("models/gemini-") && !m.name.startsWith("models/gemma-")) continue;
         const id = m.name.slice("models/".length);
         if (/(embedding|imagen|veo|tts|audio|aqa|robotics|computer-use)/i.test(id)) continue;
         const known = existingById.get(id);
+        const isGemma = id.startsWith("gemma-");
         let thinkingLevel = known ? known.thinkingLevel : "LOW";
         if (!known) {
-          if (id.includes("flash-lite")) thinkingLevel = "MINIMAL";
+          if (isGemma) thinkingLevel = "NONE";
+          else if (id.includes("flash-lite")) thinkingLevel = "MINIMAL";
           else if (id.includes("gemini-2.5")) thinkingLevel = "BUDGET_0";
         }
         filtered.push({
           id,
           name: m.displayName || (known ? known.name : id),
-          defaultRpd: known ? known.defaultRpd : id.includes("flash-lite") ? 500 : 20,
+          defaultRpd: known ? known.defaultRpd : isGemma ? 1500 : id.includes("flash-lite") ? 500 : 20,
           thinkingLevel
         });
       }
@@ -3317,7 +3493,12 @@
         }
         g.units.push(unit);
       }
-      const maxConcurrency = Math.min(cfg.concurrency, Math.max(1, cfg.apiKeys.length));
+      const tiers = typeof this.configStore.getActiveModelTiers === "function" ? this.configStore.getActiveModelTiers() : [];
+      const primaryPoolSize = tiers[0] && tiers[0].mode === "alternate" ? Math.max(1, tiers[0].models.length) : 1;
+      const maxConcurrency = Math.min(
+        cfg.concurrency,
+        Math.max(1, cfg.apiKeys.length * primaryPoolSize)
+      );
       let groupOffset = 0;
       while (this.activeWorkers < maxConcurrency && groupOffset < orderedGroups.length) {
         const batchGroups = [];
@@ -4330,7 +4511,8 @@
   }
   .gpt-inline-field .gpt-select-wrap {
     width: auto;
-    min-width: 146px;
+    min-width: 150px;
+    max-width: 66%;
   }
   .gpt-select-chevron {
     position: absolute;
@@ -4530,6 +4712,38 @@
   }
   .gpt-seg-btn.active {
     color: var(--lg-text);
+  }
+
+  /* 1-Tap Model Quick-Pick Chips */
+  .gpt-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .gpt-chip {
+    appearance: none;
+    border: 0;
+    background: var(--lg-well);
+    color: var(--lg-muted);
+    padding: 5px 10px;
+    border-radius: 999px;
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+  }
+  .gpt-chip:hover {
+    color: var(--lg-text);
+  }
+  .gpt-chip:active {
+    transform: scale(0.96);
+  }
+  .gpt-chip.active {
+    background: var(--lg-accent-bg);
+    color: #ffffff;
+    box-shadow: 0 3px 10px var(--lg-accent-glow);
   }
 
   /* Custom Liquid Glass Pill Switch */
@@ -5395,23 +5609,54 @@
     const langGroup = createGlassGroup("Language & View", [langRow, modeRow], { icon: "globe" });
     const presetRow = document.createElement("div");
     presetRow.className = "gpt-group-row";
+    const modelInline = document.createElement("div");
+    modelInline.className = "gpt-inline-field";
     const presetLabel = document.createElement("div");
     presetLabel.className = "gpt-field-label";
-    presetLabel.textContent = "Model Strategy";
-    const presetCtrl = createSegmentedControl(
-      [
-        ["balanced", "Balanced"],
-        ["quality", "Quality"],
-        ["custom", "Custom"]
-      ],
-      (val) => {
-        configStore.save({ modelPreset: val });
+    presetLabel.textContent = "Model";
+    const uiModelSelect = document.createElement("select");
+    uiModelSelect.className = "gpt-select";
+    uiModelSelect.setAttribute("aria-label", "Model");
+    uiModelSelect.addEventListener("change", () => {
+      const val = uiModelSelect.value || "";
+      if (val.startsWith("preset:")) {
+        configStore.save({ modelPreset: val.slice(7) });
+        onRefreshState();
+      } else if (val.startsWith("model:")) {
+        configStore.save({ modelPreset: "single", selectedModel: val.slice(6) });
         onRefreshState();
       }
-    );
+    });
+    modelInline.append(presetLabel, wrapSelect(uiModelSelect));
+    const quickChipsDef = [
+      { label: "Gemma Duo", preset: "gemma" },
+      { label: "Gemma 31B", preset: "single", model: "gemma-4-31b-it" },
+      { label: "Gemma 26B", preset: "single", model: "gemma-4-26b-a4b-it" },
+      { label: "Lite Duo", preset: "lite" }
+    ];
+    const quickChipRow = document.createElement("div");
+    quickChipRow.className = "gpt-chip-row";
+    const uiQuickChips = quickChipsDef.map((def) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "gpt-chip";
+      btn.textContent = def.label;
+      btn.dataset.preset = def.preset;
+      if (def.model) btn.dataset.model = def.model;
+      btn.addEventListener("click", () => {
+        if (def.model) {
+          configStore.save({ modelPreset: "single", selectedModel: def.model });
+        } else {
+          configStore.save({ modelPreset: def.preset });
+        }
+        onRefreshState();
+      });
+      quickChipRow.appendChild(btn);
+      return btn;
+    });
     const uiPresetHint = document.createElement("div");
     uiPresetHint.className = "gpt-chain-pill";
-    presetRow.append(presetLabel, presetCtrl.el, uiPresetHint);
+    presetRow.append(modelInline, quickChipRow, uiPresetHint);
     const styleRow = document.createElement("div");
     styleRow.className = "gpt-group-row";
     const styleLabel = document.createElement("div");
@@ -5492,12 +5737,54 @@
         uiCustomLang.value = cfg.targetLang;
       }
       modeCtrl.setActive(cfg.displayMode);
-      presetCtrl.setActive(cfg.modelPreset);
       styleCtrl.setActive(cfg.style);
+      uiModelSelect.textContent = "";
+      const presetGroup = document.createElement("optgroup");
+      presetGroup.label = "Smart Presets";
+      for (const [id, label] of [
+        ["gemma", "Gemma 4 Duo (31B ↔ 26B)"],
+        ["lite", "Flash-Lite Duo (3.5 ↔ 3.1)"],
+        ["balanced", "Balanced (3.5 Flash-Lite)"],
+        ["quality", "Quality Cascade"],
+        ["custom", "Custom Chain"]
+      ]) {
+        const opt = document.createElement("option");
+        opt.value = `preset:${id}`;
+        opt.textContent = label;
+        presetGroup.appendChild(opt);
+      }
+      const singleGroup = document.createElement("optgroup");
+      singleGroup.label = "Single Models";
+      const knownModels = cfg.knownModels || [];
+      for (const m of knownModels) {
+        const opt = document.createElement("option");
+        opt.value = `model:${m.id}`;
+        opt.textContent = `${m.name || m.id} (${m.defaultRpd || "?"}/d)`;
+        singleGroup.appendChild(opt);
+      }
+      if (cfg.selectedModel && !knownModels.some((m) => m.id === cfg.selectedModel)) {
+        const extraOpt = document.createElement("option");
+        extraOpt.value = `model:${cfg.selectedModel}`;
+        extraOpt.textContent = cfg.selectedModel;
+        singleGroup.appendChild(extraOpt);
+      }
+      uiModelSelect.append(presetGroup, singleGroup);
+      uiModelSelect.value = cfg.modelPreset === "single" ? `model:${cfg.selectedModel}` : `preset:${cfg.modelPreset}`;
+      for (const chip of uiQuickChips) {
+        const isMatch = chip.dataset.model ? cfg.modelPreset === "single" && cfg.selectedModel === chip.dataset.model : cfg.modelPreset === chip.dataset.preset;
+        chip.classList.toggle("active", isMatch);
+      }
+      const tiers = configStore.getActiveModelTiers();
       const chain = configStore.getActiveModelChain();
       const activeMeta = (cfg.knownModels || []).find((m) => m.id === chain[0]);
       const rpdHint = activeMeta && activeMeta.defaultRpd ? ` · ${activeMeta.defaultRpd}/day` : "";
-      uiPresetHint.textContent = chain.length === 1 ? `Active: ${chain[0]}${rpdHint}` : `Chain: ${chain.join(" → ")}`;
+      if (tiers[0] && tiers[0].mode === "alternate" && tiers.length > 1) {
+        uiPresetHint.textContent = `Alternates: ${tiers[0].models.join(" ↔ ")} · fallback: ${tiers[1].models.join(" ↔ ")}`;
+      } else if (tiers[0] && tiers[0].mode === "alternate") {
+        uiPresetHint.textContent = `Alternates: ${tiers[0].models.join(" ↔ ")}`;
+      } else {
+        uiPresetHint.textContent = chain.length === 1 ? `Active: ${chain[0]}${rpdHint}` : `Chain: ${chain.join(" → ")}`;
+      }
       uiCustomPrompt.value = cfg.customPrompt || "";
       const host = location.hostname;
       autoHostSw.chk.checked = cfg.autoTranslateHosts.includes(host);
@@ -5511,7 +5798,8 @@
         uiAutoHostChk: autoHostSw.chk,
         uiHidePillChk: hidePillSw.chk,
         uiModeBtns: modeCtrl.buttons,
-        uiPresetBtns: presetCtrl.buttons,
+        uiModelSelect,
+        uiQuickChips,
         uiStyleBtns: styleCtrl.buttons
       },
       sync
@@ -5602,7 +5890,7 @@
         }
         configStore.save({ knownModels: merged });
         onRefreshState();
-        onToast(`Found ${models.length} Gemini models.`);
+        onToast(`Found ${models.length} Gemini/Gemma models.`);
       } catch (err) {
         onToast(`Model fetch failed: ${err.message}`, "error");
       } finally {
@@ -5634,17 +5922,38 @@
       }
     });
     addRow.append(addModelWrap, addModelBtn);
-    chainSection.append(chainHeader, uiModelChainList, addRow);
+    const rotateSw = createSwitch(
+      "Alternate custom models evenly (round-robin)",
+      (checked) => {
+        configStore.save({
+          modelRotation: checked ? "alternate" : "waterfall",
+          modelPreset: "custom"
+        });
+        onRefreshState();
+      }
+    );
+    chainSection.append(chainHeader, rotateSw.lbl, uiModelChainList, addRow);
     panel.append(vaultGroup.wrap, quotaGroup, chainSection);
     const renderQuotaCards = (cfg) => {
       const ptDate = quotaStore.ensureToday();
       const chain = configStore.getActiveModelChain();
       const now = Date.now();
       uiQuotaList.textContent = "";
-      const primaryModelMeta = (cfg.knownModels || []).find((m) => m.id === chain[0]);
-      const baseRpd = primaryModelMeta && primaryModelMeta.defaultRpd || 20;
-      summaryLeft.textContent = `${cfg.apiKeys.length} active key(s) · Primary: ${chain[0] || "-"}`;
-      summaryRight.textContent = `${cfg.apiKeys.length * baseRpd} req/day`;
+      const tiers = configStore.getActiveModelTiers();
+      const primaryTier = tiers[0];
+      if (primaryTier && primaryTier.mode === "alternate" && primaryTier.models.length > 1) {
+        const tierRpd = primaryTier.models.reduce((sum, id) => {
+          const meta = (cfg.knownModels || []).find((m) => m.id === id);
+          return sum + (meta && meta.defaultRpd || 20);
+        }, 0);
+        summaryLeft.textContent = `${cfg.apiKeys.length} active key(s) · Alternating (${primaryTier.models.length} models)`;
+        summaryRight.textContent = `${cfg.apiKeys.length * tierRpd} req/day`;
+      } else {
+        const primaryModelMeta = (cfg.knownModels || []).find((m) => m.id === chain[0]);
+        const baseRpd = primaryModelMeta && primaryModelMeta.defaultRpd || 20;
+        summaryLeft.textContent = `${cfg.apiKeys.length} active key(s) · Primary: ${chain[0] || "-"}`;
+        summaryRight.textContent = `${cfg.apiKeys.length * baseRpd} req/day`;
+      }
       if (cfg.apiKeys.length === 0) {
         const empty = document.createElement("div");
         empty.className = "gpt-card";
@@ -5785,6 +6094,7 @@
     };
     const sync = (cfg) => {
       uiKeysTextarea.value = formatApiKeysText(cfg.apiKeys);
+      rotateSw.chk.checked = cfg.modelRotation === "alternate";
       renderQuotaCards(cfg);
       renderModelChain(cfg);
     };
@@ -6246,8 +6556,18 @@
       const cfg = this.configStore.get();
       const st = this.translator.state;
       if (this.uiStatusChip) {
-        const presetNames = { balanced: "Balanced", quality: "Quality", custom: "Custom" };
-        const presetName = presetNames[cfg.modelPreset] || "Balanced";
+        const presetNames = {
+          gemma: "Gemma Duo",
+          lite: "Lite Duo",
+          balanced: "Balanced",
+          quality: "Quality",
+          custom: cfg.modelRotation === "alternate" ? "Custom Alt" : "Custom"
+        };
+        let presetName = presetNames[cfg.modelPreset] || "Balanced";
+        if (cfg.modelPreset === "single") {
+          const meta = (cfg.knownModels || []).find((m) => m.id === cfg.selectedModel);
+          presetName = meta && meta.name || cfg.selectedModel || "Single";
+        }
         if (cfg.apiKeys.length === 0) {
           this.uiStatusChip.textContent = "No API key · Tap to add";
           this.uiStatusChip.classList.add("warn");

@@ -8,8 +8,26 @@ export const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta
 
 export const DEFAULT_KNOWN_MODELS = [
   {
+    id: 'gemma-4-31b-it',
+    name: 'Gemma 4 31B',
+    defaultRpd: 1500,
+    thinkingLevel: 'NONE',
+  },
+  {
+    id: 'gemma-4-26b-a4b-it',
+    name: 'Gemma 4 26B MoE',
+    defaultRpd: 1500,
+    thinkingLevel: 'NONE',
+  },
+  {
     id: 'gemini-3.5-flash-lite',
     name: 'Gemini 3.5 Flash-Lite',
+    defaultRpd: 500,
+    thinkingLevel: 'MINIMAL',
+  },
+  {
+    id: 'gemini-3.1-flash-lite',
+    name: 'Gemini 3.1 Flash-Lite',
     defaultRpd: 500,
     thinkingLevel: 'MINIMAL',
   },
@@ -34,6 +52,8 @@ export const DEFAULT_KNOWN_MODELS = [
 ];
 
 export const MODEL_PRESETS = {
+  gemma: ['gemma-4-31b-it', 'gemma-4-26b-a4b-it', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
+  lite: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
   balanced: ['gemini-3.5-flash-lite'],
   quality: ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'],
 };
@@ -43,7 +63,9 @@ export const DEFAULT_CONFIG = {
   apiKeys: [],
   targetLang: 'English',
   displayMode: 'replace', // 'replace' | 'bilingual'
-  modelPreset: 'balanced', // 'balanced' | 'quality' | 'custom'
+  modelPreset: 'balanced', // 'gemma' | 'lite' | 'balanced' | 'quality' | 'single' | 'custom'
+  selectedModel: 'gemma-4-31b-it',
+  modelRotation: 'waterfall', // 'waterfall' | 'alternate'
   customModelChain: ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'],
   knownModels: DEFAULT_KNOWN_MODELS.map((m) => ({ ...m })),
   style: 'natural', // 'natural' | 'literal' | 'concise'

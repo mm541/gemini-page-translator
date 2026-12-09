@@ -60,18 +60,29 @@ export class ConfigStore {
         };
       });
 
-    if (!Array.isArray(merged.knownModels) || merged.knownModels.length === 0) {
-      merged.knownModels = DEFAULT_KNOWN_MODELS.map((m) => ({ ...m }));
-    }
+    const baseKnown = DEFAULT_KNOWN_MODELS.map((m) => ({ ...m }));
+    const defaultIds = new Set(baseKnown.map((m) => m.id));
+    const extras = Array.isArray(merged.knownModels)
+      ? merged.knownModels
+          .filter((m) => m && typeof m.id === 'string' && m.id.trim() && !defaultIds.has(m.id.trim()))
+          .map((m) => ({ ...m, id: m.id.trim() }))
+      : [];
+    merged.knownModels = [...baseKnown, ...extras];
     if (!Array.isArray(merged.customModelChain) || merged.customModelChain.length === 0) {
       merged.customModelChain = [...DEFAULT_CONFIG.customModelChain];
     }
     if (!['replace', 'bilingual'].includes(merged.displayMode)) {
       merged.displayMode = 'replace';
     }
-    if (!['balanced', 'quality', 'custom'].includes(merged.modelPreset)) {
+    if (!['gemma', 'lite', 'balanced', 'quality', 'single', 'custom'].includes(merged.modelPreset)) {
       merged.modelPreset = 'balanced';
     }
+    if (!merged.selectedModel || typeof merged.selectedModel !== 'string' || !merged.selectedModel.trim()) {
+      merged.selectedModel = DEFAULT_CONFIG.selectedModel;
+    } else {
+      merged.selectedModel = merged.selectedModel.trim();
+    }
+    merged.modelRotation = merged.modelRotation === 'alternate' ? 'alternate' : 'waterfall';
     if (!['natural', 'literal', 'concise'].includes(merged.style)) {
       merged.style = 'natural';
     }
@@ -121,16 +132,81 @@ export class ConfigStore {
     return this.config;
   }
 
-  getActiveModelChain() {
+  getActiveModelTiers() {
+    if (this.config.modelPreset === 'gemma') {
+      return [
+        {
+          mode: 'alternate',
+          poolKey: 'preset:gemma:primary',
+          models: ['gemma-4-31b-it', 'gemma-4-26b-a4b-it'],
+        },
+        {
+          mode: 'alternate',
+          poolKey: 'preset:gemma:fallback',
+          models: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
+        },
+      ];
+    }
+    if (this.config.modelPreset === 'lite') {
+      return [
+        {
+          mode: 'alternate',
+          poolKey: 'preset:lite:primary',
+          models: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
+        },
+      ];
+    }
     if (this.config.modelPreset === 'balanced') {
-      return [...MODEL_PRESETS.balanced];
+      return [
+        {
+          mode: 'waterfall',
+          poolKey: 'preset:balanced',
+          models: [...MODEL_PRESETS.balanced],
+        },
+      ];
     }
     if (this.config.modelPreset === 'quality') {
-      return [...MODEL_PRESETS.quality];
+      return [
+        {
+          mode: 'waterfall',
+          poolKey: 'preset:quality',
+          models: [...MODEL_PRESETS.quality],
+        },
+      ];
     }
-    return this.config.customModelChain.length > 0
-      ? [...this.config.customModelChain]
-      : [...MODEL_PRESETS.balanced];
+    if (this.config.modelPreset === 'single') {
+      return [
+        {
+          mode: 'waterfall',
+          poolKey: 'preset:single',
+          models: [this.config.selectedModel || DEFAULT_CONFIG.selectedModel],
+        },
+      ];
+    }
+    return [
+      {
+        mode: this.config.modelRotation === 'alternate' ? 'alternate' : 'waterfall',
+        poolKey: 'custom',
+        models:
+          this.config.customModelChain.length > 0
+            ? [...this.config.customModelChain]
+            : [...MODEL_PRESETS.balanced],
+      },
+    ];
+  }
+
+  getActiveModelChain() {
+    const out = [];
+    const seen = new Set();
+    for (const tier of this.getActiveModelTiers()) {
+      for (const m of tier.models) {
+        if (!seen.has(m)) {
+          seen.add(m);
+          out.push(m);
+        }
+      }
+    }
+    return out;
   }
 
   exportJson() {
@@ -170,12 +246,14 @@ export class QuotaStore {
   _rolloverIfNeeded(state) {
     const todayPt = getPacificDateString(new Date(this.nowFn()));
     if (!state || typeof state !== 'object' || !state.quotaVersion || Number(state.quotaVersion) < 2) {
-      return { quotaVersion: 2, ptDate: todayPt, rrIndex: {}, stats: {} };
+      return { quotaVersion: 2, ptDate: todayPt, rrIndex: {}, modelRrIndex: {}, stats: {} };
     }
     const next = {
       quotaVersion: 2,
       ptDate: state.ptDate || todayPt,
       rrIndex: state.rrIndex && typeof state.rrIndex === 'object' ? { ...state.rrIndex } : {},
+      modelRrIndex:
+        state.modelRrIndex && typeof state.modelRrIndex === 'object' ? { ...state.modelRrIndex } : {},
       stats: state.stats && typeof state.stats === 'object' ? { ...state.stats } : {},
     };
 
@@ -243,6 +321,19 @@ export class QuotaStore {
   setRrIndex(modelId, idx) {
     this.ensureToday();
     this.state.rrIndex[modelId] = idx;
+  }
+
+  getModelRrIndex(poolKey) {
+    this.ensureToday();
+    return Number((this.state.modelRrIndex && this.state.modelRrIndex[poolKey]) || 0);
+  }
+
+  setModelRrIndex(poolKey, idx) {
+    this.ensureToday();
+    if (!this.state.modelRrIndex || typeof this.state.modelRrIndex !== 'object') {
+      this.state.modelRrIndex = {};
+    }
+    this.state.modelRrIndex[poolKey] = idx;
   }
 
   recordSuccess(keyId, modelId) {
@@ -327,7 +418,7 @@ export class QuotaStore {
 
   resetAll() {
     const ptDate = getPacificDateString(new Date(this.nowFn()));
-    this.state = { quotaVersion: 2, ptDate, rrIndex: {}, stats: {} };
+    this.state = { quotaVersion: 2, ptDate, rrIndex: {}, modelRrIndex: {}, stats: {} };
     gmSet(STORAGE_KEYS.QUOTA, this.state);
   }
 
@@ -369,6 +460,12 @@ export class QuotaStore {
         }
       }
       this.state.stats = mergedStats;
+      this.state.modelRrIndex = {
+        ...(fresh.modelRrIndex && typeof fresh.modelRrIndex === 'object' ? fresh.modelRrIndex : {}),
+        ...(this.state.modelRrIndex && typeof this.state.modelRrIndex === 'object'
+          ? this.state.modelRrIndex
+          : {}),
+      };
     }
 
     gmSet(STORAGE_KEYS.QUOTA, this.state);

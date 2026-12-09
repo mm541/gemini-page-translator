@@ -121,23 +121,58 @@ export function createTranslatePanel(ctx) {
   // 3. Intelligence & Tone Group
   const presetRow = document.createElement('div');
   presetRow.className = 'gpt-group-row';
+
+  const modelInline = document.createElement('div');
+  modelInline.className = 'gpt-inline-field';
   const presetLabel = document.createElement('div');
   presetLabel.className = 'gpt-field-label';
-  presetLabel.textContent = 'Model Strategy';
-  const presetCtrl = createSegmentedControl(
-    [
-      ['balanced', 'Balanced'],
-      ['quality', 'Quality'],
-      ['custom', 'Custom'],
-    ],
-    (val) => {
-      configStore.save({ modelPreset: val });
+  presetLabel.textContent = 'Model';
+
+  const uiModelSelect = document.createElement('select');
+  uiModelSelect.className = 'gpt-select';
+  uiModelSelect.setAttribute('aria-label', 'Model');
+  uiModelSelect.addEventListener('change', () => {
+    const val = uiModelSelect.value || '';
+    if (val.startsWith('preset:')) {
+      configStore.save({ modelPreset: val.slice(7) });
+      onRefreshState();
+    } else if (val.startsWith('model:')) {
+      configStore.save({ modelPreset: 'single', selectedModel: val.slice(6) });
       onRefreshState();
     }
-  );
+  });
+  modelInline.append(presetLabel, wrapSelect(uiModelSelect));
+
+  const quickChipsDef = [
+    { label: 'Gemma Duo', preset: 'gemma' },
+    { label: 'Gemma 31B', preset: 'single', model: 'gemma-4-31b-it' },
+    { label: 'Gemma 26B', preset: 'single', model: 'gemma-4-26b-a4b-it' },
+    { label: 'Lite Duo', preset: 'lite' },
+  ];
+  const quickChipRow = document.createElement('div');
+  quickChipRow.className = 'gpt-chip-row';
+  const uiQuickChips = quickChipsDef.map((def) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'gpt-chip';
+    btn.textContent = def.label;
+    btn.dataset.preset = def.preset;
+    if (def.model) btn.dataset.model = def.model;
+    btn.addEventListener('click', () => {
+      if (def.model) {
+        configStore.save({ modelPreset: 'single', selectedModel: def.model });
+      } else {
+        configStore.save({ modelPreset: def.preset });
+      }
+      onRefreshState();
+    });
+    quickChipRow.appendChild(btn);
+    return btn;
+  });
+
   const uiPresetHint = document.createElement('div');
   uiPresetHint.className = 'gpt-chain-pill';
-  presetRow.append(presetLabel, presetCtrl.el, uiPresetHint);
+  presetRow.append(modelInline, quickChipRow, uiPresetHint);
 
   const styleRow = document.createElement('div');
   styleRow.className = 'gpt-group-row';
@@ -232,14 +267,61 @@ export function createTranslatePanel(ctx) {
     }
 
     modeCtrl.setActive(cfg.displayMode);
-    presetCtrl.setActive(cfg.modelPreset);
     styleCtrl.setActive(cfg.style);
 
+    uiModelSelect.textContent = '';
+    const presetGroup = document.createElement('optgroup');
+    presetGroup.label = 'Smart Presets';
+    for (const [id, label] of [
+      ['gemma', 'Gemma 4 Duo (31B ↔ 26B)'],
+      ['lite', 'Flash-Lite Duo (3.5 ↔ 3.1)'],
+      ['balanced', 'Balanced (3.5 Flash-Lite)'],
+      ['quality', 'Quality Cascade'],
+      ['custom', 'Custom Chain'],
+    ]) {
+      const opt = document.createElement('option');
+      opt.value = `preset:${id}`;
+      opt.textContent = label;
+      presetGroup.appendChild(opt);
+    }
+    const singleGroup = document.createElement('optgroup');
+    singleGroup.label = 'Single Models';
+    const knownModels = cfg.knownModels || [];
+    for (const m of knownModels) {
+      const opt = document.createElement('option');
+      opt.value = `model:${m.id}`;
+      opt.textContent = `${m.name || m.id} (${m.defaultRpd || '?'}/d)`;
+      singleGroup.appendChild(opt);
+    }
+    if (cfg.selectedModel && !knownModels.some((m) => m.id === cfg.selectedModel)) {
+      const extraOpt = document.createElement('option');
+      extraOpt.value = `model:${cfg.selectedModel}`;
+      extraOpt.textContent = cfg.selectedModel;
+      singleGroup.appendChild(extraOpt);
+    }
+    uiModelSelect.append(presetGroup, singleGroup);
+    uiModelSelect.value =
+      cfg.modelPreset === 'single' ? `model:${cfg.selectedModel}` : `preset:${cfg.modelPreset}`;
+
+    for (const chip of uiQuickChips) {
+      const isMatch = chip.dataset.model
+        ? cfg.modelPreset === 'single' && cfg.selectedModel === chip.dataset.model
+        : cfg.modelPreset === chip.dataset.preset;
+      chip.classList.toggle('active', isMatch);
+    }
+
+    const tiers = configStore.getActiveModelTiers();
     const chain = configStore.getActiveModelChain();
     const activeMeta = (cfg.knownModels || []).find((m) => m.id === chain[0]);
     const rpdHint = activeMeta && activeMeta.defaultRpd ? ` · ${activeMeta.defaultRpd}/day` : '';
-    uiPresetHint.textContent =
-      chain.length === 1 ? `Active: ${chain[0]}${rpdHint}` : `Chain: ${chain.join(' → ')}`;
+    if (tiers[0] && tiers[0].mode === 'alternate' && tiers.length > 1) {
+      uiPresetHint.textContent = `Alternates: ${tiers[0].models.join(' ↔ ')} · fallback: ${tiers[1].models.join(' ↔ ')}`;
+    } else if (tiers[0] && tiers[0].mode === 'alternate') {
+      uiPresetHint.textContent = `Alternates: ${tiers[0].models.join(' ↔ ')}`;
+    } else {
+      uiPresetHint.textContent =
+        chain.length === 1 ? `Active: ${chain[0]}${rpdHint}` : `Chain: ${chain.join(' → ')}`;
+    }
     uiCustomPrompt.value = cfg.customPrompt || '';
 
     const host = location.hostname;
@@ -255,7 +337,8 @@ export function createTranslatePanel(ctx) {
       uiAutoHostChk: autoHostSw.chk,
       uiHidePillChk: hidePillSw.chk,
       uiModeBtns: modeCtrl.buttons,
-      uiPresetBtns: presetCtrl.buttons,
+      uiModelSelect,
+      uiQuickChips,
       uiStyleBtns: styleCtrl.buttons,
     },
     sync,
