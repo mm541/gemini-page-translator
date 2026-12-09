@@ -1,6 +1,6 @@
-import { DEFAULT_KNOWN_MODELS } from '../../constants.js';
+import { DEFAULT_KNOWN_MODELS } from '../../core/constants.js';
 import { DEFAULT_PROVIDER_ID, resolveModelProvider } from '../../providers/index.js';
-import { maskKey, parseApiKeys, formatApiKeysText } from '../../utils.js';
+import { maskKey, parseApiKeys, formatApiKeysText } from '../../core/utils.js';
 import { createSvgIcon } from '../icons.js';
 import { wrapSelect, createSwitch, createGlassGroup } from '../primitives.js';
 

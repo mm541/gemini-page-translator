@@ -1,6 +1,6 @@
-import { DEFAULT_CONFIG, DEFAULT_KNOWN_MODELS } from './constants.js';
-import { parseApiKeys, getPacificDateString } from './utils.js';
-import { ConfigStore, QuotaStore, TranslationCache } from './storage.js';
+import { DEFAULT_CONFIG, DEFAULT_KNOWN_MODELS } from './core/constants.js';
+import { parseApiKeys, getPacificDateString } from './core/utils.js';
+import { ConfigStore, QuotaStore, TranslationCache } from './core/storage/index.js';
 import {
   resolveThinkingConfig,
   extractResponseText,
@@ -19,7 +19,7 @@ import {
 import { KeyModelScheduler } from './client/scheduler.js';
 import { TranslationClient, GeminiClient } from './client/translation-client.js';
 import { SseLineDecoder, IncrementalTranslationScanner } from './client/stream-parser.js';
-import { shouldSkipText } from './lang-detect.js';
+import { shouldSkipText } from './dom/lang-detect.js';
 import {
   buildBatches,
   serializeInlineBlock,
@@ -28,8 +28,8 @@ import {
   applyInlineBlockTranslation,
   restoreElementSnapshot,
   snapshotElementTree,
-} from './inline-blocks.js';
-import { DomTranslator } from './dom-translator.js';
+} from './dom/inline-blocks.js';
+import { DomTranslator } from './dom/translator.js';
 import { TranslatorUI } from './ui/index.js';
 
 export function bootstrap() {

@@ -11,7 +11,7 @@
     "build": "node build.mjs",
     "build:dev": "node build.mjs --dev",
     "watch": "node build.mjs --watch --dev",
-    "test": "node build.mjs && node --test test.mjs"
+    "test": "node build.mjs && node --test tests/*.test.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.0",

@@ -1,4 +1,4 @@
-import { GEMINI_API_BASE, DEFAULT_KNOWN_MODELS } from '../constants.js';
+import { GEMINI_API_BASE, DEFAULT_KNOWN_MODELS } from '../core/constants.js';
 
 export const GEMINI_PROVIDER_ID = 'gemini';
 

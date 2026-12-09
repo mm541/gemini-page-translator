@@ -1,4 +1,4 @@
-import { detectKeyProvider } from './providers/index.js';
+import { detectKeyProvider } from '../providers/index.js';
 
 export function fnv1a32(str, seed = 0x811c9dc5) {
   let h = seed >>> 0;

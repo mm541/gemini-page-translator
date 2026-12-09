@@ -1,0 +1,336 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { loadUserscriptInJsdom } from './helpers/jsdom-env.mjs';
+describe('Shadow DOM & Liquid Glass UI', () => {
+  it('mounts docked edge-tab pill, expands on tap/hover, auto-tucks, fades on scroll, and drags cleanly', (t) => {
+    const { api, dom, window, document } = loadUserscriptInJsdom();
+
+    const cfgStore = new api.ConfigStore();
+    const quotaStore = new api.QuotaStore();
+    const cache = new api.TranslationCache(() => 100);
+    const sched = new api.KeyModelScheduler(cfgStore, quotaStore);
+    const client = new api.GeminiClient(cfgStore, quotaStore, sched);
+    let toggleCount = 0;
+    const fakeTranslator = {
+      state: 'idle',
+      toggle: () => {
+        toggleCount += 1;
+      },
+      retranslate: () => {},
+    };
+
+    const ui = new api.TranslatorUI(cfgStore, quotaStore, cache, client, fakeTranslator);
+    ui.mount();
+    t.after(() => {
+      ui.dockPill();
+      if (ui.scrollFadeTimer) clearTimeout(ui.scrollFadeTimer);
+      dom.window.close();
+    });
+
+    const captureCalls = [];
+    const activeCaptures = new Set();
+    ui.pill.getBoundingClientRect = () => ({ top: 200, bottom: 240, left: 320, right: 400, width: 80, height: 40 });
+    ui.pill.setPointerCapture = (id) => {
+      captureCalls.push(id);
+      activeCaptures.add(id);
+    };
+    ui.pill.hasPointerCapture = (id) => activeCaptures.has(id);
+    ui.pill.releasePointerCapture = (id) => activeCaptures.delete(id);
+
+    const makePointerEvent = (type, props) => {
+      const ev = new window.Event(type, { bubbles: true, cancelable: true });
+      Object.assign(ev, props);
+      return ev;
+    };
+
+    // 0) Starts docked flush to right edge
+    assert.equal(ui.isExpanded, false);
+    assert.equal(ui.pill.classList.contains('docked'), true);
+    assert.equal(ui.pill.style.right, '0px');
+
+    // Scroll event while docked adds .scrolling fade class
+    window.dispatchEvent(new window.Event('scroll'));
+    assert.equal(ui.pill.classList.contains('scrolling'), true);
+
+    // 1) First touch tap expands pill without toggling translation
+    ui.pillActionBtn.dispatchEvent(
+      makePointerEvent('pointerdown', { pointerType: 'touch', button: 0, pointerId: 1, clientX: 390, clientY: 220 })
+    );
+    ui.pillActionBtn.dispatchEvent(
+      makePointerEvent('pointerup', { pointerType: 'touch', button: 0, pointerId: 1, clientX: 391, clientY: 221 })
+    );
+    assert.equal(captureCalls.length, 0);
+
+    ui.pillActionBtn.click();
+    assert.equal(ui.isExpanded, true);
+    assert.equal(ui.pill.classList.contains('expanded'), true);
+    assert.equal(ui.pill.classList.contains('scrolling'), false);
+    assert.equal(ui.pill.style.right, '10px');
+    assert.equal(toggleCount, 0);
+
+    // 2) Second tap on expanded pill triggers translator.toggle()
+    ui.pillActionBtn.click();
+    assert.equal(toggleCount, 1);
+
+    // 3) Tapping outside on document body tucks pill back immediately
+    document.body.dispatchEvent(
+      makePointerEvent('pointerdown', { pointerType: 'touch', button: 0, pointerId: 3, clientX: 50, clientY: 50 })
+    );
+    assert.equal(ui.isExpanded, false);
+    assert.equal(ui.pill.classList.contains('docked'), true);
+    assert.equal(ui.pill.style.right, '0px');
+
+    // 4) Desktop mouse hover expands pill immediately so 1 click triggers toggle()
+    ui.pill.dispatchEvent(makePointerEvent('pointerenter', { pointerType: 'mouse' }));
+    assert.equal(ui.isExpanded, true);
+    ui.pillActionBtn.click();
+    assert.equal(toggleCount, 2);
+
+    // 5) Clicking gear opens drawer and tucks pill back
+    ui.pillGearBtn.click();
+    assert.equal(ui.backdrop.classList.contains('open'), true);
+    assert.equal(ui.isExpanded, false);
+    ui.closeDrawer();
+    assert.equal(ui.backdrop.classList.contains('open'), false);
+
+    // 6) Drag (>= 8px): captures pointer on move, moves to left edge, suppresses trailing click
+    ui.pillActionBtn.dispatchEvent(
+      makePointerEvent('pointerdown', { pointerType: 'touch', button: 0, pointerId: 2, clientX: 350, clientY: 220 })
+    );
+    ui.pill.dispatchEvent(
+      makePointerEvent('pointermove', { pointerType: 'touch', pointerId: 2, clientX: 30, clientY: 160 })
+    );
+    assert.deepEqual(captureCalls, [2]);
+    ui.pill.dispatchEvent(
+      makePointerEvent('pointerup', { pointerType: 'touch', pointerId: 2, clientX: 30, clientY: 160 })
+    );
+    ui.pillActionBtn.click();
+    assert.equal(toggleCount, 2);
+  });
+
+  it('runs full bootstrap() mounting #gpt-root-host open Shadow DOM UI on documentElement', async (t) => {
+    const commands = [];
+    const { dom, document } = loadUserscriptInJsdom(
+      '<!doctype html><html><head><title>Bootstrap</title></head><body><p>Bonjour</p></body></html>',
+      {
+        runBootstrap: true,
+        onRegisterMenu: (label) => commands.push(label),
+      }
+    );
+    t.after(() => {
+      document.body.dispatchEvent(new dom.window.Event('pointerdown', { bubbles: true }));
+      dom.window.close();
+    });
+
+    if (document.readyState === 'loading') {
+      await new Promise((resolve) => {
+        document.addEventListener('DOMContentLoaded', () => setTimeout(resolve, 0), { once: true });
+      });
+    }
+
+    const host = document.getElementById('gpt-root-host');
+    assert.ok(host, '#gpt-root-host should be mounted');
+    assert.ok(host.shadowRoot, 'Open shadowRoot should exist');
+    const pill = host.shadowRoot.querySelector('.gpt-pill');
+    assert.ok(pill);
+    assert.equal(pill.classList.contains('docked'), true);
+    assert.ok(host.shadowRoot.querySelector('.gpt-drawer'));
+    assert.equal(commands.length, 3);
+
+    // First tap expands pill, then clicking gear opens drawer
+    host.shadowRoot.querySelector('.gpt-pill-btn').click();
+    assert.equal(pill.classList.contains('expanded'), true);
+    host.shadowRoot.querySelector('.gpt-pill-gear').click();
+    assert.equal(host.shadowRoot.querySelector('.gpt-backdrop').classList.contains('open'), true);
+  });
+
+  it('renders nested Liquid Glass UI, prismatic rims, sliding indicators, hero card, switches, and swipe dismiss', async (t) => {
+    const { UI_CSS } = await import('../src/ui/styles/index.js');
+    assert.match(UI_CSS, /backdrop-filter:/);
+    assert.match(UI_CSS, /@media\s*\(prefers-color-scheme:\s*light\)/);
+    assert.match(UI_CSS, /mask-composite:\s*exclude/);
+    assert.equal(UI_CSS.includes('data:image/svg+xml'), false);
+
+    const { api, dom, window, document } = loadUserscriptInJsdom();
+    const cfgStore = new api.ConfigStore();
+    const quotaStore = new api.QuotaStore();
+    const cache = new api.TranslationCache(() => 100);
+    const sched = new api.KeyModelScheduler(cfgStore, quotaStore);
+    const client = new api.GeminiClient(cfgStore, quotaStore, sched);
+    const fakeTranslator = { state: 'idle', toggle: () => {}, retranslate: () => {} };
+
+    const ui = new api.TranslatorUI(cfgStore, quotaStore, cache, client, fakeTranslator);
+    ui.mount();
+    t.after(() => {
+      ui.dockPill();
+      if (ui.scrollFadeTimer) clearTimeout(ui.scrollFadeTimer);
+      dom.window.close();
+    });
+
+    const sr = ui.shadow;
+    assert.ok(sr.querySelector('.gpt-pill-glyph svg'), 'Pill glyph should render inline SVG');
+    assert.ok(sr.querySelector('.gpt-pill-gear svg'), 'Gear button should render inline SVG');
+    assert.ok(sr.querySelector('.gpt-close svg'), 'Close button should render inline SVG');
+    assert.ok(sr.querySelector('.gpt-brand-badge svg'), 'Brand badge should render inline SVG');
+    assert.equal(sr.querySelector('.gpt-pill-gear').textContent, '');
+    assert.equal(sr.querySelector('.gpt-close').textContent, '');
+
+    // No cursor glint, hero action card & grouped glass sections exist
+    assert.equal(UI_CSS.includes('--glint-x'), false);
+    assert.equal(sr.querySelector('.gpt-ambient'), null);
+    assert.ok(sr.querySelector('.gpt-hero-card'), 'Hero card should render');
+    assert.equal(sr.querySelector('.gpt-hero-title').textContent, 'Ready to translate');
+    assert.match(sr.querySelector('.gpt-hero-sub').textContent, /→ English/);
+    assert.ok(sr.querySelectorAll('.gpt-group-card').length >= 3, 'Grouped glass cards should render');
+
+    // Progress bar updates determinately & indeterminately
+    ui.updateProgress({ completed: 1, total: 4, state: 'translating' });
+    const progressFill = sr.querySelector('.gpt-pill-progress-fill');
+    assert.equal(progressFill.style.width, '25%');
+    assert.equal(progressFill.classList.contains('indeterminate'), false);
+
+    ui.updateProgress({ completed: 0, total: 0, state: 'translating' });
+    assert.equal(progressFill.classList.contains('indeterminate'), true);
+
+    ui.updateProgress({ completed: 4, total: 4, state: 'translated' });
+    assert.equal(progressFill.style.width, '0%');
+    assert.equal(progressFill.classList.contains('indeterminate'), false);
+
+    // Sliding tab indicator updates --tab-index on switchTab()
+    const tabsEl = sr.querySelector('.gpt-tabs');
+    assert.ok(sr.querySelector('.gpt-tab-indicator'), 'Tab indicator should exist');
+    assert.equal(tabsEl.style.getPropertyValue('--tab-index'), '0');
+
+    // Sliding segmented control updates --seg-index when clicked
+    const firstSeg = sr.querySelector('.gpt-seg');
+    assert.ok(firstSeg.querySelector('.gpt-seg-indicator'), 'Segmented indicator should exist');
+    assert.equal(firstSeg.style.getPropertyValue('--seg-index'), '0');
+    firstSeg.querySelectorAll('.gpt-seg-btn')[1].click();
+    assert.equal(firstSeg.style.getPropertyValue('--seg-index'), '1');
+
+    // Status chip reflects keys & clicking switches to Keys tab with quota progress bars
+    ui.openDrawer();
+    const statusChip = sr.querySelector('.gpt-status-chip');
+    assert.equal(statusChip.textContent, 'No API key · Tap to add');
+    assert.equal(statusChip.classList.contains('warn'), true);
+
+    cfgStore.save({ apiKeys: api.parseApiKeys('Main: AIzaLiquidGlass123') });
+    ui._renderSettingsState();
+    assert.equal(statusChip.textContent, '1 key · Balanced');
+    assert.equal(statusChip.classList.contains('warn'), false);
+
+    statusChip.click();
+    assert.equal(ui.activeTab, 'keys');
+    assert.equal(tabsEl.style.getPropertyValue('--tab-index'), '1');
+    assert.ok(sr.querySelector('.gpt-quota-bar'), 'Quota progress bar should render');
+    assert.ok(sr.querySelector('.gpt-quota-fill'), 'Quota progress fill should render');
+
+    // Switch to Advanced tab -> index 2 & custom Liquid Glass switches work
+    ui.switchTab('advanced');
+    assert.equal(tabsEl.style.getPropertyValue('--tab-index'), '2');
+    const switchTracks = sr.querySelectorAll('.gpt-switch .gpt-toggle-track');
+    assert.ok(switchTracks.length >= 4, 'Custom switch tracks should render');
+    ui.uiAutoHostChk.checked = true;
+    ui.uiAutoHostChk.dispatchEvent(new window.Event('change', { bubbles: true }));
+    assert.equal(cfgStore.get().autoTranslateHosts.includes('example.com'), true);
+
+    // Escape closes open drawer
+    assert.equal(ui.backdrop.classList.contains('open'), true);
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert.equal(ui.backdrop.classList.contains('open'), false);
+
+    // Swipe-down >= 72px on grabber closes open drawer
+    const makePointerEvent = (type, props) => {
+      const ev = new window.Event(type, { bubbles: true, cancelable: true });
+      Object.assign(ev, props);
+      return ev;
+    };
+    ui.openDrawer();
+    assert.equal(ui.backdrop.classList.contains('open'), true);
+    const grabberWrap = sr.querySelector('.gpt-grabber-wrap');
+    grabberWrap.dispatchEvent(
+      makePointerEvent('pointerdown', { pointerType: 'touch', button: 0, pointerId: 9, clientY: 100 })
+    );
+    ui.drawer.dispatchEvent(
+      makePointerEvent('pointermove', { pointerType: 'touch', pointerId: 9, clientY: 190 })
+    );
+    ui.drawer.dispatchEvent(
+      makePointerEvent('pointerup', { pointerType: 'touch', pointerId: 9, clientY: 190 })
+    );
+    assert.equal(ui.backdrop.classList.contains('open'), false);
+  });
+
+  it('adds 1-tap Flush Cache button in Translate tab and makes retranslate() bypass stale cache', async (t) => {
+    const { api, dom, document, setRequestHandler } = loadUserscriptInJsdom(
+      '<!doctype html><html><body><p id="msg">Bonjour tout le monde</p></body></html>'
+    );
+
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({ apiKeys: api.parseApiKeys('Main: AIzaFlushKey1'), enableCache: true, targetLang: 'English' });
+    const qs = new api.QuotaStore();
+    const cache = new api.TranslationCache(() => 100);
+    const sched = new api.KeyModelScheduler(cfgStore, qs);
+    const client = new api.GeminiClient(cfgStore, qs, sched);
+
+    // Pre-populate stale cached value
+    cache.set('English', 'natural', 'Bonjour tout le monde', 'Stale Cached Value');
+    assert.equal(cache.size(), 1);
+
+    let apiCalls = 0;
+    setRequestHandler((opts) => {
+      apiCalls += 1;
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: { parts: [{ text: JSON.stringify({ translations: [{ id: 0, text: 'Fresh Hello Everyone' }] }) }] },
+            },
+          ],
+        }),
+      });
+      return { abort() {} };
+    });
+
+    let doneResolve;
+    let donePromise = new Promise((r) => {
+      doneResolve = r;
+    });
+    const translator = new api.DomTranslator(cfgStore, cache, client, {
+      onStateChange: (st) => {
+        if (st === 'translated') doneResolve();
+      },
+    });
+
+    const ui = new api.TranslatorUI(cfgStore, qs, cache, client, translator);
+    ui.mount();
+    t.after(() => {
+      if (ui.hostObserver) ui.hostObserver.disconnect();
+      ui.dockPill();
+      if (ui.scrollFadeTimer) clearTimeout(ui.scrollFadeTimer);
+      dom.window.close();
+    });
+
+    // 1. Flush Cache button in Translate tab shows count & clears cache immediately
+    ui.openDrawer('translate');
+    assert.equal(ui.uiFlushCacheBtn.textContent, 'Flush Cache (1)');
+    ui.uiFlushCacheBtn.click();
+    assert.equal(cache.size(), 0);
+    assert.equal(ui.uiFlushCacheBtn.textContent, 'Flush Cache');
+
+    // 2. retranslate() bypasses cache even if a stale entry exists
+    cache.set('English', 'natural', 'Bonjour tout le monde', 'Stale Second Entry');
+    translator.state = 'translated';
+    translator.trackedTextNodes.add(document.getElementById('msg').firstChild);
+    translator.textOriginals.set(document.getElementById('msg').firstChild, 'Bonjour tout le monde');
+
+    translator.retranslate();
+    await donePromise;
+
+    assert.equal(apiCalls, 1);
+    assert.equal(document.getElementById('msg').textContent, 'Fresh Hello Everyone');
+    assert.equal(cache.get('English', 'natural', 'Bonjour tout le monde'), 'Fresh Hello Everyone');
+    assert.equal(translator.bypassCacheForRun, false);
+  });
+});

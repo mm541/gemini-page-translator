@@ -1,4 +1,4 @@
-import { TARGET_LANGUAGES } from '../../constants.js';
+import { TARGET_LANGUAGES } from '../../core/constants.js';
 import { resolveModelProvider } from '../../providers/index.js';
 import { createSvgIcon } from '../icons.js';
 import { wrapSelect, createSwitch, createSegmentedControl, createGlassGroup } from '../primitives.js';

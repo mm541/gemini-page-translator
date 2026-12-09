@@ -1,4 +1,4 @@
-import { NVIDIA_NIM_API_BASE, DEFAULT_KNOWN_MODELS } from '../constants.js';
+import { NVIDIA_NIM_API_BASE, DEFAULT_KNOWN_MODELS } from '../core/constants.js';
 
 export const NVIDIA_NIM_PROVIDER_ID = 'nvidia-nim';
 
