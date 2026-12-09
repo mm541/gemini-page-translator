@@ -2080,4 +2080,78 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     assert.ok(statuses.some((s) => /gemini-3\.5-flash-lite busy/i.test(s)));
     assert.ok(qs.getStat(keys[0].id, 'gemini-3.5-flash-lite').rpmCooldownUntil > Date.now() + 20000);
   });
+
+  it('adds 1-tap Flush Cache button in Translate tab and makes retranslate() bypass stale cache', async (t) => {
+    const { api, dom, document, setRequestHandler } = loadUserscriptInJsdom(
+      '<!doctype html><html><body><p id="msg">Bonjour tout le monde</p></body></html>'
+    );
+
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({ apiKeys: api.parseApiKeys('Main: AIzaFlushKey1'), enableCache: true, targetLang: 'English' });
+    const qs = new api.QuotaStore();
+    const cache = new api.TranslationCache(() => 100);
+    const sched = new api.KeyModelScheduler(cfgStore, qs);
+    const client = new api.GeminiClient(cfgStore, qs, sched);
+
+    // Pre-populate stale cached value
+    cache.set('English', 'natural', 'Bonjour tout le monde', 'Stale Cached Value');
+    assert.equal(cache.size(), 1);
+
+    let apiCalls = 0;
+    setRequestHandler((opts) => {
+      apiCalls += 1;
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: { parts: [{ text: JSON.stringify({ translations: [{ id: 0, text: 'Fresh Hello Everyone' }] }) }] },
+            },
+          ],
+        }),
+      });
+      return { abort() {} };
+    });
+
+    let doneResolve;
+    let donePromise = new Promise((r) => {
+      doneResolve = r;
+    });
+    const translator = new api.DomTranslator(cfgStore, cache, client, {
+      onStateChange: (st) => {
+        if (st === 'translated') doneResolve();
+      },
+    });
+
+    const ui = new api.TranslatorUI(cfgStore, qs, cache, client, translator);
+    ui.mount();
+    t.after(() => {
+      if (ui.hostObserver) ui.hostObserver.disconnect();
+      ui.dockPill();
+      if (ui.scrollFadeTimer) clearTimeout(ui.scrollFadeTimer);
+      dom.window.close();
+    });
+
+    // 1. Flush Cache button in Translate tab shows count & clears cache immediately
+    ui.openDrawer('translate');
+    assert.equal(ui.uiFlushCacheBtn.textContent, 'Flush Cache (1)');
+    ui.uiFlushCacheBtn.click();
+    assert.equal(cache.size(), 0);
+    assert.equal(ui.uiFlushCacheBtn.textContent, 'Flush Cache');
+
+    // 2. retranslate() bypasses cache even if a stale entry exists
+    cache.set('English', 'natural', 'Bonjour tout le monde', 'Stale Second Entry');
+    translator.state = 'translated';
+    translator.trackedTextNodes.add(document.getElementById('msg').firstChild);
+    translator.textOriginals.set(document.getElementById('msg').firstChild, 'Bonjour tout le monde');
+
+    translator.retranslate();
+    await donePromise;
+
+    assert.equal(apiCalls, 1);
+    assert.equal(document.getElementById('msg').textContent, 'Fresh Hello Everyone');
+    assert.equal(cache.get('English', 'natural', 'Bonjour tout le monde'), 'Fresh Hello Everyone');
+    assert.equal(translator.bypassCacheForRun, false);
+  });
 });

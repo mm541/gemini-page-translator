@@ -3,7 +3,7 @@ import { createSvgIcon } from '../icons.js';
 import { wrapSelect, createSwitch, createSegmentedControl, createGlassGroup } from '../primitives.js';
 
 export function createTranslatePanel(ctx) {
-  const { configStore, translator, onCloseDrawer, onRefreshState, onSyncPillVisibility } = ctx;
+  const { configStore, cache, translator, onCloseDrawer, onRefreshState, onToast, onSyncPillVisibility } = ctx;
   const panel = document.createElement('div');
   panel.className = 'gpt-panel';
 
@@ -50,7 +50,24 @@ export function createTranslatePanel(ctx) {
     translator.retranslate();
   });
   actionRow.append(uiPrimaryBtn, uiRetranslateBtn);
-  heroCard.append(heroStatus, actionRow);
+
+  const utilRow = document.createElement('div');
+  utilRow.className = 'gpt-btn-row';
+  const uiFlushCacheBtn = document.createElement('button');
+  uiFlushCacheBtn.type = 'button';
+  uiFlushCacheBtn.className = 'gpt-btn sm';
+  uiFlushCacheBtn.style.flex = '1';
+  uiFlushCacheBtn.dataset.action = 'flush-cache';
+  const flushCacheLabel = document.createTextNode('Flush Cache');
+  uiFlushCacheBtn.append(createSvgIcon('trash', 13), flushCacheLabel);
+  uiFlushCacheBtn.addEventListener('click', () => {
+    if (cache) cache.clear();
+    onRefreshState();
+    if (typeof onToast === 'function') onToast('Translation cache flushed.');
+  });
+  utilRow.appendChild(uiFlushCacheBtn);
+
+  heroCard.append(heroStatus, actionRow, utilRow);
 
   // 2. Language & View Group
   const langRow = document.createElement('div');
@@ -323,6 +340,9 @@ export function createTranslatePanel(ctx) {
     }
     uiCustomPrompt.value = cfg.customPrompt || '';
 
+    const cacheCount = cache && typeof cache.size === 'function' ? cache.size() : 0;
+    flushCacheLabel.nodeValue = cacheCount > 0 ? `Flush Cache (${cacheCount})` : 'Flush Cache';
+
     const host = location.hostname;
     autoHostSw.chk.checked = cfg.autoTranslateHosts.includes(host);
     hidePillSw.chk.checked = cfg.hiddenPillHosts.includes(host);
@@ -333,6 +353,7 @@ export function createTranslatePanel(ctx) {
     refs: {
       uiPrimaryBtn,
       uiRetranslateBtn,
+      uiFlushCacheBtn,
       uiAutoHostChk: autoHostSw.chk,
       uiHidePillChk: hidePillSw.chk,
       uiModeBtns: modeCtrl.buttons,

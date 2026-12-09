@@ -60,6 +60,7 @@ export class DomTranslator {
     this.appliedUnitsCount = 0;
     this.hadBatchError = false;
     this.lastErrorMsg = '';
+    this.bypassCacheForRun = false;
   }
 
   _emitState() {
@@ -84,7 +85,7 @@ export class DomTranslator {
     }
   }
 
-  start() {
+  start(opts = {}) {
     if (this.state === 'translating') return;
 
     const cfg = this.configStore.get();
@@ -96,6 +97,7 @@ export class DomTranslator {
       return;
     }
 
+    this.bypassCacheForRun = Boolean(opts && opts.bypassCache);
     this.abortController = new AbortController();
     this.state = 'translating';
     this.pageApiCalls = 0;
@@ -149,7 +151,7 @@ export class DomTranslator {
     this.hadBatchError = false;
     this.lastErrorMsg = '';
     this.state = 'idle';
-    this.start();
+    this.start({ bypassCache: true });
   }
 
   stopAndShowOriginal() {
@@ -631,7 +633,7 @@ export class DomTranslator {
     if (this.inQueueKeys.has(unit.key)) return;
 
     const cfg = this.configStore.get();
-    if (cfg.enableCache) {
+    if (cfg.enableCache && !this.bypassCacheForRun) {
       const cached = this.cache.get(cfg.targetLang, cfg.style, unit.text);
       if (cached !== null) {
         if (deferredCacheHits) {
@@ -699,6 +701,7 @@ export class DomTranslator {
 
   _finishIfDone() {
     if (this.pendingQueue.length === 0 && this.activeWorkers === 0 && this.state === 'translating') {
+      this.bypassCacheForRun = false;
       const cfg = this.configStore.get();
       this.cache.flush();
 

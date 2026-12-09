@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.4.0
+// @version      1.4.1
 // @description  Whole-page structure-preserving translator powered by Gemini (Flash-Lite Duo 3.5 & 3.1, 3.8 Flash, 4 Hydrogen) with multi-key round-robin, model waterfall, and Edge Android mobile UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -2940,6 +2940,7 @@ ${userPayloadText}` : userPayloadText
       this.appliedUnitsCount = 0;
       this.hadBatchError = false;
       this.lastErrorMsg = "";
+      this.bypassCacheForRun = false;
     }
     _emitState() {
       if (typeof this.hooks.onStateChange === "function") {
@@ -2960,7 +2961,7 @@ ${userPayloadText}` : userPayloadText
         this.hooks.onToast(msg, kind);
       }
     }
-    start() {
+    start(opts = {}) {
       if (this.state === "translating") return;
       const cfg = this.configStore.get();
       if (!cfg.apiKeys || cfg.apiKeys.length === 0) {
@@ -2970,6 +2971,7 @@ ${userPayloadText}` : userPayloadText
         }
         return;
       }
+      this.bypassCacheForRun = Boolean(opts && opts.bypassCache);
       this.abortController = new AbortController();
       this.state = "translating";
       this.pageApiCalls = 0;
@@ -3020,7 +3022,7 @@ ${userPayloadText}` : userPayloadText
       this.hadBatchError = false;
       this.lastErrorMsg = "";
       this.state = "idle";
-      this.start();
+      this.start({ bypassCache: true });
     }
     stopAndShowOriginal() {
       if (this.abortController) {
@@ -3417,7 +3419,7 @@ ${userPayloadText}` : userPayloadText
     _enqueueUnit(unit, front = false, deferredCacheHits = null) {
       if (this.inQueueKeys.has(unit.key)) return;
       const cfg = this.configStore.get();
-      if (cfg.enableCache) {
+      if (cfg.enableCache && !this.bypassCacheForRun) {
         const cached = this.cache.get(cfg.targetLang, cfg.style, unit.text);
         if (cached !== null) {
           if (deferredCacheHits) {
@@ -3480,6 +3482,7 @@ ${userPayloadText}` : userPayloadText
     }
     _finishIfDone() {
       if (this.pendingQueue.length === 0 && this.activeWorkers === 0 && this.state === "translating") {
+        this.bypassCacheForRun = false;
         const cfg = this.configStore.get();
         this.cache.flush();
         if (this.hadBatchError && this.appliedUnitsCount === 0) {
@@ -5549,7 +5552,7 @@ ${userPayloadText}` : userPayloadText
 
   // src/ui/panels/translate-panel.js
   function createTranslatePanel(ctx) {
-    const { configStore, translator, onCloseDrawer, onRefreshState, onSyncPillVisibility } = ctx;
+    const { configStore, cache, translator, onCloseDrawer, onRefreshState, onToast, onSyncPillVisibility } = ctx;
     const panel = document.createElement("div");
     panel.className = "gpt-panel";
     const heroCard = document.createElement("div");
@@ -5590,7 +5593,22 @@ ${userPayloadText}` : userPayloadText
       translator.retranslate();
     });
     actionRow.append(uiPrimaryBtn, uiRetranslateBtn);
-    heroCard.append(heroStatus, actionRow);
+    const utilRow = document.createElement("div");
+    utilRow.className = "gpt-btn-row";
+    const uiFlushCacheBtn = document.createElement("button");
+    uiFlushCacheBtn.type = "button";
+    uiFlushCacheBtn.className = "gpt-btn sm";
+    uiFlushCacheBtn.style.flex = "1";
+    uiFlushCacheBtn.dataset.action = "flush-cache";
+    const flushCacheLabel = document.createTextNode("Flush Cache");
+    uiFlushCacheBtn.append(createSvgIcon("trash", 13), flushCacheLabel);
+    uiFlushCacheBtn.addEventListener("click", () => {
+      if (cache) cache.clear();
+      onRefreshState();
+      if (typeof onToast === "function") onToast("Translation cache flushed.");
+    });
+    utilRow.appendChild(uiFlushCacheBtn);
+    heroCard.append(heroStatus, actionRow, utilRow);
     const langRow = document.createElement("div");
     langRow.className = "gpt-group-row";
     const langInline = document.createElement("div");
@@ -5829,6 +5847,8 @@ ${userPayloadText}` : userPayloadText
         uiPresetHint.textContent = chain.length === 1 ? `Active: ${chain[0]}${rpdHint}` : `Chain: ${chain.join(" → ")}`;
       }
       uiCustomPrompt.value = cfg.customPrompt || "";
+      const cacheCount = cache && typeof cache.size === "function" ? cache.size() : 0;
+      flushCacheLabel.nodeValue = cacheCount > 0 ? `Flush Cache (${cacheCount})` : "Flush Cache";
       const host = location.hostname;
       autoHostSw.chk.checked = cfg.autoTranslateHosts.includes(host);
       hidePillSw.chk.checked = cfg.hiddenPillHosts.includes(host);
@@ -5838,6 +5858,7 @@ ${userPayloadText}` : userPayloadText
       refs: {
         uiPrimaryBtn,
         uiRetranslateBtn,
+        uiFlushCacheBtn,
         uiAutoHostChk: autoHostSw.chk,
         uiHidePillChk: hidePillSw.chk,
         uiModeBtns: modeCtrl.buttons,
