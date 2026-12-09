@@ -367,7 +367,9 @@ export function createKeysPanel(ctx) {
     for (const m of cfg.knownModels || []) {
       const opt = document.createElement('option');
       opt.value = m.id;
-      opt.textContent = `${m.id} (${m.defaultRpd || '?'} RPD)`;
+      const isNim = resolveModelProvider(m.id, cfg.knownModels || []) === 'nvidia-nim';
+      opt.textContent = String(m.name || m.id).replace(/\s*\(NIM\)\s*$/i, '');
+      opt.dataset.meta = isNim ? 'NIM · ~40 RPM' : `${m.defaultRpd || '?'}/d`;
       uiAddModelSelect.appendChild(opt);
     }
     addModelWrap.syncSelect();

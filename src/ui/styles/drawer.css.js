@@ -31,8 +31,8 @@ export const DRAWER_CSS = `
     max-height: 86vh;
     max-height: min(86dvh, calc(var(--gpt-vvh, 100vh) - 24px));
     background: var(--lg-top-sheen), var(--lg-surface);
-    backdrop-filter: blur(48px) saturate(165%);
-    -webkit-backdrop-filter: blur(48px) saturate(165%);
+    backdrop-filter: blur(54px) saturate(210%);
+    -webkit-backdrop-filter: blur(54px) saturate(210%);
     border: none;
     border-radius: 28px;
     box-shadow: var(--lg-shadow-drawer);

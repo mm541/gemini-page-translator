@@ -323,16 +323,17 @@ export function createTranslatePanel(ctx) {
     uiModelSelect.textContent = '';
     const presetGroup = document.createElement('optgroup');
     presetGroup.label = 'Smart Presets';
-    for (const [id, label] of [
-      ['lite', 'Flash-Lite Duo (3.5 ↔ 3.1)'],
-      ['nim', 'NVIDIA NIM Duo (Super ↔ Bolt)'],
-      ['balanced', 'Balanced (3.5 Flash-Lite)'],
-      ['quality', 'Quality Cascade'],
-      ['custom', 'Custom Chain'],
+    for (const [id, label, meta] of [
+      ['lite', 'Flash-Lite Duo', '3.5 ↔ 3.1'],
+      ['nim', 'NVIDIA NIM Duo', 'Super ↔ Bolt'],
+      ['balanced', 'Balanced', '3.5 Lite'],
+      ['quality', 'Quality Cascade', '4 → 3.8 → 3.5'],
+      ['custom', 'Custom Chain', 'Manual'],
     ]) {
       const opt = document.createElement('option');
       opt.value = `preset:${id}`;
       opt.textContent = label;
+      opt.dataset.meta = meta;
       presetGroup.appendChild(opt);
     }
     const singleGroup = document.createElement('optgroup');
@@ -342,9 +343,9 @@ export function createTranslatePanel(ctx) {
       const opt = document.createElement('option');
       opt.value = `model:${m.id}`;
       const isNim = resolveModelProvider(m.id, knownModels) === 'nvidia-nim';
-      opt.textContent = isNim
-        ? `${m.name || m.id} (~40 RPM)`
-        : `${m.name || m.id} (${m.defaultRpd || '?'}/d)`;
+      const cleanName = String(m.name || m.id).replace(/\s*\(NIM\)\s*$/i, '');
+      opt.textContent = cleanName;
+      opt.dataset.meta = isNim ? 'NIM · ~40 RPM' : `${m.defaultRpd || '?'}/d`;
       singleGroup.appendChild(opt);
     }
     if (cfg.selectedModel && !knownModels.some((m) => m.id === cfg.selectedModel)) {

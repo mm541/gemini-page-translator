@@ -76,12 +76,12 @@ export const CONTROLS_CSS = `
   .gpt-util-btn {
     appearance: none;
     border: 0;
-    background: var(--lg-card);
-    box-shadow: var(--lg-card-shadow);
+    background: var(--lg-control);
+    box-shadow: var(--lg-control-shadow);
     color: var(--lg-text);
-    border-radius: 14px;
-    padding: 9px 6px;
-    min-height: 54px;
+    border-radius: 15px;
+    padding: 10px 6px;
+    min-height: 58px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -92,7 +92,8 @@ export const CONTROLS_CSS = `
     transition: background 0.18s ease, transform 0.14s ease, box-shadow 0.18s ease;
   }
   .gpt-util-btn:hover {
-    background: var(--lg-card-hover);
+    background: var(--lg-control-hover);
+    transform: translateY(-1px);
   }
   .gpt-util-btn:active {
     transform: scale(0.96);
@@ -250,13 +251,13 @@ export const CONTROLS_CSS = `
     width: 100%;
     appearance: none;
     -webkit-appearance: none;
-    background: var(--lg-well);
-    box-shadow: var(--lg-well-shadow);
+    background: var(--lg-control);
+    box-shadow: var(--lg-control-shadow);
     color: var(--lg-text);
     border: 1px solid transparent;
     border-radius: 999px;
     min-height: 36px;
-    padding: 7px 11px 7px 13px;
+    padding: 7px 11px 7px 14px;
     font: inherit;
     font-size: 13px;
     font-weight: 500;
@@ -271,7 +272,7 @@ export const CONTROLS_CSS = `
     transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
   }
   .gpt-select-trigger:hover {
-    background: var(--lg-card-hover);
+    background: var(--lg-control-hover);
   }
   .gpt-select-trigger.open,
   .gpt-select-trigger:focus-visible {
@@ -311,12 +312,16 @@ export const CONTROLS_CSS = `
     flex-direction: column;
     overflow: hidden;
     background: var(--lg-top-sheen), var(--lg-surface-elevated);
-    backdrop-filter: blur(42px) saturate(185%);
-    -webkit-backdrop-filter: blur(42px) saturate(185%);
-    border-radius: 18px;
-    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.56), 0 6px 20px rgba(0, 0, 0, 0.30);
+    backdrop-filter: blur(48px) saturate(210%);
+    -webkit-backdrop-filter: blur(48px) saturate(210%);
+    border-radius: 20px;
+    box-shadow: 0 28px 72px rgba(0, 0, 0, 0.58), 0 6px 20px rgba(0, 0, 0, 0.32);
     color: var(--lg-text);
-    animation: gpt-panel-in 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    animation: gpt-pop-in 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    transform-origin: top center;
+  }
+  .gpt-picker-menu.dragging {
+    transition: none;
   }
   .gpt-picker-menu::before {
     content: '';
@@ -341,10 +346,10 @@ export const CONTROLS_CSS = `
     z-index: 1;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    padding: 6px;
+    padding: 8px;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 8px;
     scrollbar-width: thin;
     scrollbar-color: var(--lg-hairline) transparent;
   }
@@ -358,18 +363,26 @@ export const CONTROLS_CSS = `
     background: var(--lg-hairline);
     border-radius: 999px;
   }
+  .gpt-picker-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
   .gpt-picker-group-label {
     font-size: 10.5px;
     font-weight: 700;
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--lg-muted);
-    padding: 8px 10px 4px;
+    padding: 2px 6px;
   }
-  .gpt-picker-group-label:not(:first-child) {
-    margin-top: 4px;
-    padding-top: 10px;
-    border-top: 1px solid var(--lg-hairline);
+  .gpt-picker-group-card {
+    background: var(--lg-card);
+    box-shadow: var(--lg-card-shadow);
+    border-radius: 14px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
   }
   .gpt-picker-option {
     appearance: none;
@@ -379,9 +392,9 @@ export const CONTROLS_CSS = `
     font: inherit;
     font-size: 13px;
     font-weight: 500;
-    padding: 8px 10px;
-    min-height: 36px;
-    border-radius: 11px;
+    padding: 9px 11px;
+    min-height: 38px;
+    width: 100%;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -390,12 +403,15 @@ export const CONTROLS_CSS = `
     cursor: pointer;
     transition: background 0.14s ease, color 0.14s ease;
   }
+  .gpt-picker-option + .gpt-picker-option {
+    border-top: 1px solid var(--lg-hairline);
+  }
   .gpt-picker-option:hover,
   .gpt-picker-option.focused {
     background: var(--lg-card-hover);
   }
   .gpt-picker-option.selected {
-    background: rgba(41, 151, 255, 0.15);
+    background: rgba(41, 151, 255, 0.16);
     color: var(--lg-text);
     font-weight: 600;
   }
@@ -406,23 +422,52 @@ export const CONTROLS_CSS = `
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .gpt-picker-opt-check {
+  .gpt-picker-opt-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .gpt-picker-opt-meta {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--lg-muted);
+    background: var(--lg-well);
+    box-shadow: inset 0 0 0 0.5px var(--lg-hairline);
+    padding: 2px 7px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .gpt-picker-option.selected .gpt-picker-opt-meta {
     color: var(--lg-accent);
+    background: rgba(41, 151, 255, 0.16);
+    box-shadow: inset 0 0 0 0.5px rgba(41, 151, 255, 0.28);
+  }
+  .gpt-picker-opt-check {
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    background: var(--lg-accent-bg);
+    color: #ffffff;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     opacity: 0;
+    transform: scale(0.75);
+    transition: opacity 0.14s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
     flex-shrink: 0;
+    box-shadow: 0 2px 8px var(--lg-accent-glow);
   }
   .gpt-picker-option.selected .gpt-picker-opt-check {
     opacity: 1;
+    transform: scale(1);
   }
 
   @media (max-width: 640px) {
     .gpt-picker-backdrop {
       background: var(--lg-backdrop);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(10px) saturate(140%);
+      -webkit-backdrop-filter: blur(10px) saturate(140%);
       display: flex;
       align-items: flex-end;
       justify-content: stretch;
@@ -431,9 +476,11 @@ export const CONTROLS_CSS = `
       position: relative !important;
       inset: auto !important;
       width: 100% !important;
-      max-height: 74dvh !important;
-      border-radius: 26px 26px 0 0;
-      padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+      max-height: 76dvh !important;
+      border-radius: 28px 28px 0 0;
+      padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+      animation: gpt-sheet-in 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+      transform-origin: bottom center;
     }
     .gpt-picker-menu::before {
       padding: 1px 1px 0 1px;
@@ -444,9 +491,11 @@ export const CONTROLS_CSS = `
       height: 4px;
       border-radius: 999px;
       background: var(--lg-muted);
-      opacity: 0.38;
+      opacity: 0.42;
       margin: 10px auto 2px;
       flex-shrink: 0;
+      touch-action: none;
+      cursor: grab;
     }
     .gpt-picker-head {
       position: relative;
@@ -458,9 +507,10 @@ export const CONTROLS_CSS = `
       padding: 8px 16px 10px;
       border-bottom: 1px solid var(--lg-hairline);
       flex-shrink: 0;
+      touch-action: none;
     }
     .gpt-picker-title {
-      font-size: 15px;
+      font-size: 15.5px;
       font-weight: 700;
       letter-spacing: -0.02em;
       color: var(--lg-text);
@@ -468,11 +518,11 @@ export const CONTROLS_CSS = `
     .gpt-picker-close {
       appearance: none;
       border: 0;
-      background: var(--lg-well);
-      box-shadow: inset 0 0 0 0.5px var(--lg-hairline);
+      background: var(--lg-control);
+      box-shadow: var(--lg-control-shadow);
       color: var(--lg-muted);
-      width: 30px;
-      height: 30px;
+      width: 31px;
+      height: 31px;
       border-radius: 999px;
       display: inline-flex;
       align-items: center;
@@ -480,14 +530,16 @@ export const CONTROLS_CSS = `
       cursor: pointer;
     }
     .gpt-picker-list {
-      padding: 8px 10px;
-      gap: 3px;
+      padding: 10px 12px 14px;
+      gap: 10px;
+    }
+    .gpt-picker-group-card {
+      border-radius: 16px;
     }
     .gpt-picker-option {
       min-height: 46px;
-      padding: 10px 12px;
+      padding: 11px 13px;
       font-size: 14.5px;
-      border-radius: 13px;
     }
   }
 
@@ -677,29 +729,32 @@ export const CONTROLS_CSS = `
     color: var(--lg-text);
   }
 
-  /* 1-Tap Model Quick-Pick Chips */
+  /* 3x2 Symmetrical Model Quick-Pick Chip Grid */
   .gpt-chip-row {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
   }
   .gpt-chip {
     appearance: none;
     border: 0;
-    background: var(--lg-well);
-    box-shadow: var(--lg-well-shadow);
+    background: var(--lg-control);
+    box-shadow: var(--lg-control-shadow);
     color: var(--lg-muted);
-    padding: 5.5px 10.5px;
-    border-radius: 999px;
+    padding: 7px 6px;
+    border-radius: 11px;
     font: inherit;
     font-size: 11.5px;
     font-weight: 600;
+    text-align: center;
     cursor: pointer;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
   }
   .gpt-chip:hover {
-    background: var(--lg-card-hover);
+    background: var(--lg-control-hover);
     color: var(--lg-text);
   }
   .gpt-chip:active {
@@ -708,7 +763,7 @@ export const CONTROLS_CSS = `
   .gpt-chip.active {
     background: var(--lg-accent-bg);
     color: #ffffff;
-    box-shadow: 0 3px 10px var(--lg-accent-glow), inset 0 0.5px 0 rgba(255, 255, 255, 0.22);
+    box-shadow: 0 4px 12px var(--lg-accent-glow), inset 0 0.5px 0 rgba(255, 255, 255, 0.34);
   }
 
   /* Custom Liquid Glass Pill Switch */
@@ -765,12 +820,13 @@ export const CONTROLS_CSS = `
     position: absolute;
     top: 2px;
     left: 2px;
-    background: #f2f2f7;
-    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.24);
+    background: linear-gradient(180deg, #ffffff 0%, #eaeaf2 100%);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 0.5px 0 rgba(255, 255, 255, 0.9);
     transition: transform 0.26s cubic-bezier(0.22, 1.15, 0.36, 1);
   }
   .gpt-switch-input:checked + .gpt-toggle-track {
     background: var(--lg-accent-bg);
+    box-shadow: 0 2px 10px var(--lg-accent-glow), inset 0 0.5px 0 rgba(255, 255, 255, 0.28);
   }
   .gpt-switch-input:checked + .gpt-toggle-track .gpt-toggle-thumb {
     transform: translateX(19px);

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.7.9
+// @version      1.7.10
 // @description  Whole-page structure-preserving translator powered by Gemini (Flash-Lite Duo 3.5 & 3.1, 3.8 Flash, 4 Hydrogen) & NVIDIA NIM (Nemotron 3.5 Super/Bolt Duo, 3 Ultra 550B) with multi-key rotation and mobile Liquid Glass UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -5131,27 +5131,30 @@ ${userPayloadText}` : userPayloadText
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    --lg-surface: rgba(10, 12, 17, 0.88);
-    --lg-surface-elevated: rgba(18, 21, 30, 0.94);
-    --lg-pill-bg: rgba(13, 15, 22, 0.84);
-    --lg-well: rgba(0, 0, 0, 0.36);
-    --lg-well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.36), inset 0 0 0 0.5px rgba(255, 255, 255, 0.045);
-    --lg-card: rgba(255, 255, 255, 0.055);
-    --lg-card-hover: rgba(255, 255, 255, 0.095);
-    --lg-card-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.10), inset 0 0 0 0.5px rgba(255, 255, 255, 0.055), 0 4px 12px rgba(0, 0, 0, 0.22);
-    --lg-hairline: rgba(255, 255, 255, 0.075);
-    --lg-rim-grad: linear-gradient(155deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.06) 36%, rgba(255, 255, 255, 0.025) 70%, rgba(255, 255, 255, 0.12) 100%);
-    --lg-lens-bg: rgba(255, 255, 255, 0.145);
-    --lg-lens-shadow: 0 3px 10px rgba(0, 0, 0, 0.42), inset 0 0.5px 0 rgba(255, 255, 255, 0.22);
-    --lg-top-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0) 28%);
-    --lg-specular-top: rgba(255, 255, 255, 0.18);
+    --lg-surface: rgba(16, 18, 26, 0.74);
+    --lg-surface-elevated: rgba(20, 23, 34, 0.80);
+    --lg-pill-bg: rgba(16, 19, 28, 0.76);
+    --lg-well: rgba(0, 0, 0, 0.34);
+    --lg-well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.36), inset 0 0 0 0.5px rgba(255, 255, 255, 0.05);
+    --lg-control: rgba(255, 255, 255, 0.08);
+    --lg-control-hover: rgba(255, 255, 255, 0.135);
+    --lg-control-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.18), inset 0 0 0 0.5px rgba(255, 255, 255, 0.09), 0 2px 8px rgba(0, 0, 0, 0.20);
+    --lg-card: rgba(255, 255, 255, 0.06);
+    --lg-card-hover: rgba(255, 255, 255, 0.105);
+    --lg-card-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.12), inset 0 0 0 0.5px rgba(255, 255, 255, 0.065), 0 4px 14px rgba(0, 0, 0, 0.24);
+    --lg-hairline: rgba(255, 255, 255, 0.085);
+    --lg-rim-grad: linear-gradient(155deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.09) 36%, rgba(255, 255, 255, 0.03) 70%, rgba(255, 255, 255, 0.18) 100%);
+    --lg-lens-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.21) 0%, rgba(255, 255, 255, 0.11) 100%);
+    --lg-lens-shadow: 0 3px 12px rgba(0, 0, 0, 0.40), inset 0 0.5px 0.5px rgba(255, 255, 255, 0.34);
+    --lg-top-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0) 30%);
+    --lg-specular-top: rgba(255, 255, 255, 0.22);
     --lg-text: rgba(255, 255, 255, 0.96);
-    --lg-muted: rgba(235, 240, 252, 0.60);
+    --lg-muted: rgba(235, 240, 252, 0.62);
     --lg-accent: #2997FF;
-    --lg-accent-bg: linear-gradient(180deg, #329BFF 0%, #0A7AFF 52%, #0066DB 100%);
-    --lg-accent-hover: linear-gradient(180deg, #43A4FF 0%, #1884FF 52%, #0971E8 100%);
-    --lg-accent-glow: rgba(10, 132, 255, 0.32);
-    --lg-hero-bg: linear-gradient(160deg, rgba(41, 151, 255, 0.10) 0%, rgba(255, 255, 255, 0.04) 48%, rgba(255, 255, 255, 0.025) 100%);
+    --lg-accent-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 48%), linear-gradient(135deg, #2FA0FF 0%, #0A74FF 55%, #0058D8 100%);
+    --lg-accent-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0) 48%), linear-gradient(135deg, #42ABFF 0%, #1981FF 55%, #0666EC 100%);
+    --lg-accent-glow: rgba(10, 132, 255, 0.36);
+    --lg-hero-bg: linear-gradient(158deg, rgba(41, 151, 255, 0.13) 0%, rgba(255, 255, 255, 0.05) 48%, rgba(255, 255, 255, 0.03) 100%);
     --lg-ok: #30D158;
     --lg-warn: #FFD60A;
     --lg-err: #FF453A;
@@ -5171,25 +5174,28 @@ ${userPayloadText}` : userPayloadText
   @media (prefers-color-scheme: light) {
     :host {
       color-scheme: light;
-      --lg-surface: rgba(247, 249, 255, 0.72);
-      --lg-surface-elevated: rgba(255, 255, 255, 0.82);
-      --lg-pill-bg: rgba(244, 246, 252, 0.82);
-      --lg-well: rgba(15, 23, 42, 0.068);
+      --lg-surface: rgba(246, 248, 255, 0.68);
+      --lg-surface-elevated: rgba(255, 255, 255, 0.80);
+      --lg-pill-bg: rgba(244, 246, 252, 0.78);
+      --lg-well: rgba(15, 23, 42, 0.065);
       --lg-well-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06), inset 0 0 0 0.5px rgba(15, 23, 42, 0.04);
+      --lg-control: rgba(255, 255, 255, 0.72);
+      --lg-control-hover: rgba(255, 255, 255, 0.92);
+      --lg-control-shadow: 0 2px 7px rgba(15, 23, 42, 0.07), inset 0 0.5px 0 rgba(255, 255, 255, 0.96), inset 0 0 0 0.5px rgba(15, 23, 42, 0.07);
       --lg-card: rgba(255, 255, 255, 0.58);
       --lg-card-hover: rgba(255, 255, 255, 0.80);
       --lg-card-shadow: 0 2px 6px rgba(15, 23, 42, 0.045), inset 0 0.5px 0 rgba(255, 255, 255, 0.92), inset 0 0 0 0.5px rgba(15, 23, 42, 0.055);
       --lg-hairline: rgba(15, 23, 42, 0.08);
-      --lg-rim-grad: linear-gradient(150deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.60) 36%, rgba(15, 23, 42, 0.08) 72%, rgba(255, 255, 255, 0.78) 100%);
-      --lg-lens-bg: rgba(255, 255, 255, 0.92);
-      --lg-lens-shadow: 0 2px 8px rgba(15, 23, 42, 0.10), 0 0.5px 1px rgba(15, 23, 42, 0.06);
-      --lg-top-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0) 28%);
+      --lg-rim-grad: linear-gradient(150deg, rgba(255, 255, 255, 0.98) 0%, rgba(255, 255, 255, 0.65) 36%, rgba(15, 23, 42, 0.08) 72%, rgba(255, 255, 255, 0.82) 100%);
+      --lg-lens-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(248, 250, 255, 0.88) 100%);
+      --lg-lens-shadow: 0 2px 8px rgba(15, 23, 42, 0.11), inset 0 0.5px 0 rgba(255, 255, 255, 1);
+      --lg-top-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0) 30%);
       --lg-specular-top: rgba(255, 255, 255, 0.88);
       --lg-text: rgba(15, 23, 42, 0.94);
       --lg-muted: rgba(15, 23, 42, 0.56);
       --lg-accent: #007AFF;
-      --lg-accent-bg: linear-gradient(180deg, #1A88FF 0%, #0070F0 100%);
-      --lg-accent-hover: linear-gradient(180deg, #0D7DF5 0%, #0063D8 100%);
+      --lg-accent-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0) 48%), linear-gradient(135deg, #218EFF 0%, #0070F0 100%);
+      --lg-accent-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0) 48%), linear-gradient(135deg, #1082FA 0%, #0063D8 100%);
       --lg-accent-glow: rgba(0, 122, 255, 0.24);
       --lg-hero-bg: linear-gradient(160deg, rgba(0, 122, 255, 0.075) 0%, rgba(255, 255, 255, 0.72) 55%, rgba(255, 255, 255, 0.60) 100%);
       --lg-ok: #248A3D;
@@ -5221,6 +5227,14 @@ ${userPayloadText}` : userPayloadText
     from { opacity: 0; transform: translateY(5px); }
     to { opacity: 1; transform: translateY(0); }
   }
+  @keyframes gpt-pop-in {
+    from { opacity: 0; transform: scale(0.95) translateY(-6px); }
+    to { opacity: 1; transform: scale(1) translateY(0); }
+  }
+  @keyframes gpt-sheet-in {
+    from { opacity: 0; transform: translateY(28px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
 `;
 
   // src/ui/styles/pill.css.js
@@ -5237,8 +5251,8 @@ ${userPayloadText}` : userPayloadText
     padding: 4px;
     border-radius: 999px;
     background: var(--lg-top-sheen), var(--lg-pill-bg);
-    backdrop-filter: blur(32px) saturate(165%);
-    -webkit-backdrop-filter: blur(32px) saturate(165%);
+    backdrop-filter: blur(40px) saturate(200%);
+    -webkit-backdrop-filter: blur(40px) saturate(200%);
     border: none;
     box-shadow: var(--lg-shadow-pill);
     color: var(--lg-text);
@@ -5470,8 +5484,8 @@ ${userPayloadText}` : userPayloadText
     max-height: 86vh;
     max-height: min(86dvh, calc(var(--gpt-vvh, 100vh) - 24px));
     background: var(--lg-top-sheen), var(--lg-surface);
-    backdrop-filter: blur(48px) saturate(165%);
-    -webkit-backdrop-filter: blur(48px) saturate(165%);
+    backdrop-filter: blur(54px) saturate(210%);
+    -webkit-backdrop-filter: blur(54px) saturate(210%);
     border: none;
     border-radius: 28px;
     box-shadow: var(--lg-shadow-drawer);
@@ -5862,12 +5876,12 @@ ${userPayloadText}` : userPayloadText
   .gpt-util-btn {
     appearance: none;
     border: 0;
-    background: var(--lg-card);
-    box-shadow: var(--lg-card-shadow);
+    background: var(--lg-control);
+    box-shadow: var(--lg-control-shadow);
     color: var(--lg-text);
-    border-radius: 14px;
-    padding: 9px 6px;
-    min-height: 54px;
+    border-radius: 15px;
+    padding: 10px 6px;
+    min-height: 58px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -5878,7 +5892,8 @@ ${userPayloadText}` : userPayloadText
     transition: background 0.18s ease, transform 0.14s ease, box-shadow 0.18s ease;
   }
   .gpt-util-btn:hover {
-    background: var(--lg-card-hover);
+    background: var(--lg-control-hover);
+    transform: translateY(-1px);
   }
   .gpt-util-btn:active {
     transform: scale(0.96);
@@ -6036,13 +6051,13 @@ ${userPayloadText}` : userPayloadText
     width: 100%;
     appearance: none;
     -webkit-appearance: none;
-    background: var(--lg-well);
-    box-shadow: var(--lg-well-shadow);
+    background: var(--lg-control);
+    box-shadow: var(--lg-control-shadow);
     color: var(--lg-text);
     border: 1px solid transparent;
     border-radius: 999px;
     min-height: 36px;
-    padding: 7px 11px 7px 13px;
+    padding: 7px 11px 7px 14px;
     font: inherit;
     font-size: 13px;
     font-weight: 500;
@@ -6057,7 +6072,7 @@ ${userPayloadText}` : userPayloadText
     transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
   }
   .gpt-select-trigger:hover {
-    background: var(--lg-card-hover);
+    background: var(--lg-control-hover);
   }
   .gpt-select-trigger.open,
   .gpt-select-trigger:focus-visible {
@@ -6097,12 +6112,16 @@ ${userPayloadText}` : userPayloadText
     flex-direction: column;
     overflow: hidden;
     background: var(--lg-top-sheen), var(--lg-surface-elevated);
-    backdrop-filter: blur(42px) saturate(185%);
-    -webkit-backdrop-filter: blur(42px) saturate(185%);
-    border-radius: 18px;
-    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.56), 0 6px 20px rgba(0, 0, 0, 0.30);
+    backdrop-filter: blur(48px) saturate(210%);
+    -webkit-backdrop-filter: blur(48px) saturate(210%);
+    border-radius: 20px;
+    box-shadow: 0 28px 72px rgba(0, 0, 0, 0.58), 0 6px 20px rgba(0, 0, 0, 0.32);
     color: var(--lg-text);
-    animation: gpt-panel-in 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    animation: gpt-pop-in 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    transform-origin: top center;
+  }
+  .gpt-picker-menu.dragging {
+    transition: none;
   }
   .gpt-picker-menu::before {
     content: '';
@@ -6127,10 +6146,10 @@ ${userPayloadText}` : userPayloadText
     z-index: 1;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    padding: 6px;
+    padding: 8px;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 8px;
     scrollbar-width: thin;
     scrollbar-color: var(--lg-hairline) transparent;
   }
@@ -6144,18 +6163,26 @@ ${userPayloadText}` : userPayloadText
     background: var(--lg-hairline);
     border-radius: 999px;
   }
+  .gpt-picker-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
   .gpt-picker-group-label {
     font-size: 10.5px;
     font-weight: 700;
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--lg-muted);
-    padding: 8px 10px 4px;
+    padding: 2px 6px;
   }
-  .gpt-picker-group-label:not(:first-child) {
-    margin-top: 4px;
-    padding-top: 10px;
-    border-top: 1px solid var(--lg-hairline);
+  .gpt-picker-group-card {
+    background: var(--lg-card);
+    box-shadow: var(--lg-card-shadow);
+    border-radius: 14px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
   }
   .gpt-picker-option {
     appearance: none;
@@ -6165,9 +6192,9 @@ ${userPayloadText}` : userPayloadText
     font: inherit;
     font-size: 13px;
     font-weight: 500;
-    padding: 8px 10px;
-    min-height: 36px;
-    border-radius: 11px;
+    padding: 9px 11px;
+    min-height: 38px;
+    width: 100%;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -6176,12 +6203,15 @@ ${userPayloadText}` : userPayloadText
     cursor: pointer;
     transition: background 0.14s ease, color 0.14s ease;
   }
+  .gpt-picker-option + .gpt-picker-option {
+    border-top: 1px solid var(--lg-hairline);
+  }
   .gpt-picker-option:hover,
   .gpt-picker-option.focused {
     background: var(--lg-card-hover);
   }
   .gpt-picker-option.selected {
-    background: rgba(41, 151, 255, 0.15);
+    background: rgba(41, 151, 255, 0.16);
     color: var(--lg-text);
     font-weight: 600;
   }
@@ -6192,23 +6222,52 @@ ${userPayloadText}` : userPayloadText
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .gpt-picker-opt-check {
+  .gpt-picker-opt-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .gpt-picker-opt-meta {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--lg-muted);
+    background: var(--lg-well);
+    box-shadow: inset 0 0 0 0.5px var(--lg-hairline);
+    padding: 2px 7px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .gpt-picker-option.selected .gpt-picker-opt-meta {
     color: var(--lg-accent);
+    background: rgba(41, 151, 255, 0.16);
+    box-shadow: inset 0 0 0 0.5px rgba(41, 151, 255, 0.28);
+  }
+  .gpt-picker-opt-check {
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    background: var(--lg-accent-bg);
+    color: #ffffff;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     opacity: 0;
+    transform: scale(0.75);
+    transition: opacity 0.14s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
     flex-shrink: 0;
+    box-shadow: 0 2px 8px var(--lg-accent-glow);
   }
   .gpt-picker-option.selected .gpt-picker-opt-check {
     opacity: 1;
+    transform: scale(1);
   }
 
   @media (max-width: 640px) {
     .gpt-picker-backdrop {
       background: var(--lg-backdrop);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(10px) saturate(140%);
+      -webkit-backdrop-filter: blur(10px) saturate(140%);
       display: flex;
       align-items: flex-end;
       justify-content: stretch;
@@ -6217,9 +6276,11 @@ ${userPayloadText}` : userPayloadText
       position: relative !important;
       inset: auto !important;
       width: 100% !important;
-      max-height: 74dvh !important;
-      border-radius: 26px 26px 0 0;
-      padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+      max-height: 76dvh !important;
+      border-radius: 28px 28px 0 0;
+      padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+      animation: gpt-sheet-in 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+      transform-origin: bottom center;
     }
     .gpt-picker-menu::before {
       padding: 1px 1px 0 1px;
@@ -6230,9 +6291,11 @@ ${userPayloadText}` : userPayloadText
       height: 4px;
       border-radius: 999px;
       background: var(--lg-muted);
-      opacity: 0.38;
+      opacity: 0.42;
       margin: 10px auto 2px;
       flex-shrink: 0;
+      touch-action: none;
+      cursor: grab;
     }
     .gpt-picker-head {
       position: relative;
@@ -6244,9 +6307,10 @@ ${userPayloadText}` : userPayloadText
       padding: 8px 16px 10px;
       border-bottom: 1px solid var(--lg-hairline);
       flex-shrink: 0;
+      touch-action: none;
     }
     .gpt-picker-title {
-      font-size: 15px;
+      font-size: 15.5px;
       font-weight: 700;
       letter-spacing: -0.02em;
       color: var(--lg-text);
@@ -6254,11 +6318,11 @@ ${userPayloadText}` : userPayloadText
     .gpt-picker-close {
       appearance: none;
       border: 0;
-      background: var(--lg-well);
-      box-shadow: inset 0 0 0 0.5px var(--lg-hairline);
+      background: var(--lg-control);
+      box-shadow: var(--lg-control-shadow);
       color: var(--lg-muted);
-      width: 30px;
-      height: 30px;
+      width: 31px;
+      height: 31px;
       border-radius: 999px;
       display: inline-flex;
       align-items: center;
@@ -6266,14 +6330,16 @@ ${userPayloadText}` : userPayloadText
       cursor: pointer;
     }
     .gpt-picker-list {
-      padding: 8px 10px;
-      gap: 3px;
+      padding: 10px 12px 14px;
+      gap: 10px;
+    }
+    .gpt-picker-group-card {
+      border-radius: 16px;
     }
     .gpt-picker-option {
       min-height: 46px;
-      padding: 10px 12px;
+      padding: 11px 13px;
       font-size: 14.5px;
-      border-radius: 13px;
     }
   }
 
@@ -6463,29 +6529,32 @@ ${userPayloadText}` : userPayloadText
     color: var(--lg-text);
   }
 
-  /* 1-Tap Model Quick-Pick Chips */
+  /* 3x2 Symmetrical Model Quick-Pick Chip Grid */
   .gpt-chip-row {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
   }
   .gpt-chip {
     appearance: none;
     border: 0;
-    background: var(--lg-well);
-    box-shadow: var(--lg-well-shadow);
+    background: var(--lg-control);
+    box-shadow: var(--lg-control-shadow);
     color: var(--lg-muted);
-    padding: 5.5px 10.5px;
-    border-radius: 999px;
+    padding: 7px 6px;
+    border-radius: 11px;
     font: inherit;
     font-size: 11.5px;
     font-weight: 600;
+    text-align: center;
     cursor: pointer;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
   }
   .gpt-chip:hover {
-    background: var(--lg-card-hover);
+    background: var(--lg-control-hover);
     color: var(--lg-text);
   }
   .gpt-chip:active {
@@ -6494,7 +6563,7 @@ ${userPayloadText}` : userPayloadText
   .gpt-chip.active {
     background: var(--lg-accent-bg);
     color: #ffffff;
-    box-shadow: 0 3px 10px var(--lg-accent-glow), inset 0 0.5px 0 rgba(255, 255, 255, 0.22);
+    box-shadow: 0 4px 12px var(--lg-accent-glow), inset 0 0.5px 0 rgba(255, 255, 255, 0.34);
   }
 
   /* Custom Liquid Glass Pill Switch */
@@ -6551,12 +6620,13 @@ ${userPayloadText}` : userPayloadText
     position: absolute;
     top: 2px;
     left: 2px;
-    background: #f2f2f7;
-    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.24);
+    background: linear-gradient(180deg, #ffffff 0%, #eaeaf2 100%);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 0.5px 0 rgba(255, 255, 255, 0.9);
     transition: transform 0.26s cubic-bezier(0.22, 1.15, 0.36, 1);
   }
   .gpt-switch-input:checked + .gpt-toggle-track {
     background: var(--lg-accent-bg);
+    box-shadow: 0 2px 10px var(--lg-accent-glow), inset 0 0.5px 0 rgba(255, 255, 255, 0.28);
   }
   .gpt-switch-input:checked + .gpt-toggle-track .gpt-toggle-thumb {
     transform: translateX(19px);
@@ -7241,7 +7311,7 @@ ${userPayloadText}` : userPayloadText
     const optionBtns = [];
     let selectedBtn = null;
     const currentVal = selectEl.value;
-    const addOptionBtn = (opt) => {
+    const buildOptionBtn = (opt) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "gpt-picker-option";
@@ -7257,11 +7327,21 @@ ${userPayloadText}` : userPayloadText
       const lbl = document.createElement("span");
       lbl.className = "gpt-picker-opt-label";
       lbl.textContent = opt.textContent || opt.label || opt.value;
+      const right = document.createElement("span");
+      right.className = "gpt-picker-opt-right";
+      const metaText = opt.dataset ? opt.dataset.meta : "";
+      if (metaText) {
+        const meta = document.createElement("span");
+        meta.className = "gpt-picker-opt-meta";
+        meta.textContent = metaText;
+        right.appendChild(meta);
+      }
       const chk = document.createElement("span");
       chk.className = "gpt-picker-opt-check";
       chk.setAttribute("aria-hidden", "true");
-      chk.appendChild(createSvgIcon("check", 15));
-      btn.append(lbl, chk);
+      chk.appendChild(createSvgIcon("check", 12));
+      right.appendChild(chk);
+      btn.append(lbl, right);
       btn.addEventListener("click", () => {
         selectEl.value = opt.value;
         closeGlassPicker(rootKey);
@@ -7270,22 +7350,40 @@ ${userPayloadText}` : userPayloadText
         }
       });
       optionBtns.push(btn);
-      listEl.appendChild(btn);
+      return btn;
+    };
+    let looseCard = null;
+    const flushLooseOption = (opt) => {
+      if (!looseCard) {
+        looseCard = document.createElement("div");
+        looseCard.className = "gpt-picker-group-card";
+        listEl.appendChild(looseCard);
+      }
+      looseCard.appendChild(buildOptionBtn(opt));
     };
     for (const child of Array.from(selectEl.children || [])) {
       const tag = (child.tagName || "").toUpperCase();
       if (tag === "OPTGROUP") {
-        const grpLabel = document.createElement("div");
-        grpLabel.className = "gpt-picker-group-label";
-        grpLabel.textContent = child.label || "";
-        listEl.appendChild(grpLabel);
+        looseCard = null;
+        const groupWrap = document.createElement("div");
+        groupWrap.className = "gpt-picker-group";
+        if (child.label) {
+          const grpLabel = document.createElement("div");
+          grpLabel.className = "gpt-picker-group-label";
+          grpLabel.textContent = child.label;
+          groupWrap.appendChild(grpLabel);
+        }
+        const groupCard = document.createElement("div");
+        groupCard.className = "gpt-picker-group-card";
         for (const opt of Array.from(child.children || [])) {
           if ((opt.tagName || "").toUpperCase() === "OPTION") {
-            addOptionBtn(opt);
+            groupCard.appendChild(buildOptionBtn(opt));
           }
         }
+        groupWrap.appendChild(groupCard);
+        listEl.appendChild(groupWrap);
       } else if (tag === "OPTION") {
-        addOptionBtn(child);
+        flushLooseOption(child);
       }
     }
     menu.append(grabber, head, listEl);
@@ -7295,6 +7393,49 @@ ${userPayloadText}` : userPayloadText
         closeGlassPicker(rootKey);
       }
     });
+    let sheetDragging = false;
+    let sheetPointerId = null;
+    let sheetStartY = 0;
+    let sheetDeltaY = 0;
+    const onStartDrag = (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (e.target && e.target.closest && e.target.closest("button")) return;
+      sheetDragging = true;
+      sheetPointerId = e.pointerId;
+      sheetStartY = e.clientY;
+      sheetDeltaY = 0;
+    };
+    const onMoveDrag = (e) => {
+      if (!sheetDragging || e.pointerId !== sheetPointerId) return;
+      const dy = e.clientY - sheetStartY;
+      if (dy <= 0) {
+        sheetDeltaY = 0;
+        menu.style.transform = "";
+        return;
+      }
+      if (dy > 6 && !menu.classList.contains("dragging")) {
+        menu.classList.add("dragging");
+      }
+      sheetDeltaY = dy;
+      menu.style.transform = `translateY(${dy}px)`;
+    };
+    const onEndDrag = (e) => {
+      if (!sheetDragging || e.pointerId !== sheetPointerId) return;
+      sheetDragging = false;
+      sheetPointerId = null;
+      menu.classList.remove("dragging");
+      menu.style.transform = "";
+      if (sheetDeltaY >= 64) {
+        closeGlassPicker(rootKey);
+      }
+      sheetDeltaY = 0;
+    };
+    for (const handle of [grabber, head]) {
+      handle.addEventListener("pointerdown", onStartDrag);
+    }
+    menu.addEventListener("pointermove", onMoveDrag);
+    menu.addEventListener("pointerup", onEndDrag);
+    menu.addEventListener("pointercancel", onEndDrag);
     const positionMenu = () => {
       const vw = window.innerWidth || 1024;
       const vh = window.innerHeight || 768;
@@ -7306,22 +7447,22 @@ ${userPayloadText}` : userPayloadText
         menu.style.maxHeight = "";
         return;
       }
-      const rect = typeof triggerEl.getBoundingClientRect === "function" ? triggerEl.getBoundingClientRect() : { left: vw / 2 - 120, right: vw / 2 + 120, top: 180, bottom: 216, width: 240 };
-      const menuWidth = Math.min(Math.max(rect.width || 220, 240), vw - 24);
+      const rect = typeof triggerEl.getBoundingClientRect === "function" ? triggerEl.getBoundingClientRect() : { left: vw / 2 - 140, right: vw / 2 + 140, top: 180, bottom: 216, width: 280 };
+      const menuWidth = Math.min(Math.max(rect.width || 240, 284), Math.min(350, vw - 24));
       let left = rect.left + rect.width / 2 > vw / 2 ? rect.right - menuWidth : rect.left;
       left = Math.max(12, Math.min(vw - menuWidth - 12, left));
-      const spaceBelow = Math.max(120, vh - rect.bottom - 14);
-      const spaceAbove = Math.max(120, rect.top - 14);
+      const spaceBelow = Math.max(140, vh - rect.bottom - 14);
+      const spaceAbove = Math.max(140, rect.top - 14);
       menu.style.width = `${Math.round(menuWidth)}px`;
       menu.style.left = `${Math.round(left)}px`;
-      if (spaceBelow < 210 && spaceAbove > spaceBelow) {
+      if (spaceBelow < 220 && spaceAbove > spaceBelow) {
         menu.style.top = "auto";
         menu.style.bottom = `${Math.round(vh - rect.top + 6)}px`;
-        menu.style.maxHeight = `${Math.min(320, Math.round(spaceAbove))}px`;
+        menu.style.maxHeight = `${Math.min(360, Math.round(spaceAbove))}px`;
       } else {
         menu.style.bottom = "auto";
         menu.style.top = `${Math.round(rect.bottom + 6)}px`;
-        menu.style.maxHeight = `${Math.min(320, Math.round(spaceBelow))}px`;
+        menu.style.maxHeight = `${Math.min(360, Math.round(spaceBelow))}px`;
       }
     };
     let focusedIndex = selectedBtn ? optionBtns.indexOf(selectedBtn) : 0;
@@ -7777,16 +7918,17 @@ ${userPayloadText}` : userPayloadText
       uiModelSelect.textContent = "";
       const presetGroup = document.createElement("optgroup");
       presetGroup.label = "Smart Presets";
-      for (const [id, label] of [
-        ["lite", "Flash-Lite Duo (3.5 ↔ 3.1)"],
-        ["nim", "NVIDIA NIM Duo (Super ↔ Bolt)"],
-        ["balanced", "Balanced (3.5 Flash-Lite)"],
-        ["quality", "Quality Cascade"],
-        ["custom", "Custom Chain"]
+      for (const [id, label, meta] of [
+        ["lite", "Flash-Lite Duo", "3.5 ↔ 3.1"],
+        ["nim", "NVIDIA NIM Duo", "Super ↔ Bolt"],
+        ["balanced", "Balanced", "3.5 Lite"],
+        ["quality", "Quality Cascade", "4 → 3.8 → 3.5"],
+        ["custom", "Custom Chain", "Manual"]
       ]) {
         const opt = document.createElement("option");
         opt.value = `preset:${id}`;
         opt.textContent = label;
+        opt.dataset.meta = meta;
         presetGroup.appendChild(opt);
       }
       const singleGroup = document.createElement("optgroup");
@@ -7796,7 +7938,9 @@ ${userPayloadText}` : userPayloadText
         const opt = document.createElement("option");
         opt.value = `model:${m.id}`;
         const isNim = resolveModelProvider(m.id, knownModels) === "nvidia-nim";
-        opt.textContent = isNim ? `${m.name || m.id} (~40 RPM)` : `${m.name || m.id} (${m.defaultRpd || "?"}/d)`;
+        const cleanName = String(m.name || m.id).replace(/\s*\(NIM\)\s*$/i, "");
+        opt.textContent = cleanName;
+        opt.dataset.meta = isNim ? "NIM · ~40 RPM" : `${m.defaultRpd || "?"}/d`;
         singleGroup.appendChild(opt);
       }
       if (cfg.selectedModel && !knownModels.some((m) => m.id === cfg.selectedModel)) {
@@ -8169,7 +8313,9 @@ ${userPayloadText}` : userPayloadText
       for (const m of cfg.knownModels || []) {
         const opt = document.createElement("option");
         opt.value = m.id;
-        opt.textContent = `${m.id} (${m.defaultRpd || "?"} RPD)`;
+        const isNim = resolveModelProvider(m.id, cfg.knownModels || []) === "nvidia-nim";
+        opt.textContent = String(m.name || m.id).replace(/\s*\(NIM\)\s*$/i, "");
+        opt.dataset.meta = isNim ? "NIM · ~40 RPM" : `${m.defaultRpd || "?"}/d`;
         uiAddModelSelect.appendChild(opt);
       }
       addModelWrap.syncSelect();

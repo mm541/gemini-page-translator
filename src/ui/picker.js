@@ -73,7 +73,7 @@ export function openGlassPicker({ selectEl, triggerEl, title = 'Select', onSelec
   let selectedBtn = null;
   const currentVal = selectEl.value;
 
-  const addOptionBtn = (opt) => {
+  const buildOptionBtn = (opt) => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'gpt-picker-option';
@@ -92,12 +92,24 @@ export function openGlassPicker({ selectEl, triggerEl, title = 'Select', onSelec
     lbl.className = 'gpt-picker-opt-label';
     lbl.textContent = opt.textContent || opt.label || opt.value;
 
+    const right = document.createElement('span');
+    right.className = 'gpt-picker-opt-right';
+
+    const metaText = opt.dataset ? opt.dataset.meta : '';
+    if (metaText) {
+      const meta = document.createElement('span');
+      meta.className = 'gpt-picker-opt-meta';
+      meta.textContent = metaText;
+      right.appendChild(meta);
+    }
+
     const chk = document.createElement('span');
     chk.className = 'gpt-picker-opt-check';
     chk.setAttribute('aria-hidden', 'true');
-    chk.appendChild(createSvgIcon('check', 15));
+    chk.appendChild(createSvgIcon('check', 12));
+    right.appendChild(chk);
 
-    btn.append(lbl, chk);
+    btn.append(lbl, right);
     btn.addEventListener('click', () => {
       selectEl.value = opt.value;
       closeGlassPicker(rootKey);
@@ -107,23 +119,42 @@ export function openGlassPicker({ selectEl, triggerEl, title = 'Select', onSelec
     });
 
     optionBtns.push(btn);
-    listEl.appendChild(btn);
+    return btn;
+  };
+
+  let looseCard = null;
+  const flushLooseOption = (opt) => {
+    if (!looseCard) {
+      looseCard = document.createElement('div');
+      looseCard.className = 'gpt-picker-group-card';
+      listEl.appendChild(looseCard);
+    }
+    looseCard.appendChild(buildOptionBtn(opt));
   };
 
   for (const child of Array.from(selectEl.children || [])) {
     const tag = (child.tagName || '').toUpperCase();
     if (tag === 'OPTGROUP') {
-      const grpLabel = document.createElement('div');
-      grpLabel.className = 'gpt-picker-group-label';
-      grpLabel.textContent = child.label || '';
-      listEl.appendChild(grpLabel);
+      looseCard = null;
+      const groupWrap = document.createElement('div');
+      groupWrap.className = 'gpt-picker-group';
+      if (child.label) {
+        const grpLabel = document.createElement('div');
+        grpLabel.className = 'gpt-picker-group-label';
+        grpLabel.textContent = child.label;
+        groupWrap.appendChild(grpLabel);
+      }
+      const groupCard = document.createElement('div');
+      groupCard.className = 'gpt-picker-group-card';
       for (const opt of Array.from(child.children || [])) {
         if ((opt.tagName || '').toUpperCase() === 'OPTION') {
-          addOptionBtn(opt);
+          groupCard.appendChild(buildOptionBtn(opt));
         }
       }
+      groupWrap.appendChild(groupCard);
+      listEl.appendChild(groupWrap);
     } else if (tag === 'OPTION') {
-      addOptionBtn(child);
+      flushLooseOption(child);
     }
   }
 
@@ -135,6 +166,52 @@ export function openGlassPicker({ selectEl, triggerEl, title = 'Select', onSelec
       closeGlassPicker(rootKey);
     }
   });
+
+  // Mobile swipe-down dismiss on grabber or sheet header
+  let sheetDragging = false;
+  let sheetPointerId = null;
+  let sheetStartY = 0;
+  let sheetDeltaY = 0;
+
+  const onStartDrag = (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.target && e.target.closest && e.target.closest('button')) return;
+    sheetDragging = true;
+    sheetPointerId = e.pointerId;
+    sheetStartY = e.clientY;
+    sheetDeltaY = 0;
+  };
+  const onMoveDrag = (e) => {
+    if (!sheetDragging || e.pointerId !== sheetPointerId) return;
+    const dy = e.clientY - sheetStartY;
+    if (dy <= 0) {
+      sheetDeltaY = 0;
+      menu.style.transform = '';
+      return;
+    }
+    if (dy > 6 && !menu.classList.contains('dragging')) {
+      menu.classList.add('dragging');
+    }
+    sheetDeltaY = dy;
+    menu.style.transform = `translateY(${dy}px)`;
+  };
+  const onEndDrag = (e) => {
+    if (!sheetDragging || e.pointerId !== sheetPointerId) return;
+    sheetDragging = false;
+    sheetPointerId = null;
+    menu.classList.remove('dragging');
+    menu.style.transform = '';
+    if (sheetDeltaY >= 64) {
+      closeGlassPicker(rootKey);
+    }
+    sheetDeltaY = 0;
+  };
+  for (const handle of [grabber, head]) {
+    handle.addEventListener('pointerdown', onStartDrag);
+  }
+  menu.addEventListener('pointermove', onMoveDrag);
+  menu.addEventListener('pointerup', onEndDrag);
+  menu.addEventListener('pointercancel', onEndDrag);
 
   const positionMenu = () => {
     const vw = window.innerWidth || 1024;
@@ -151,27 +228,27 @@ export function openGlassPicker({ selectEl, triggerEl, title = 'Select', onSelec
     const rect =
       typeof triggerEl.getBoundingClientRect === 'function'
         ? triggerEl.getBoundingClientRect()
-        : { left: vw / 2 - 120, right: vw / 2 + 120, top: 180, bottom: 216, width: 240 };
+        : { left: vw / 2 - 140, right: vw / 2 + 140, top: 180, bottom: 216, width: 280 };
 
-    const menuWidth = Math.min(Math.max(rect.width || 220, 240), vw - 24);
+    const menuWidth = Math.min(Math.max(rect.width || 240, 284), Math.min(350, vw - 24));
     let left =
       rect.left + rect.width / 2 > vw / 2 ? rect.right - menuWidth : rect.left;
     left = Math.max(12, Math.min(vw - menuWidth - 12, left));
 
-    const spaceBelow = Math.max(120, vh - rect.bottom - 14);
-    const spaceAbove = Math.max(120, rect.top - 14);
+    const spaceBelow = Math.max(140, vh - rect.bottom - 14);
+    const spaceAbove = Math.max(140, rect.top - 14);
 
     menu.style.width = `${Math.round(menuWidth)}px`;
     menu.style.left = `${Math.round(left)}px`;
 
-    if (spaceBelow < 210 && spaceAbove > spaceBelow) {
+    if (spaceBelow < 220 && spaceAbove > spaceBelow) {
       menu.style.top = 'auto';
       menu.style.bottom = `${Math.round(vh - rect.top + 6)}px`;
-      menu.style.maxHeight = `${Math.min(320, Math.round(spaceAbove))}px`;
+      menu.style.maxHeight = `${Math.min(360, Math.round(spaceAbove))}px`;
     } else {
       menu.style.bottom = 'auto';
       menu.style.top = `${Math.round(rect.bottom + 6)}px`;
-      menu.style.maxHeight = `${Math.min(320, Math.round(spaceBelow))}px`;
+      menu.style.maxHeight = `${Math.min(360, Math.round(spaceBelow))}px`;
     }
   };
 

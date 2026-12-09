@@ -7,27 +7,30 @@ export const TOKENS_CSS = `
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    --lg-surface: rgba(10, 12, 17, 0.88);
-    --lg-surface-elevated: rgba(18, 21, 30, 0.94);
-    --lg-pill-bg: rgba(13, 15, 22, 0.84);
-    --lg-well: rgba(0, 0, 0, 0.36);
-    --lg-well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.36), inset 0 0 0 0.5px rgba(255, 255, 255, 0.045);
-    --lg-card: rgba(255, 255, 255, 0.055);
-    --lg-card-hover: rgba(255, 255, 255, 0.095);
-    --lg-card-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.10), inset 0 0 0 0.5px rgba(255, 255, 255, 0.055), 0 4px 12px rgba(0, 0, 0, 0.22);
-    --lg-hairline: rgba(255, 255, 255, 0.075);
-    --lg-rim-grad: linear-gradient(155deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.06) 36%, rgba(255, 255, 255, 0.025) 70%, rgba(255, 255, 255, 0.12) 100%);
-    --lg-lens-bg: rgba(255, 255, 255, 0.145);
-    --lg-lens-shadow: 0 3px 10px rgba(0, 0, 0, 0.42), inset 0 0.5px 0 rgba(255, 255, 255, 0.22);
-    --lg-top-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0) 28%);
-    --lg-specular-top: rgba(255, 255, 255, 0.18);
+    --lg-surface: rgba(16, 18, 26, 0.74);
+    --lg-surface-elevated: rgba(20, 23, 34, 0.80);
+    --lg-pill-bg: rgba(16, 19, 28, 0.76);
+    --lg-well: rgba(0, 0, 0, 0.34);
+    --lg-well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.36), inset 0 0 0 0.5px rgba(255, 255, 255, 0.05);
+    --lg-control: rgba(255, 255, 255, 0.08);
+    --lg-control-hover: rgba(255, 255, 255, 0.135);
+    --lg-control-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.18), inset 0 0 0 0.5px rgba(255, 255, 255, 0.09), 0 2px 8px rgba(0, 0, 0, 0.20);
+    --lg-card: rgba(255, 255, 255, 0.06);
+    --lg-card-hover: rgba(255, 255, 255, 0.105);
+    --lg-card-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.12), inset 0 0 0 0.5px rgba(255, 255, 255, 0.065), 0 4px 14px rgba(0, 0, 0, 0.24);
+    --lg-hairline: rgba(255, 255, 255, 0.085);
+    --lg-rim-grad: linear-gradient(155deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.09) 36%, rgba(255, 255, 255, 0.03) 70%, rgba(255, 255, 255, 0.18) 100%);
+    --lg-lens-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.21) 0%, rgba(255, 255, 255, 0.11) 100%);
+    --lg-lens-shadow: 0 3px 12px rgba(0, 0, 0, 0.40), inset 0 0.5px 0.5px rgba(255, 255, 255, 0.34);
+    --lg-top-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0) 30%);
+    --lg-specular-top: rgba(255, 255, 255, 0.22);
     --lg-text: rgba(255, 255, 255, 0.96);
-    --lg-muted: rgba(235, 240, 252, 0.60);
+    --lg-muted: rgba(235, 240, 252, 0.62);
     --lg-accent: #2997FF;
-    --lg-accent-bg: linear-gradient(180deg, #329BFF 0%, #0A7AFF 52%, #0066DB 100%);
-    --lg-accent-hover: linear-gradient(180deg, #43A4FF 0%, #1884FF 52%, #0971E8 100%);
-    --lg-accent-glow: rgba(10, 132, 255, 0.32);
-    --lg-hero-bg: linear-gradient(160deg, rgba(41, 151, 255, 0.10) 0%, rgba(255, 255, 255, 0.04) 48%, rgba(255, 255, 255, 0.025) 100%);
+    --lg-accent-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 48%), linear-gradient(135deg, #2FA0FF 0%, #0A74FF 55%, #0058D8 100%);
+    --lg-accent-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0) 48%), linear-gradient(135deg, #42ABFF 0%, #1981FF 55%, #0666EC 100%);
+    --lg-accent-glow: rgba(10, 132, 255, 0.36);
+    --lg-hero-bg: linear-gradient(158deg, rgba(41, 151, 255, 0.13) 0%, rgba(255, 255, 255, 0.05) 48%, rgba(255, 255, 255, 0.03) 100%);
     --lg-ok: #30D158;
     --lg-warn: #FFD60A;
     --lg-err: #FF453A;
@@ -47,25 +50,28 @@ export const TOKENS_CSS = `
   @media (prefers-color-scheme: light) {
     :host {
       color-scheme: light;
-      --lg-surface: rgba(247, 249, 255, 0.72);
-      --lg-surface-elevated: rgba(255, 255, 255, 0.82);
-      --lg-pill-bg: rgba(244, 246, 252, 0.82);
-      --lg-well: rgba(15, 23, 42, 0.068);
+      --lg-surface: rgba(246, 248, 255, 0.68);
+      --lg-surface-elevated: rgba(255, 255, 255, 0.80);
+      --lg-pill-bg: rgba(244, 246, 252, 0.78);
+      --lg-well: rgba(15, 23, 42, 0.065);
       --lg-well-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06), inset 0 0 0 0.5px rgba(15, 23, 42, 0.04);
+      --lg-control: rgba(255, 255, 255, 0.72);
+      --lg-control-hover: rgba(255, 255, 255, 0.92);
+      --lg-control-shadow: 0 2px 7px rgba(15, 23, 42, 0.07), inset 0 0.5px 0 rgba(255, 255, 255, 0.96), inset 0 0 0 0.5px rgba(15, 23, 42, 0.07);
       --lg-card: rgba(255, 255, 255, 0.58);
       --lg-card-hover: rgba(255, 255, 255, 0.80);
       --lg-card-shadow: 0 2px 6px rgba(15, 23, 42, 0.045), inset 0 0.5px 0 rgba(255, 255, 255, 0.92), inset 0 0 0 0.5px rgba(15, 23, 42, 0.055);
       --lg-hairline: rgba(15, 23, 42, 0.08);
-      --lg-rim-grad: linear-gradient(150deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.60) 36%, rgba(15, 23, 42, 0.08) 72%, rgba(255, 255, 255, 0.78) 100%);
-      --lg-lens-bg: rgba(255, 255, 255, 0.92);
-      --lg-lens-shadow: 0 2px 8px rgba(15, 23, 42, 0.10), 0 0.5px 1px rgba(15, 23, 42, 0.06);
-      --lg-top-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0) 28%);
+      --lg-rim-grad: linear-gradient(150deg, rgba(255, 255, 255, 0.98) 0%, rgba(255, 255, 255, 0.65) 36%, rgba(15, 23, 42, 0.08) 72%, rgba(255, 255, 255, 0.82) 100%);
+      --lg-lens-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(248, 250, 255, 0.88) 100%);
+      --lg-lens-shadow: 0 2px 8px rgba(15, 23, 42, 0.11), inset 0 0.5px 0 rgba(255, 255, 255, 1);
+      --lg-top-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0) 30%);
       --lg-specular-top: rgba(255, 255, 255, 0.88);
       --lg-text: rgba(15, 23, 42, 0.94);
       --lg-muted: rgba(15, 23, 42, 0.56);
       --lg-accent: #007AFF;
-      --lg-accent-bg: linear-gradient(180deg, #1A88FF 0%, #0070F0 100%);
-      --lg-accent-hover: linear-gradient(180deg, #0D7DF5 0%, #0063D8 100%);
+      --lg-accent-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0) 48%), linear-gradient(135deg, #218EFF 0%, #0070F0 100%);
+      --lg-accent-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0) 48%), linear-gradient(135deg, #1082FA 0%, #0063D8 100%);
       --lg-accent-glow: rgba(0, 122, 255, 0.24);
       --lg-hero-bg: linear-gradient(160deg, rgba(0, 122, 255, 0.075) 0%, rgba(255, 255, 255, 0.72) 55%, rgba(255, 255, 255, 0.60) 100%);
       --lg-ok: #248A3D;
@@ -95,6 +101,14 @@ export const TOKENS_CSS = `
   }
   @keyframes gpt-panel-in {
     from { opacity: 0; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes gpt-pop-in {
+    from { opacity: 0; transform: scale(0.95) translateY(-6px); }
+    to { opacity: 1; transform: scale(1) translateY(0); }
+  }
+  @keyframes gpt-sheet-in {
+    from { opacity: 0; transform: translateY(28px); }
     to { opacity: 1; transform: translateY(0); }
   }
 `;

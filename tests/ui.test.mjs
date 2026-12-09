@@ -368,6 +368,8 @@ describe('Shadow DOM & Liquid Glass UI', () => {
     const pickerBackdrop = sr.querySelector('.gpt-picker-backdrop');
     assert.ok(pickerBackdrop, 'Liquid Glass picker backdrop must mount inside shadowRoot');
     assert.equal(sr.querySelectorAll('.gpt-picker-group-label').length, 2, 'Smart Presets & Single Models groups must render');
+    assert.equal(sr.querySelectorAll('.gpt-picker-group-card').length, 2, 'Grouped option cards must render');
+    assert.ok(sr.querySelector('.gpt-picker-opt-meta'), 'Structured meta pills must render in picker rows');
 
     // Escape closes picker WITHOUT closing the underlying Settings drawer
     document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
