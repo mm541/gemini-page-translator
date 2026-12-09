@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.3.0
+// @version      1.3.1
 // @description  Whole-page structure-preserving translator powered by Gemini & Gemma 4 (31B/26B alternating duo, 3.5 & 3.1 Flash-Lite, 3.8 Flash, 4 Hydrogen) with multi-key round-robin, model waterfall, and Edge Android mobile UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -32,13 +32,13 @@
     {
       id: "gemma-4-31b-it",
       name: "Gemma 4 31B",
-      defaultRpd: 1500,
+      defaultRpd: 14e3,
       thinkingLevel: "NONE"
     },
     {
       id: "gemma-4-26b-a4b-it",
       name: "Gemma 4 26B MoE",
-      defaultRpd: 1500,
+      defaultRpd: 14e3,
       thinkingLevel: "NONE"
     },
     {
@@ -1484,7 +1484,7 @@ ${userPayloadText}` : userPayloadText
         filtered.push({
           id,
           name: m.displayName || (known ? known.name : id),
-          defaultRpd: known ? known.defaultRpd : isGemma ? 1500 : id.includes("flash-lite") ? 500 : 20,
+          defaultRpd: known ? known.defaultRpd : isGemma ? 14e3 : id.includes("flash-lite") ? 500 : 20,
           thinkingLevel
         });
       }

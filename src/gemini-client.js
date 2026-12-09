@@ -504,7 +504,7 @@ export class GeminiClient {
       filtered.push({
         id,
         name: m.displayName || (known ? known.name : id),
-        defaultRpd: known ? known.defaultRpd : isGemma ? 1500 : id.includes('flash-lite') ? 500 : 20,
+        defaultRpd: known ? known.defaultRpd : isGemma ? 14000 : id.includes('flash-lite') ? 500 : 20,
         thinkingLevel,
       });
     }

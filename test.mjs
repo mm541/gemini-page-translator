@@ -1773,11 +1773,11 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
     const knownById = new Map(api.DEFAULT_KNOWN_MODELS.map((m) => [m.id, m]));
     assert.deepEqual(
       { rpd: knownById.get('gemma-4-31b-it').defaultRpd, think: knownById.get('gemma-4-31b-it').thinkingLevel },
-      { rpd: 1500, think: 'NONE' }
+      { rpd: 14000, think: 'NONE' }
     );
     assert.deepEqual(
       { rpd: knownById.get('gemma-4-26b-a4b-it').defaultRpd, think: knownById.get('gemma-4-26b-a4b-it').thinkingLevel },
-      { rpd: 1500, think: 'NONE' }
+      { rpd: 14000, think: 'NONE' }
     );
     assert.deepEqual(
       { rpd: knownById.get('gemini-3.1-flash-lite').defaultRpd, think: knownById.get('gemini-3.1-flash-lite').thinkingLevel },
@@ -1931,8 +1931,8 @@ describe('Real jsdom DOM translation, CSS visibility, Shadow DOM UI & bootstrap'
       return { abort() {} };
     });
     const fetched = await client.fetchAvailableModels(keys[0].key);
-    assert.ok(fetched.some((m) => m.id === 'gemma-4-31b-it' && m.defaultRpd === 1500 && m.thinkingLevel === 'NONE'));
-    assert.ok(fetched.some((m) => m.id === 'gemma-4-custom-27b' && m.defaultRpd === 1500 && m.thinkingLevel === 'NONE'));
+    assert.ok(fetched.some((m) => m.id === 'gemma-4-31b-it' && m.defaultRpd === 14000 && m.thinkingLevel === 'NONE'));
+    assert.ok(fetched.some((m) => m.id === 'gemma-4-custom-27b' && m.defaultRpd === 14000 && m.thinkingLevel === 'NONE'));
     assert.ok(fetched.some((m) => m.id === 'gemini-3.1-flash-lite' && m.defaultRpd === 500 && m.thinkingLevel === 'MINIMAL'));
 
     // 6. Translate panel 1-tap chips & Model dropdown update preset, selectedModel, and status chip

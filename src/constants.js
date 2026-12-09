@@ -10,13 +10,13 @@ export const DEFAULT_KNOWN_MODELS = [
   {
     id: 'gemma-4-31b-it',
     name: 'Gemma 4 31B',
-    defaultRpd: 1500,
+    defaultRpd: 14000,
     thinkingLevel: 'NONE',
   },
   {
     id: 'gemma-4-26b-a4b-it',
     name: 'Gemma 4 26B MoE',
-    defaultRpd: 1500,
+    defaultRpd: 14000,
     thinkingLevel: 'NONE',
   },
   {
