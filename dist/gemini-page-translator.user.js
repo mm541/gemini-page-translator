@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.7.3
+// @version      1.7.4
 // @description  Whole-page structure-preserving translator powered by Gemini (Flash-Lite Duo 3.5 & 3.1, 3.8 Flash, 4 Hydrogen) & NVIDIA NIM (Nemotron 3.5 Super/Bolt Duo, 3 Ultra 550B) with multi-key rotation and mobile Liquid Glass UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -851,8 +851,10 @@ ${userPayloadText}` : userPayloadText
       if (!["natural", "literal", "concise"].includes(merged.style)) {
         merged.style = "natural";
       }
-      merged.batchMaxChars = Math.max(2e3, Math.min(1e5, Number(merged.batchMaxChars) || 24e3));
-      merged.batchMaxItems = Math.max(20, Math.min(1500, Number(merged.batchMaxItems) || 250));
+      const parsedMaxChars = Math.floor(Number(merged.batchMaxChars));
+      merged.batchMaxChars = Number.isFinite(parsedMaxChars) && parsedMaxChars >= 1 ? parsedMaxChars : 24e3;
+      const parsedMaxItems = Math.floor(Number(merged.batchMaxItems));
+      merged.batchMaxItems = Number.isFinite(parsedMaxItems) && parsedMaxItems >= 1 ? parsedMaxItems : 250;
       merged.concurrency = Math.max(1, Math.min(4, Number(merged.concurrency) || 1));
       merged.observeDynamic = Boolean(merged.observeDynamic);
       merged.translateAttributes = Boolean(merged.translateAttributes);
@@ -7209,17 +7211,23 @@ ${userPayloadText}` : userPayloadText
       inp.className = "gpt-input";
       inp.style.width = "106px";
       inp.min = String(min);
-      inp.max = String(max);
+      if (typeof max === "number") {
+        inp.max = String(max);
+      }
       inp.addEventListener("change", () => {
-        const val = Math.max(min, Math.min(max, Number(inp.value) || min));
+        const parsed = Math.floor(Number(inp.value));
+        let val = Number.isFinite(parsed) && parsed >= min ? parsed : min;
+        if (typeof max === "number") {
+          val = Math.min(max, val);
+        }
         inp.value = String(val);
         configStore.save({ [key]: val });
       });
       row.append(lbl, inp);
       return { row, inp };
     };
-    const maxChars = makeNumInput("Batch max chars", "batchMaxChars", 2e3, 1e5);
-    const maxItems = makeNumInput("Batch max items", "batchMaxItems", 20, 1500);
+    const maxChars = makeNumInput("Batch max chars", "batchMaxChars", 1);
+    const maxItems = makeNumInput("Batch max items", "batchMaxItems", 1);
     const conc = makeNumInput("Concurrency (1–4)", "concurrency", 1, 4);
     const batchGroup = createGlassGroup(
       "Batching & Concurrency",

@@ -111,8 +111,10 @@ export class ConfigStore {
     if (!['natural', 'literal', 'concise'].includes(merged.style)) {
       merged.style = 'natural';
     }
-    merged.batchMaxChars = Math.max(2000, Math.min(100000, Number(merged.batchMaxChars) || 24000));
-    merged.batchMaxItems = Math.max(20, Math.min(1500, Number(merged.batchMaxItems) || 250));
+    const parsedMaxChars = Math.floor(Number(merged.batchMaxChars));
+    merged.batchMaxChars = Number.isFinite(parsedMaxChars) && parsedMaxChars >= 1 ? parsedMaxChars : 24000;
+    const parsedMaxItems = Math.floor(Number(merged.batchMaxItems));
+    merged.batchMaxItems = Number.isFinite(parsedMaxItems) && parsedMaxItems >= 1 ? parsedMaxItems : 250;
     merged.concurrency = Math.max(1, Math.min(4, Number(merged.concurrency) || 1));
     merged.observeDynamic = Boolean(merged.observeDynamic);
     merged.translateAttributes = Boolean(merged.translateAttributes);

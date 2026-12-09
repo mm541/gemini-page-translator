@@ -16,9 +16,15 @@ export function createAdvancedPanel(ctx) {
     inp.className = 'gpt-input';
     inp.style.width = '106px';
     inp.min = String(min);
-    inp.max = String(max);
+    if (typeof max === 'number') {
+      inp.max = String(max);
+    }
     inp.addEventListener('change', () => {
-      const val = Math.max(min, Math.min(max, Number(inp.value) || min));
+      const parsed = Math.floor(Number(inp.value));
+      let val = Number.isFinite(parsed) && parsed >= min ? parsed : min;
+      if (typeof max === 'number') {
+        val = Math.min(max, val);
+      }
       inp.value = String(val);
       configStore.save({ [key]: val });
     });
@@ -27,8 +33,8 @@ export function createAdvancedPanel(ctx) {
   };
 
   // 1. Batching & Concurrency Group
-  const maxChars = makeNumInput('Batch max chars', 'batchMaxChars', 2000, 100000);
-  const maxItems = makeNumInput('Batch max items', 'batchMaxItems', 20, 1500);
+  const maxChars = makeNumInput('Batch max chars', 'batchMaxChars', 1);
+  const maxItems = makeNumInput('Batch max items', 'batchMaxItems', 1);
   const conc = makeNumInput('Concurrency (1–4)', 'concurrency', 1, 4);
   const batchGroup = createGlassGroup(
     'Batching & Concurrency',
