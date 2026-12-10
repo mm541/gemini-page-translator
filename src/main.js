@@ -11,6 +11,12 @@ import {
   extractNimResponseText,
 } from './providers/nvidia-nim.js';
 import {
+  OPENAI_COMPAT_PROVIDER_ID,
+  OPENAI_COMPAT_PRESETS,
+  normalizeOpenAiBaseUrl,
+  extractOpenAiCompatResponseText,
+} from './providers/openai-compat.js';
+import {
   registerProvider,
   getProvider,
   resolveModelProvider,
@@ -80,7 +86,11 @@ export function bootstrap() {
   });
 
   const cfg = configStore.get();
-  if (cfg.autoTranslateHosts.includes(location.hostname) && cfg.apiKeys.length > 0) {
+  const hasCreds =
+    typeof configStore.hasConfiguredCredentials === 'function'
+      ? configStore.hasConfiguredCredentials()
+      : Boolean(cfg.apiKeys && cfg.apiKeys.length > 0);
+  if (cfg.autoTranslateHosts.includes(location.hostname) && hasCreds) {
     translator.start();
   }
 }
@@ -110,6 +120,10 @@ if (isTestEnv) {
     detectKeyProvider,
     NVIDIA_NIM_PROVIDER_ID,
     extractNimResponseText,
+    OPENAI_COMPAT_PROVIDER_ID,
+    OPENAI_COMPAT_PRESETS,
+    normalizeOpenAiBaseUrl,
+    extractOpenAiCompatResponseText,
     SseLineDecoder,
     IncrementalTranslationScanner,
     TranslationCache,

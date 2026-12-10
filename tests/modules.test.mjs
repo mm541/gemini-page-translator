@@ -46,6 +46,14 @@ describe('ESM source modules', () => {
         'extractNimResponseText',
         'nvidiaNimProvider',
       ],
+      '../src/providers/openai-compat.js': [
+        'OPENAI_COMPAT_PROVIDER_ID',
+        'OPENAI_COMPAT_PRESETS',
+        'normalizeOpenAiBaseUrl',
+        'extractOpenAiCompatHost',
+        'extractOpenAiCompatResponseText',
+        'openaiCompatProvider',
+      ],
       '../src/providers/index.js': [
         'DEFAULT_PROVIDER_ID',
         'PROVIDERS',
@@ -127,6 +135,10 @@ describe('Tampermonkey metadata header', () => {
     assert.match(code, /@grant\s+GM_registerMenuCommand/);
     assert.match(code, /@connect\s+generativelanguage\.googleapis\.com/);
     assert.match(code, /@connect\s+integrate\.api\.nvidia\.com/);
+    assert.match(code, /@connect\s+openrouter\.ai/);
+    assert.match(code, /@connect\s+api\.groq\.com/);
+    assert.match(code, /@connect\s+localhost/);
+    assert.match(code, /@connect\s+\*/);
     assert.match(code, /@run-at\s+document-end/);
     assert.match(code, /@noframes/);
     assert.match(code, /@match\s+\*:\/\/\*\/\*/);

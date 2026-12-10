@@ -80,9 +80,14 @@ export const MODEL_PRESETS = {
 export const DEFAULT_CONFIG = {
   configVersion: 3,
   apiKeys: [],
+  openaiCompat: {
+    baseUrl: '',
+    modelId: '',
+    apiKey: '',
+  },
   targetLang: 'English',
   displayMode: 'replace', // 'replace' | 'bilingual'
-  modelPreset: 'balanced', // 'lite' | 'nim' | 'balanced' | 'quality' | 'single' | 'custom'
+  modelPreset: 'balanced', // 'lite' | 'nim' | 'openai' | 'balanced' | 'quality' | 'single' | 'custom'
   selectedModel: 'gemini-3.5-flash-lite',
   modelRotation: 'waterfall', // 'waterfall' | 'alternate'
   customModelChain: ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'],

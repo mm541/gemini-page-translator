@@ -1,17 +1,22 @@
 import { geminiProvider, GEMINI_PROVIDER_ID } from './gemini.js';
 import { nvidiaNimProvider, NVIDIA_NIM_PROVIDER_ID } from './nvidia-nim.js';
+import { openaiCompatProvider, OPENAI_COMPAT_PROVIDER_ID } from './openai-compat.js';
 
 export const DEFAULT_PROVIDER_ID = GEMINI_PROVIDER_ID;
 
 export const PROVIDERS = new Map([
   [geminiProvider.id, geminiProvider],
   [nvidiaNimProvider.id, nvidiaNimProvider],
+  [openaiCompatProvider.id, openaiCompatProvider],
 ]);
 
 export function detectKeyProvider(apiKey) {
   const clean = String(apiKey || '').trim();
   if (clean.startsWith('nvapi-')) {
     return NVIDIA_NIM_PROVIDER_ID;
+  }
+  if (/^(sk-or-|gsk_|csk-|sk-)/i.test(clean)) {
+    return OPENAI_COMPAT_PROVIDER_ID;
   }
   return DEFAULT_PROVIDER_ID;
 }

@@ -1,6 +1,12 @@
 import { DEFAULT_KNOWN_MODELS } from '../../core/constants.js';
 import { DEFAULT_PROVIDER_ID, resolveModelProvider } from '../../providers/index.js';
-import { maskKey, parseApiKeys, formatApiKeysText } from '../../core/utils.js';
+import {
+  OPENAI_COMPAT_PROVIDER_ID,
+  OPENAI_COMPAT_PRESETS,
+  normalizeOpenAiBaseUrl,
+  extractOpenAiCompatHost,
+} from '../../providers/openai-compat.js';
+import { deriveKeyId, maskKey, parseApiKeys, formatApiKeysText } from '../../core/utils.js';
 import { createSvgIcon } from '../icons.js';
 import { wrapSelect, createSwitch, createGlassGroup } from '../primitives.js';
 
@@ -19,11 +25,12 @@ export function createKeysPanel(ctx) {
   const keyHint = document.createElement('div');
   keyHint.className = 'gpt-hint';
   keyHint.textContent =
-    'One key per line: "Label: AIza..." (Gemini) or "Label: nvapi-..." (NVIDIA NIM). Providers are auto-detected.';
+    'One key per line: "Label: AIza..." (Gemini), "Label: nvapi-..." (NIM), or OpenRouter/Groq/Cerebras/DeepSeek ("sk-or-...", "gsk_...", "csk-...", "sk-...").';
 
   const uiKeysTextarea = document.createElement('textarea');
   uiKeysTextarea.className = 'gpt-textarea';
-  uiKeysTextarea.placeholder = 'Gemini1: AIzaSy...\nNvidia1: nvapi-...';
+  uiKeysTextarea.placeholder =
+    'Gemini1: AIzaSy...\nNvidia1: nvapi-...\nOpenRouter1: sk-or-v1-...';
 
   const keyBtns = document.createElement('div');
   keyBtns.className = 'gpt-btn-row';
@@ -51,9 +58,171 @@ export function createKeysPanel(ctx) {
   keyBtns.append(saveKeysBtn, resetQuotaBtn);
 
   const vaultGroup = createGlassGroup(
-    'API Key Vault (Gemini & NVIDIA NIM)',
+    'API Key Vault',
     [summaryBar, keyHint, uiKeysTextarea, keyBtns],
     { icon: 'key' }
+  );
+
+  // 1b. OpenAI-Compatible Endpoint Group
+  const oaiPresetRow = document.createElement('div');
+  oaiPresetRow.className = 'gpt-chip-row';
+
+  const oaiBaseLabel = document.createElement('div');
+  oaiBaseLabel.className = 'gpt-field-label';
+  oaiBaseLabel.textContent = 'Base URL';
+  const oaiBaseInput = document.createElement('input');
+  oaiBaseInput.type = 'text';
+  oaiBaseInput.className = 'gpt-input';
+  oaiBaseInput.dataset.field = 'oai-base-url';
+  oaiBaseInput.placeholder = 'https://openrouter.ai/api/v1';
+
+  const oaiModelLabel = document.createElement('div');
+  oaiModelLabel.className = 'gpt-field-label';
+  oaiModelLabel.textContent = 'Model ID(s) (comma-separated for fallback)';
+  const oaiModelInput = document.createElement('input');
+  oaiModelInput.type = 'text';
+  oaiModelInput.className = 'gpt-input';
+  oaiModelInput.dataset.field = 'oai-model-id';
+  oaiModelInput.placeholder = 'deepseek/deepseek-chat-v3-0324:free';
+
+  const oaiKeyLabel = document.createElement('div');
+  oaiKeyLabel.className = 'gpt-field-label';
+  oaiKeyLabel.textContent = 'API Key (optional for Ollama / LM Studio)';
+  const oaiKeyInput = document.createElement('input');
+  oaiKeyInput.type = 'password';
+  oaiKeyInput.className = 'gpt-input';
+  oaiKeyInput.dataset.field = 'oai-api-key';
+  oaiKeyInput.placeholder = 'Optional for local servers or if saved in Vault';
+
+  const defaultModelsSet = new Set(OPENAI_COMPAT_PRESETS.map((p) => p.defaultModel));
+  const oaiPresetChips = OPENAI_COMPAT_PRESETS.map((preset) => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'gpt-chip';
+    chip.textContent = preset.name;
+    chip.dataset.oaiPreset = preset.id;
+    chip.addEventListener('click', () => {
+      oaiBaseInput.value = preset.baseUrl;
+      oaiModelInput.placeholder = preset.defaultModel;
+      const curModel = oaiModelInput.value.trim();
+      if (!curModel || defaultModelsSet.has(curModel)) {
+        oaiModelInput.value = preset.defaultModel;
+      }
+      for (const c of oaiPresetChips) {
+        c.classList.toggle('active', c === chip);
+      }
+    });
+    oaiPresetRow.appendChild(chip);
+    return chip;
+  });
+
+  const oaiBtns = document.createElement('div');
+  oaiBtns.className = 'gpt-btn-row';
+  const saveOaiBtn = document.createElement('button');
+  saveOaiBtn.type = 'button';
+  saveOaiBtn.className = 'gpt-btn primary';
+  saveOaiBtn.dataset.action = 'save-openai';
+  saveOaiBtn.textContent = 'Save & Use';
+  saveOaiBtn.addEventListener('click', () => {
+    const rawBase = oaiBaseInput.value.trim();
+    const baseUrl = normalizeOpenAiBaseUrl(rawBase);
+    if (rawBase && !baseUrl) {
+      onToast('Enter a valid http:// or https:// Base URL.', 'warn');
+      return;
+    }
+    const modelId = oaiModelInput.value.trim();
+    const apiKey = oaiKeyInput.value.trim();
+    const update = {
+      openaiCompat: { baseUrl, modelId, apiKey },
+    };
+    if (baseUrl && modelId) {
+      update.modelPreset = 'openai';
+    }
+    configStore.save(update);
+    const resetIds = ['k_openai_local'];
+    for (const part of apiKey.split(/[\r\n,]+/)) {
+      const clean = part.trim();
+      if (clean) resetIds.push(deriveKeyId(clean));
+    }
+    quotaStore.clearKeyInvalid(resetIds);
+    onRefreshState();
+    onToast(
+      baseUrl
+        ? modelId
+          ? 'Saved & switched to OpenAI-Compatible endpoint.'
+          : 'Saved OpenAI-Compatible Base URL. Enter a Model ID to use it.'
+        : 'Cleared OpenAI-Compatible endpoint.'
+    );
+  });
+
+  const fetchOaiModelsBtn = document.createElement('button');
+  fetchOaiModelsBtn.type = 'button';
+  fetchOaiModelsBtn.className = 'gpt-btn sm';
+  fetchOaiModelsBtn.dataset.action = 'fetch-openai-models';
+  const fetchOaiLabel = document.createTextNode('Fetch Models');
+  fetchOaiModelsBtn.append(createSvgIcon('refresh', 13), fetchOaiLabel);
+  fetchOaiModelsBtn.addEventListener('click', async () => {
+    const cfg = configStore.get();
+    const baseUrl =
+      normalizeOpenAiBaseUrl(oaiBaseInput.value) || (cfg.openaiCompat && cfg.openaiCompat.baseUrl);
+    if (!baseUrl) {
+      onToast('Enter a valid Base URL first.', 'warn');
+      return;
+    }
+    const vaultOai = (cfg.apiKeys || []).find((k) => k.provider === OPENAI_COMPAT_PROVIDER_ID);
+    const resolvedKey =
+      oaiKeyInput.value.trim() ||
+      (cfg.openaiCompat && cfg.openaiCompat.apiKey) ||
+      (vaultOai && vaultOai.key) ||
+      '';
+    fetchOaiModelsBtn.disabled = true;
+    fetchOaiLabel.nodeValue = 'Fetching...';
+    try {
+      const models = await client.fetchAvailableModels(resolvedKey, OPENAI_COMPAT_PROVIDER_ID, {
+        baseUrl,
+      });
+      const existing = Array.isArray(cfg.knownModels) ? [...cfg.knownModels] : [];
+      const seen = new Set(existing.map((m) => m.id));
+      for (const m of models) {
+        if (!seen.has(m.id)) {
+          seen.add(m.id);
+          existing.push(m);
+        }
+      }
+      const patch = { knownModels: existing };
+      if (!oaiModelInput.value.trim() && models.length > 0) {
+        oaiModelInput.value = models[0].id;
+        patch.openaiCompat = {
+          baseUrl,
+          modelId: models[0].id,
+          apiKey: oaiKeyInput.value.trim(),
+        };
+      }
+      configStore.save(patch);
+      onRefreshState();
+      onToast(`Found ${models.length} model(s).`);
+    } catch (err) {
+      onToast(`Model fetch failed: ${err.message}`, 'error');
+    } finally {
+      fetchOaiModelsBtn.disabled = false;
+      fetchOaiLabel.nodeValue = 'Fetch Models';
+    }
+  });
+  oaiBtns.append(saveOaiBtn, fetchOaiModelsBtn);
+
+  const oaiGroup = createGlassGroup(
+    'OpenAI-Compatible Endpoint',
+    [
+      oaiPresetRow,
+      oaiBaseLabel,
+      oaiBaseInput,
+      oaiModelLabel,
+      oaiModelInput,
+      oaiKeyLabel,
+      oaiKeyInput,
+      oaiBtns,
+    ],
+    { icon: 'globe' }
   );
 
   // 2. Live Key & Quota Telemetry
@@ -81,9 +250,11 @@ export function createKeysPanel(ctx) {
   const fetchLabel = document.createTextNode('Fetch Models');
   fetchModelsBtn.append(createSvgIcon('refresh', 13), fetchLabel);
   fetchModelsBtn.addEventListener('click', async () => {
-    const keys = configStore.get().apiKeys;
-    if (!keys.length) {
-      onToast('Save an API key first.', 'warn');
+    const cfg = configStore.get();
+    const keys = cfg.apiKeys || [];
+    const hasOaiUrl = Boolean(cfg.openaiCompat && cfg.openaiCompat.baseUrl);
+    if (!keys.length && !hasOaiUrl) {
+      onToast('Save an API key or OpenAI-Compatible Base URL first.', 'warn');
       return;
     }
     fetchModelsBtn.disabled = true;
@@ -96,9 +267,20 @@ export function createKeysPanel(ctx) {
         const pid = k.provider || DEFAULT_PROVIDER_ID;
         if (!firstKeyByProvider.has(pid)) firstKeyByProvider.set(pid, k.key);
       }
+      if (hasOaiUrl && !firstKeyByProvider.has(OPENAI_COMPAT_PROVIDER_ID)) {
+        firstKeyByProvider.set(
+          OPENAI_COMPAT_PROVIDER_ID,
+          (cfg.openaiCompat && cfg.openaiCompat.apiKey) || ''
+        );
+      }
       let totalFound = 0;
       for (const [providerId, apiKey] of firstKeyByProvider.entries()) {
-        const models = await client.fetchAvailableModels(apiKey, providerId);
+        const opts =
+          providerId === OPENAI_COMPAT_PROVIDER_ID && hasOaiUrl
+            ? { baseUrl: cfg.openaiCompat.baseUrl }
+            : {};
+        if (providerId === OPENAI_COMPAT_PROVIDER_ID && !opts.baseUrl) continue;
+        const models = await client.fetchAvailableModels(apiKey, providerId, opts);
         totalFound += models.length;
         for (const m of models) {
           if (!seen.has(m.id)) {
@@ -156,7 +338,7 @@ export function createKeysPanel(ctx) {
 
   chainSection.append(chainHeader, rotateSw.lbl, uiModelChainList, addRow);
 
-  panel.append(vaultGroup.wrap, quotaGroup, chainSection);
+  panel.append(vaultGroup.wrap, oaiGroup.wrap, quotaGroup, chainSection);
 
   const renderQuotaCards = (cfg) => {
     const ptDate = quotaStore.ensureToday();
@@ -167,14 +349,33 @@ export function createKeysPanel(ctx) {
     const tiers = configStore.getActiveModelTiers();
     const primaryTier = tiers[0];
     const primaryModels = (primaryTier && primaryTier.models) || [];
+    const oaiHost = extractOpenAiCompatHost(cfg.openaiCompat && cfg.openaiCompat.baseUrl);
     const isNimPrimary =
       primaryModels.length > 0 &&
       primaryModels.every((id) => resolveModelProvider(id, cfg.knownModels) === 'nvidia-nim');
+    const isOpenAiPrimary =
+      cfg.modelPreset === 'openai' ||
+      (primaryModels.length > 0 &&
+        primaryModels.every(
+          (id) => resolveModelProvider(id, cfg.knownModels) === OPENAI_COMPAT_PROVIDER_ID
+        ));
     const matchingPrimaryKeys = cfg.apiKeys.filter((k) =>
       primaryModels.some((id) => resolveModelProvider(id, cfg.knownModels) === (k.provider || DEFAULT_PROVIDER_ID))
     );
 
-    if (isNimPrimary) {
+    if (isOpenAiPrimary) {
+      const oaiExtraKeys =
+        cfg.openaiCompat && cfg.openaiCompat.apiKey
+          ? cfg.openaiCompat.apiKey
+              .split(/[\r\n,]+/)
+              .map((s) => s.trim())
+              .filter(Boolean).length
+          : 0;
+      const totalOaiKeys = matchingPrimaryKeys.length + oaiExtraKeys;
+      const keyDesc = totalOaiKeys > 0 ? `${totalOaiKeys} key(s)` : oaiHost ? 'Local / No-Key' : 'No key';
+      summaryLeft.textContent = `${keyDesc} · ${oaiHost || 'Not configured'} · ${primaryModels[0] || '-'}`;
+      summaryRight.textContent = 'Custom API';
+    } else if (isNimPrimary) {
       summaryLeft.textContent = `${matchingPrimaryKeys.length} NIM key(s) · ${primaryTier.mode === 'alternate' ? `Alternating (${primaryModels.length} models)` : primaryModels[0]}`;
       summaryRight.textContent = `~${matchingPrimaryKeys.length * 40} RPM`;
     } else if (primaryTier && primaryTier.mode === 'alternate' && primaryTier.models.length > 1) {
@@ -191,18 +392,48 @@ export function createKeysPanel(ctx) {
       summaryRight.textContent = `${matchingPrimaryKeys.length * baseRpd} req/day`;
     }
 
-    if (cfg.apiKeys.length === 0) {
+    const displayKeys = [...cfg.apiKeys];
+    if (cfg.openaiCompat && cfg.openaiCompat.baseUrl) {
+      const extraRaw = typeof cfg.openaiCompat.apiKey === 'string' ? cfg.openaiCompat.apiKey : '';
+      const seen = new Set(displayKeys.map((k) => k.key));
+      let addedExtra = 0;
+      for (const part of extraRaw.split(/[\r\n,]+/)) {
+        const clean = part.trim();
+        if (clean && !seen.has(clean)) {
+          seen.add(clean);
+          addedExtra += 1;
+          displayKeys.push({
+            id: deriveKeyId(clean),
+            key: clean,
+            label: `Endpoint (${oaiHost || 'Custom'})`,
+            provider: OPENAI_COMPAT_PROVIDER_ID,
+          });
+        }
+      }
+      const hasAnyOai = displayKeys.some((k) => k.provider === OPENAI_COMPAT_PROVIDER_ID);
+      if (!hasAnyOai && addedExtra === 0) {
+        displayKeys.push({
+          id: 'k_openai_local',
+          key: '',
+          label: `Local / No-Key (${oaiHost || 'Custom'})`,
+          provider: OPENAI_COMPAT_PROVIDER_ID,
+        });
+      }
+    }
+
+    if (displayKeys.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'gpt-card';
       const emptyHint = document.createElement('div');
       emptyHint.className = 'gpt-hint';
-      emptyHint.textContent = 'No API keys saved yet. Paste a Gemini or NVIDIA NIM key above.';
+      emptyHint.textContent =
+        'No API keys saved yet. Paste a key or configure an OpenAI-Compatible endpoint above.';
       empty.appendChild(emptyHint);
       uiQuotaList.appendChild(empty);
       return;
     }
 
-    for (const k of cfg.apiKeys) {
+    for (const k of displayKeys) {
       const keyProvider = k.provider || DEFAULT_PROVIDER_ID;
       const card = document.createElement('div');
       card.className = 'gpt-card';
@@ -216,11 +447,16 @@ export function createKeysPanel(ctx) {
       name.textContent = k.label;
       const provBadge = document.createElement('span');
       provBadge.className = 'gpt-badge';
-      provBadge.textContent = keyProvider === 'nvidia-nim' ? 'NIM' : 'Gemini';
+      provBadge.textContent =
+        keyProvider === 'nvidia-nim'
+          ? 'NIM'
+          : keyProvider === OPENAI_COMPAT_PROVIDER_ID
+            ? 'OpenAI'
+            : 'Gemini';
       nameWrap.append(name, provBadge);
       const keyPill = document.createElement('span');
       keyPill.className = 'gpt-key-pill';
-      keyPill.textContent = maskKey(k.key);
+      keyPill.textContent = k.key ? maskKey(k.key) : 'No Key';
       top.append(nameWrap, keyPill);
       card.appendChild(top);
 
@@ -248,12 +484,14 @@ export function createKeysPanel(ctx) {
         mSpan.textContent =
           keyProvider === 'nvidia-nim'
             ? `${modelId}: ${stat.requestsToday} req (~40 RPM)`
-            : `${modelId}: ${stat.requestsToday}/${rpdLimit} req`;
+            : keyProvider === OPENAI_COMPAT_PROVIDER_ID
+              ? `${modelId}: ${stat.requestsToday} req (Custom)`
+              : `${modelId}: ${stat.requestsToday}/${rpdLimit} req`;
 
         const badge = document.createElement('span');
         let fillTone = 'ok';
         let fillPct =
-          keyProvider === 'nvidia-nim'
+          keyProvider === 'nvidia-nim' || keyProvider === OPENAI_COMPAT_PROVIDER_ID
             ? Math.min(100, Math.round((stat.requestsToday / 200) * 100))
             : Math.min(100, Math.round((stat.requestsToday / rpdLimit) * 100));
 
@@ -367,9 +605,14 @@ export function createKeysPanel(ctx) {
     for (const m of cfg.knownModels || []) {
       const opt = document.createElement('option');
       opt.value = m.id;
-      const isNim = resolveModelProvider(m.id, cfg.knownModels || []) === 'nvidia-nim';
-      opt.textContent = String(m.name || m.id).replace(/\s*\(NIM\)\s*$/i, '');
-      opt.dataset.meta = isNim ? 'NIM · ~40 RPM' : `${m.defaultRpd || '?'}/d`;
+      const prov = resolveModelProvider(m.id, cfg.knownModels || []);
+      opt.textContent = String(m.name || m.id).replace(/\s*\((NIM|Custom)\)\s*$/i, '');
+      opt.dataset.meta =
+        prov === 'nvidia-nim'
+          ? 'NIM · ~40 RPM'
+          : prov === OPENAI_COMPAT_PROVIDER_ID
+            ? 'Custom API'
+            : `${m.defaultRpd || '?'}/d`;
       uiAddModelSelect.appendChild(opt);
     }
     addModelWrap.syncSelect();
@@ -377,6 +620,15 @@ export function createKeysPanel(ctx) {
 
   const sync = (cfg) => {
     uiKeysTextarea.value = formatApiKeysText(cfg.apiKeys);
+    const oai = cfg.openaiCompat || {};
+    oaiBaseInput.value = oai.baseUrl || '';
+    oaiModelInput.value = oai.modelId || '';
+    oaiKeyInput.value = oai.apiKey || '';
+    const normBase = normalizeOpenAiBaseUrl(oai.baseUrl || '');
+    for (const chip of oaiPresetChips) {
+      const preset = OPENAI_COMPAT_PRESETS.find((p) => p.id === chip.dataset.oaiPreset);
+      chip.classList.toggle('active', Boolean(preset && normBase && preset.baseUrl === normBase));
+    }
     rotateSw.chk.checked = cfg.modelRotation === 'alternate';
     renderQuotaCards(cfg);
     renderModelChain(cfg);

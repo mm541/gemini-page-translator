@@ -1,4 +1,6 @@
 import { DEFAULT_PROVIDER_ID, resolveModelProvider } from '../providers/index.js';
+import { OPENAI_COMPAT_PROVIDER_ID } from '../providers/openai-compat.js';
+import { deriveKeyId } from '../core/utils.js';
 
 function gcd(a, b) {
   let x = Math.abs(a) || 1;
@@ -26,8 +28,15 @@ export class KeyModelScheduler {
 
   acquireSlot(attemptedPairs = new Set(), rpmWaitPairs = new Set()) {
     const cfg = this.configStore.get();
-    const keys = cfg.apiKeys;
-    if (!keys || keys.length === 0) {
+    const keys = Array.isArray(cfg.apiKeys) ? cfg.apiKeys : [];
+    const oaiCfg = (cfg && cfg.openaiCompat) || {};
+    const hasOpenAiBase = Boolean(oaiCfg.baseUrl);
+    const hasOpenAiModel = Boolean(oaiCfg.modelId);
+
+    if (cfg.modelPreset === 'openai' && (!hasOpenAiBase || !hasOpenAiModel)) {
+      return { error: 'OPENAI_NOT_CONFIGURED' };
+    }
+    if (keys.length === 0 && !hasOpenAiBase) {
       return { error: 'NO_KEYS' };
     }
 
@@ -43,9 +52,34 @@ export class KeyModelScheduler {
     let hasNonInvalidKey = false;
     let hasNonRpdExhausted = false;
 
-    const getProviderKeys = (modelId) => {
-      const providerId = resolveModelProvider(modelId, cfg.knownModels);
-      return keys.filter((k) => (k.provider || DEFAULT_PROVIDER_ID) === providerId);
+    const getProviderKeys = (modelId, tierProvider) => {
+      const providerId = tierProvider || resolveModelProvider(modelId, cfg.knownModels);
+      const matched = keys.filter((k) => (k.provider || DEFAULT_PROVIDER_ID) === providerId);
+      if (providerId === OPENAI_COMPAT_PROVIDER_ID) {
+        const seen = new Set(matched.map((k) => k.key));
+        const extraRaw = typeof oaiCfg.apiKey === 'string' ? oaiCfg.apiKey : '';
+        for (const part of extraRaw.split(/[\r\n,]+/)) {
+          const clean = part.trim();
+          if (clean && !seen.has(clean)) {
+            seen.add(clean);
+            matched.push({
+              id: deriveKeyId(clean),
+              key: clean,
+              label: 'Custom Endpoint',
+              provider: OPENAI_COMPAT_PROVIDER_ID,
+            });
+          }
+        }
+        if (matched.length === 0 && hasOpenAiBase) {
+          matched.push({
+            id: 'k_openai_local',
+            key: '',
+            label: 'Local / No-Key',
+            provider: OPENAI_COMPAT_PROVIDER_ID,
+          });
+        }
+      }
+      return matched;
     };
 
     const isKeyInFlight = (keyId) => {
@@ -64,7 +98,7 @@ export class KeyModelScheduler {
       if (tier.mode === 'alternate' && models.length > 1) {
         let keyPoolCount = 1;
         for (const m of models) {
-          const pkList = getProviderKeys(m);
+          const pkList = getProviderKeys(m, tier.provider);
           if (pkList.length > 0) {
             keyPoolCount = pkList.length;
             break;
@@ -86,7 +120,8 @@ export class KeyModelScheduler {
             if (this.unavailableModels.has(modelId)) continue;
             hasAvailableModel = true;
 
-            const providerKeys = getProviderKeys(modelId);
+            const providerId = tier.provider || resolveModelProvider(modelId, cfg.knownModels);
+            const providerKeys = getProviderKeys(modelId, tier.provider);
             if (providerKeys.length === 0) continue;
             hasMatchingKey = true;
 
@@ -120,7 +155,7 @@ export class KeyModelScheduler {
               this.quotaStore.setRrIndex(modelId, (idx + 1) % providerKeys.length);
               this.quotaStore.setModelRrIndex(tier.poolKey, (step + 1) % (keyPoolCount * modelCount));
               this.inFlightPairs.add(pairKey);
-              return { keyObj, modelId, pairKey, tierIndex, tierMode: 'alternate' };
+              return { keyObj, modelId, providerId, pairKey, tierIndex, tierMode: 'alternate' };
             }
           }
         }
@@ -129,7 +164,8 @@ export class KeyModelScheduler {
           if (this.unavailableModels.has(modelId)) continue;
           hasAvailableModel = true;
 
-          const providerKeys = getProviderKeys(modelId);
+          const providerId = tier.provider || resolveModelProvider(modelId, cfg.knownModels);
+          const providerKeys = getProviderKeys(modelId, tier.provider);
           if (providerKeys.length === 0) continue;
           hasMatchingKey = true;
 
@@ -165,7 +201,7 @@ export class KeyModelScheduler {
 
               this.quotaStore.setRrIndex(modelId, (idx + 1) % providerKeys.length);
               this.inFlightPairs.add(pairKey);
-              return { keyObj, modelId, pairKey, tierIndex, tierMode: 'waterfall' };
+              return { keyObj, modelId, providerId, pairKey, tierIndex, tierMode: 'waterfall' };
             }
           }
         }

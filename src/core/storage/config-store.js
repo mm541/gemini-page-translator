@@ -6,6 +6,10 @@ import {
 } from '../constants.js';
 import { deriveKeyId, gmGet, gmSet } from '../utils.js';
 import { DEFAULT_PROVIDER_ID, detectKeyProvider } from '../../providers/index.js';
+import {
+  OPENAI_COMPAT_PROVIDER_ID,
+  normalizeOpenAiBaseUrl,
+} from '../../providers/openai-compat.js';
 
 export class ConfigStore {
   constructor() {
@@ -55,6 +59,14 @@ export class ConfigStore {
         };
       });
 
+    const rawOai =
+      merged.openaiCompat && typeof merged.openaiCompat === 'object' ? merged.openaiCompat : {};
+    merged.openaiCompat = {
+      baseUrl: normalizeOpenAiBaseUrl(rawOai.baseUrl || ''),
+      modelId: typeof rawOai.modelId === 'string' ? rawOai.modelId.trim() : '',
+      apiKey: typeof rawOai.apiKey === 'string' ? rawOai.apiKey.trim() : '',
+    };
+
     const baseKnown = DEFAULT_KNOWN_MODELS.map((m) => ({ ...m }));
     const defaultIds = new Set(baseKnown.map((m) => m.id));
     const extras = Array.isArray(merged.knownModels)
@@ -70,6 +82,22 @@ export class ConfigStore {
             provider: (m.provider && String(m.provider).trim()) || DEFAULT_PROVIDER_ID,
           }))
       : [];
+    const seenIds = new Set([...defaultIds, ...extras.map((m) => m.id)]);
+    const oaiModelIds = merged.openaiCompat.modelId
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (const oaiId of oaiModelIds) {
+      if (!seenIds.has(oaiId)) {
+        seenIds.add(oaiId);
+        extras.push({
+          id: oaiId,
+          provider: OPENAI_COMPAT_PROVIDER_ID,
+          name: `${oaiId} (Custom)`,
+          defaultRpd: 1000,
+        });
+      }
+    }
     merged.knownModels = [...baseKnown, ...extras];
     if (!Array.isArray(merged.customModelChain)) {
       merged.customModelChain = [...DEFAULT_CONFIG.customModelChain];
@@ -87,7 +115,11 @@ export class ConfigStore {
     if (merged.modelPreset === 'gemma') {
       merged.modelPreset = 'lite';
     }
-    if (!['lite', 'nim', 'balanced', 'quality', 'single', 'custom'].includes(merged.modelPreset)) {
+    if (
+      !['lite', 'nim', 'openai', 'balanced', 'quality', 'single', 'custom'].includes(
+        merged.modelPreset
+      )
+    ) {
       merged.modelPreset = 'balanced';
     }
     if (
@@ -152,6 +184,24 @@ export class ConfigStore {
     return this.config;
   }
 
+  getOpenAiModelIds() {
+    const raw =
+      this.config.openaiCompat && typeof this.config.openaiCompat.modelId === 'string'
+        ? this.config.openaiCompat.modelId
+        : '';
+    return raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  hasConfiguredCredentials() {
+    if (Array.isArray(this.config.apiKeys) && this.config.apiKeys.length > 0) {
+      return true;
+    }
+    return Boolean(this.config.openaiCompat && this.config.openaiCompat.baseUrl);
+  }
+
   getActiveModelTiers() {
     if (this.config.modelPreset === 'lite') {
       return [
@@ -173,6 +223,16 @@ export class ConfigStore {
           mode: 'waterfall',
           poolKey: 'preset:nim:fallback',
           models: ['nvidia/nemotron-3-ultra-550b-a55b'],
+        },
+      ];
+    }
+    if (this.config.modelPreset === 'openai') {
+      return [
+        {
+          mode: 'waterfall',
+          poolKey: 'preset:openai',
+          provider: OPENAI_COMPAT_PROVIDER_ID,
+          models: this.getOpenAiModelIds(),
         },
       ];
     }

@@ -2,6 +2,7 @@ import { UI_CSS } from './styles/index.js';
 import { createSvgIcon } from './icons.js';
 import { PillController } from './pill.js';
 import { closeGlassPicker } from './picker.js';
+import { extractOpenAiCompatHost } from '../providers/openai-compat.js';
 import { createTranslatePanel } from './panels/translate-panel.js';
 import { createKeysPanel } from './panels/keys-panel.js';
 import { createAdvancedPanel } from './panels/advanced-panel.js';
@@ -403,9 +404,11 @@ export class TranslatorUI {
     const st = this.translator.state;
 
     if (this.uiStatusChip) {
+      const oaiHost = extractOpenAiCompatHost(cfg.openaiCompat && cfg.openaiCompat.baseUrl);
       const presetNames = {
         lite: 'Lite Duo',
         nim: 'NIM Duo',
+        openai: oaiHost ? `Custom · ${oaiHost}` : 'Custom API',
         balanced: 'Balanced',
         quality: 'Quality',
         custom: cfg.modelRotation === 'alternate' ? 'Custom Alt' : 'Custom',
@@ -415,9 +418,16 @@ export class TranslatorUI {
         const meta = (cfg.knownModels || []).find((m) => m.id === cfg.selectedModel);
         presetName = (meta && meta.name) || cfg.selectedModel || 'Single';
       }
-      if (cfg.apiKeys.length === 0) {
+      const hasCreds =
+        typeof this.configStore.hasConfiguredCredentials === 'function'
+          ? this.configStore.hasConfiguredCredentials()
+          : cfg.apiKeys.length > 0;
+      if (!hasCreds) {
         this.uiStatusChip.textContent = 'No API key · Tap to add';
         this.uiStatusChip.classList.add('warn');
+      } else if (cfg.apiKeys.length === 0) {
+        this.uiStatusChip.textContent = `Custom Endpoint · ${presetName}`;
+        this.uiStatusChip.classList.remove('warn');
       } else {
         const keyWord = cfg.apiKeys.length === 1 ? 'key' : 'keys';
         this.uiStatusChip.textContent = `${cfg.apiKeys.length} ${keyWord} · ${presetName}`;

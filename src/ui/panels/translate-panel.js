@@ -1,5 +1,9 @@
 import { TARGET_LANGUAGES } from '../../core/constants.js';
 import { resolveModelProvider } from '../../providers/index.js';
+import {
+  OPENAI_COMPAT_PROVIDER_ID,
+  extractOpenAiCompatHost,
+} from '../../providers/openai-compat.js';
 import { createSvgIcon } from '../icons.js';
 import { wrapSelect, createSwitch, createSegmentedControl, createGlassGroup } from '../primitives.js';
 
@@ -199,6 +203,7 @@ export function createTranslatePanel(ctx) {
     { label: 'NIM Super', preset: 'single', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b' },
     { label: 'NIM Bolt', preset: 'single', model: 'nvidia/nemotron-3.5-bolt-e4b' },
     { label: 'NIM Ultra', preset: 'single', model: 'nvidia/nemotron-3-ultra-550b-a55b' },
+    { label: 'Custom API', preset: 'openai', requiresOai: true },
   ];
   const quickChipRow = document.createElement('div');
   quickChipRow.className = 'gpt-chip-row';
@@ -208,6 +213,7 @@ export function createTranslatePanel(ctx) {
     btn.className = 'gpt-chip';
     btn.textContent = def.label;
     btn.dataset.preset = def.preset;
+    if (def.requiresOai) btn.dataset.requiresOai = '1';
     if (def.model) btn.dataset.model = def.model;
     btn.addEventListener('click', () => {
       if (def.model) {
@@ -320,12 +326,14 @@ export function createTranslatePanel(ctx) {
     modeCtrl.setActive(cfg.displayMode);
     styleCtrl.setActive(cfg.style);
 
+    const oaiHost = extractOpenAiCompatHost(cfg.openaiCompat && cfg.openaiCompat.baseUrl);
     uiModelSelect.textContent = '';
     const presetGroup = document.createElement('optgroup');
     presetGroup.label = 'Smart Presets';
     for (const [id, label, meta] of [
       ['lite', 'Flash-Lite Duo', '3.5 ↔ 3.1'],
       ['nim', 'NVIDIA NIM Duo', 'Super ↔ Bolt'],
+      ['openai', 'OpenAI-Compatible', oaiHost || 'Custom API'],
       ['balanced', 'Balanced', '3.5 Lite'],
       ['quality', 'Quality Cascade', '4 → 3.8 → 3.5'],
       ['custom', 'Custom Chain', 'Manual'],
@@ -342,10 +350,15 @@ export function createTranslatePanel(ctx) {
     for (const m of knownModels) {
       const opt = document.createElement('option');
       opt.value = `model:${m.id}`;
-      const isNim = resolveModelProvider(m.id, knownModels) === 'nvidia-nim';
-      const cleanName = String(m.name || m.id).replace(/\s*\(NIM\)\s*$/i, '');
+      const prov = resolveModelProvider(m.id, knownModels);
+      const cleanName = String(m.name || m.id).replace(/\s*\((NIM|Custom)\)\s*$/i, '');
       opt.textContent = cleanName;
-      opt.dataset.meta = isNim ? 'NIM · ~40 RPM' : `${m.defaultRpd || '?'}/d`;
+      opt.dataset.meta =
+        prov === 'nvidia-nim'
+          ? 'NIM · ~40 RPM'
+          : prov === OPENAI_COMPAT_PROVIDER_ID
+            ? 'Custom API'
+            : `${m.defaultRpd || '?'}/d`;
       singleGroup.appendChild(opt);
     }
     if (cfg.selectedModel && !knownModels.some((m) => m.id === cfg.selectedModel)) {
@@ -359,6 +372,9 @@ export function createTranslatePanel(ctx) {
       cfg.modelPreset === 'single' ? `model:${cfg.selectedModel}` : `preset:${cfg.modelPreset}`;
 
     for (const chip of uiQuickChips) {
+      if (chip.dataset.requiresOai) {
+        chip.style.display = oaiHost || cfg.modelPreset === 'openai' ? '' : 'none';
+      }
       const isMatch = chip.dataset.model
         ? cfg.modelPreset === 'single' && cfg.selectedModel === chip.dataset.model
         : cfg.modelPreset === chip.dataset.preset;
@@ -368,19 +384,29 @@ export function createTranslatePanel(ctx) {
     const tiers = configStore.getActiveModelTiers();
     const chain = configStore.getActiveModelChain();
     const activeMeta = (cfg.knownModels || []).find((m) => m.id === chain[0]);
-    const isSingleNim = chain[0] && resolveModelProvider(chain[0], cfg.knownModels) === 'nvidia-nim';
+    const primaryProv = chain[0] && resolveModelProvider(chain[0], cfg.knownModels);
+    const isSingleNim = primaryProv === 'nvidia-nim';
+    const isSingleOai = cfg.modelPreset === 'openai' || primaryProv === OPENAI_COMPAT_PROVIDER_ID;
     const rpdHint = isSingleNim
       ? ' · ~40 RPM'
-      : activeMeta && activeMeta.defaultRpd
-        ? ` · ${activeMeta.defaultRpd}/day`
-        : '';
+      : isSingleOai
+        ? oaiHost
+          ? ` · ${oaiHost}`
+          : ' · Custom API'
+        : activeMeta && activeMeta.defaultRpd
+          ? ` · ${activeMeta.defaultRpd}/day`
+          : '';
     if (tiers[0] && tiers[0].mode === 'alternate' && tiers.length > 1) {
       uiPresetHint.textContent = `Alternates: ${tiers[0].models.join(' ↔ ')} · fallback: ${tiers[1].models.join(' ↔ ')}`;
     } else if (tiers[0] && tiers[0].mode === 'alternate') {
       uiPresetHint.textContent = `Alternates: ${tiers[0].models.join(' ↔ ')}`;
+    } else if (chain.length === 0 && cfg.modelPreset === 'openai') {
+      uiPresetHint.textContent = 'Configure Base URL & Model ID in Keys & Models';
     } else {
       uiPresetHint.textContent =
-        chain.length === 1 ? `Active: ${chain[0]}${rpdHint}` : `Chain: ${chain.join(' → ')}`;
+        chain.length === 1
+          ? `Active: ${chain[0]}${rpdHint}`
+          : `Chain: ${chain.join(' → ')}${isSingleOai && oaiHost ? ` · ${oaiHost}` : ''}`;
     }
     uiCustomPrompt.value = cfg.customPrompt || '';
 

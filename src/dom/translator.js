@@ -94,8 +94,12 @@ export class DomTranslator {
     if (this.state === 'translating') return;
 
     const cfg = this.configStore.get();
-    if (!cfg.apiKeys || cfg.apiKeys.length === 0) {
-      this._toast('Add at least one API key in Settings first.', 'warn');
+    const hasCreds =
+      typeof this.configStore.hasConfiguredCredentials === 'function'
+        ? this.configStore.hasConfiguredCredentials()
+        : Boolean(cfg.apiKeys && cfg.apiKeys.length > 0);
+    if (!hasCreds) {
+      this._toast('Add an API key or OpenAI-Compatible endpoint in Settings first.', 'warn');
       if (typeof this.hooks.onRequireKeys === 'function') {
         this.hooks.onRequireKeys();
       }

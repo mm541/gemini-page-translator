@@ -210,4 +210,225 @@ describe('Providers & NVIDIA NIM', () => {
     assert.equal(cfgStore.get().selectedModel, 'nvidia/nemotron-3-ultra-550b-a55b');
     assert.equal(statusChip.textContent, '2 keys · Nemotron 3 Ultra 550B (NIM)');
   });
+
+  it('supports generic OpenAI-compatible provider (OpenRouter/Groq/Ollama), keyless local, streaming, model fetch & UI presets', async (t) => {
+    const { api, dom, setRequestHandler } = loadUserscriptInJsdom(
+      '<!doctype html><html><head><title>Test</title></head><body><p>Bonjour le monde</p></body></html>'
+    );
+
+    // 1. normalizeOpenAiBaseUrl & detectKeyProvider
+    assert.equal(
+      api.normalizeOpenAiBaseUrl('  https://openrouter.ai/api/v1/chat/completions/ '),
+      'https://openrouter.ai/api/v1'
+    );
+    assert.equal(
+      api.normalizeOpenAiBaseUrl('http://localhost:11434/v1/models'),
+      'http://localhost:11434/v1'
+    );
+    assert.equal(api.normalizeOpenAiBaseUrl('ftp://invalid.local/v1'), '');
+
+    const detected = api.parseApiKeys(
+      'OR: sk-or-v1-abc\nGroq: gsk_xyz123\nCerebras: csk-999\nOpenAI: sk-proj-111\nNim: nvapi-222\nGem: AIza333'
+    );
+    assert.deepEqual(
+      Array.from(detected, (k) => k.provider),
+      ['openai-compat', 'openai-compat', 'openai-compat', 'openai-compat', 'nvidia-nim', 'gemini']
+    );
+
+    // 2. OpenRouter / Groq request routing, SSE streaming, no chat_template_kwargs, 400 response_format auto-downgrade
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({
+      apiKeys: api.parseApiKeys('OR1: sk-or-v1-testkey'),
+      modelPreset: 'openai',
+      openaiCompat: {
+        baseUrl: 'https://openrouter.ai/api/v1/chat/completions',
+        modelId: 'deepseek/deepseek-chat-v3-0324:free',
+        apiKey: '',
+      },
+    });
+    const qs = new api.QuotaStore();
+    const sched = new api.KeyModelScheduler(cfgStore, qs);
+    const client = new api.TranslationClient(cfgStore, qs, sched);
+
+    const reqLog = [];
+    let attempt = 0;
+    setRequestHandler((opts) => {
+      attempt += 1;
+      const body = opts.data ? JSON.parse(opts.data) : null;
+      reqLog.push({ method: opts.method || 'POST', url: opts.url, headers: opts.headers, body });
+
+      if (attempt === 1) {
+        setTimeout(() => {
+          opts.onload({
+            status: 400,
+            responseText: JSON.stringify({
+              error: { message: 'response_format json_object is not supported' },
+            }),
+          });
+        }, 0);
+        return { abort() {} };
+      }
+
+      const chunk1 =
+        'data: ' +
+        JSON.stringify({
+          choices: [
+            {
+              delta: { content: '<think>reasoning</think>{"translations":[{"id":0,"text":"Streamed OpenRouter"}' },
+              finish_reason: null,
+            },
+          ],
+        }) +
+        '\n\n';
+      const chunk2 =
+        'data: ' +
+        JSON.stringify({
+          choices: [{ delta: { content: ']}' }, finish_reason: 'stop' }],
+        }) +
+        '\n\ndata: [DONE]\n\n';
+
+      setTimeout(() => {
+        opts.onprogress?.({ responseText: chunk1 });
+        opts.onprogress?.({ responseText: chunk1 + chunk2 });
+        opts.onload({ status: 200, responseText: chunk1 + chunk2 });
+      }, 0);
+      return { abort() {} };
+    });
+
+    const streamedItems = [];
+    const resMap = await client.translateBatch([{ id: 42, text: 'Hello OpenRouter' }], 'Title', {
+      onItem: (id, text) => streamedItems.push({ id, text }),
+    });
+    assert.equal(resMap.get(42), 'Streamed OpenRouter');
+    assert.deepEqual(streamedItems, [{ id: 42, text: 'Streamed OpenRouter' }]);
+    assert.equal(reqLog.length, 2);
+    assert.equal(reqLog[0].url, 'https://openrouter.ai/api/v1/chat/completions');
+    assert.equal(reqLog[0].headers.Authorization, 'Bearer sk-or-v1-testkey');
+    assert.equal(reqLog[0].body.chat_template_kwargs, undefined);
+    assert.equal(reqLog[0].body.response_format.type, 'json_object');
+    assert.equal(reqLog[1].body.response_format, undefined);
+
+    // 3. Keyless local Ollama: 0 vault keys + empty apiKey, no Authorization header, DomTranslator.start() succeeds
+    cfgStore.save({
+      apiKeys: [],
+      modelPreset: 'openai',
+      openaiCompat: {
+        baseUrl: 'http://localhost:11434/v1',
+        modelId: 'qwen2.5:14b',
+        apiKey: '',
+      },
+    });
+    const qsLocal = new api.QuotaStore();
+    const schedLocal = new api.KeyModelScheduler(cfgStore, qsLocal);
+    const clientLocal = new api.TranslationClient(cfgStore, qsLocal, schedLocal);
+
+    const localReqs = [];
+    setRequestHandler((opts) => {
+      if (opts.url.endsWith('/models')) {
+        opts.onload({
+          status: 200,
+          responseText: JSON.stringify({
+            data: [{ id: 'qwen2.5:14b' }, { id: 'nomic-embed-text' }, { id: 'llama3.3:70b' }],
+          }),
+        });
+        return { abort() {} };
+      }
+      localReqs.push({ url: opts.url, headers: opts.headers, body: JSON.parse(opts.data) });
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: { content: JSON.stringify({ translations: [{ id: 0, text: 'Hello World' }] }) },
+            },
+          ],
+        }),
+      });
+      return { abort() {} };
+    });
+
+    let requiredKeysCalled = false;
+    let resolveLocalDone;
+    const localDonePromise = new Promise((r) => {
+      resolveLocalDone = r;
+    });
+    const domTranslator = new api.DomTranslator(
+      cfgStore,
+      new api.TranslationCache(() => 100),
+      clientLocal,
+      {
+        onStateChange: (st) => {
+          if (st !== 'translating') resolveLocalDone(st);
+        },
+        onRequireKeys: () => {
+          requiredKeysCalled = true;
+          resolveLocalDone('require_keys');
+        },
+      }
+    );
+    domTranslator.start();
+    await localDonePromise;
+    assert.equal(requiredKeysCalled, false);
+    assert.ok(localReqs.length >= 1);
+    assert.equal(localReqs[0].url, 'http://localhost:11434/v1/chat/completions');
+    assert.equal(localReqs[0].headers.Authorization, undefined);
+
+    // 4. fetchAvailableModels filters embeddings/audio and keeps chat models
+    const fetched = await clientLocal.fetchAvailableModels('', api.OPENAI_COMPAT_PROVIDER_ID, {
+      baseUrl: 'http://localhost:11434/v1',
+    });
+    assert.deepEqual(
+      Array.from(fetched, (m) => m.id),
+      ['qwen2.5:14b', 'llama3.3:70b']
+    );
+    assert.equal(fetched[0].provider, 'openai-compat');
+
+    // 5. UI Keys tab quick-preset chip (Groq) -> Save & Use -> switches modelPreset & shows Custom API chip
+    const fakeTranslator = { state: 'idle', toggle: () => {}, retranslate: () => {} };
+    const ui = new api.TranslatorUI(
+      cfgStore,
+      qsLocal,
+      new api.TranslationCache(() => 100),
+      clientLocal,
+      fakeTranslator
+    );
+    ui.mount();
+    t.after(() => {
+      if (ui.hostObserver) ui.hostObserver.disconnect();
+      ui.dockPill();
+      if (ui.scrollFadeTimer) clearTimeout(ui.scrollFadeTimer);
+      dom.window.close();
+    });
+
+    ui.openDrawer('keys');
+    const sr = ui.shadow;
+    const groqChip = sr.querySelector('[data-oai-preset="groq"]');
+    const baseInput = sr.querySelector('[data-field="oai-base-url"]');
+    const modelInput = sr.querySelector('[data-field="oai-model-id"]');
+    const keyInput = sr.querySelector('[data-field="oai-api-key"]');
+    const saveOaiBtn = sr.querySelector('[data-action="save-openai"]');
+
+    groqChip.click();
+    assert.equal(baseInput.value, 'https://api.groq.com/openai/v1');
+    assert.equal(modelInput.value, 'llama-3.3-70b-versatile');
+    keyInput.value = 'gsk_ui_test_key';
+    saveOaiBtn.click();
+
+    assert.equal(cfgStore.get().modelPreset, 'openai');
+    assert.equal(cfgStore.get().openaiCompat.baseUrl, 'https://api.groq.com/openai/v1');
+    assert.equal(cfgStore.get().openaiCompat.apiKey, 'gsk_ui_test_key');
+
+    const statusChip = sr.querySelector('.gpt-status-chip');
+    assert.equal(statusChip.classList.contains('warn'), false);
+    assert.match(statusChip.textContent, /api\.groq\.com/);
+
+    ui.openDrawer('translate');
+    const customApiChip = Array.from(sr.querySelectorAll('.gpt-chip')).find(
+      (b) => b.textContent === 'Custom API'
+    );
+    assert.ok(customApiChip);
+    assert.notEqual(customApiChip.style.display, 'none');
+    assert.equal(customApiChip.classList.contains('active'), true);
+  });
 });

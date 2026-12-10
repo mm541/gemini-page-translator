@@ -148,9 +148,14 @@ export class TranslationClient {
 
       const slot = this.scheduler.acquireSlot(attemptedPairs, rpmWaitPairs);
       if (slot.error) {
+        if (slot.error === 'OPENAI_NOT_CONFIGURED') {
+          throw new Error(
+            'Configure Base URL and Model ID under Settings → Keys & Models → OpenAI-Compatible Endpoint.'
+          );
+        }
         if (slot.error === 'NO_KEYS') {
           throw new Error(
-            'No API key configured for the selected model provider. Add a Gemini (AIza...) or NVIDIA NIM (nvapi-...) key in Settings.'
+            'No API key configured for the selected model provider. Add a Gemini (AIza...), NVIDIA NIM (nvapi-...), or OpenAI-Compatible key/endpoint in Settings.'
           );
         }
         if (lastFailureReason) {
@@ -197,7 +202,7 @@ export class TranslationClient {
       attempts += 1;
       const { keyObj, modelId, pairKey, tierIndex = 0, tierMode = 'waterfall' } = slot;
       const cfg = this.configStore.get();
-      const providerId = resolveModelProvider(modelId, cfg.knownModels);
+      const providerId = slot.providerId || resolveModelProvider(modelId, cfg.knownModels);
       const provider = getProvider(providerId);
 
       const totalPairs = Math.max(
@@ -206,7 +211,7 @@ export class TranslationClient {
       );
       const hasFallback = attemptedPairs.size + 1 < totalPairs;
       const requestTimeoutMs =
-        providerId === 'nvidia-nim'
+        providerId === 'nvidia-nim' || providerId === 'openai-compat'
           ? Math.max(hasFallback ? 60000 : 90000, Math.min(180000, wireItems.length * 1200))
           : Math.max(hasFallback ? 45000 : 65000, Math.min(120000, wireItems.length * 600));
 
@@ -555,12 +560,17 @@ export class TranslationClient {
     throw new Error(lastFailureReason || 'Failed to translate batch after retrying available keys and models.');
   }
 
-  async fetchAvailableModels(apiKey, providerId = DEFAULT_PROVIDER_ID) {
+  async fetchAvailableModels(apiKey, providerId = DEFAULT_PROVIDER_ID, opts = {}) {
     const provider = getProvider(providerId);
     if (typeof provider.fetchAvailableModels !== 'function') {
       return [];
     }
-    return provider.fetchAvailableModels({ apiKey, requestFn: this.requestFn });
+    return provider.fetchAvailableModels({
+      apiKey,
+      baseUrl: opts.baseUrl,
+      cfg: this.configStore.get(),
+      requestFn: this.requestFn,
+    });
   }
 }
 
