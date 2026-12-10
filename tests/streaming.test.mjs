@@ -508,4 +508,176 @@ describe('Streaming & MV3 GM_xmlhttpRequest', () => {
       globalThis.GM_xmlhttpRequest = prevGM;
     }
   });
+
+  it('resets eofTimer while chunks keep arriving after onload, retries missing items on mid-JSON SSE cutoff & surfaces failover failures', async (t) => {
+    // 1. eofTimer resets on every live chunk after onload so active slow streams are never cut off mid-way
+    const { gmRequestPromise } = await import('../src/client/http.js');
+    const prevGM = globalThis.GM_xmlhttpRequest;
+    const encoder = new TextEncoder();
+    try {
+      gmRequestPromise.resetStreamSupport();
+      const chunks = [];
+      globalThis.GM_xmlhttpRequest = Object.assign(
+        (opts) => {
+          let step = 0;
+          const parts = ['chunk-0|', 'chunk-1|', 'chunk-2|', 'chunk-3'];
+          setTimeout(() => {
+            opts.onloadstart?.({
+              status: 200,
+              response: {
+                getReader() {
+                  return {
+                    read() {
+                      if (step < parts.length) {
+                        const value = encoder.encode(parts[step++]);
+                        return new Promise((resolve) =>
+                          setTimeout(() => resolve({ done: false, value }), 20)
+                        );
+                      }
+                      return Promise.resolve({ done: true, value: undefined });
+                    },
+                    cancel: async () => {},
+                  };
+                },
+              },
+            });
+            // Early onload fires after 10ms while chunks continue every 20ms (> 30ms streamEofGraceMs total!)
+            setTimeout(() => {
+              opts.onload?.({ status: 200, responseText: '' });
+            }, 10);
+          }, 2);
+          return { abort() {} };
+        },
+        { RESPONSE_TYPE_STREAM: 'stream' }
+      );
+
+      const res = await gmRequestPromise({
+        url: 'https://integrate.api.nvidia.com/v1/chat/completions',
+        method: 'POST',
+        data: '{}',
+        streamEofGraceMs: 32,
+        timeout: 5000,
+        onChunk: (c) => chunks.push(c),
+      });
+      assert.equal(res.responseText, 'chunk-0|chunk-1|chunk-2|chunk-3');
+      assert.equal(chunks.length, 4);
+    } finally {
+      gmRequestPromise.resetStreamSupport();
+      globalThis.GM_xmlhttpRequest = prevGM;
+    }
+
+    // 2. Partial SSE cut off mid-JSON (even without finish_reason: 'length') auto-retries ONLY missing items
+    const { api, dom, setRequestHandler } = loadUserscriptInJsdom();
+    t.after(() => dom.window.close());
+
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({
+      apiKeys: api.parseApiKeys('Nim1: nvapi-PartialFix1'),
+      modelPreset: 'nim',
+      targetLang: 'English',
+    });
+    const qs = new api.QuotaStore();
+    const sched = new api.KeyModelScheduler(cfgStore, qs);
+    const client = new api.TranslationClient(cfgStore, qs, sched);
+
+    const calls = [];
+    setRequestHandler((opts) => {
+      const body = JSON.parse(opts.data);
+      const sentItems = JSON.parse(body.messages[1].content).items;
+      calls.push({ model: body.model, ids: sentItems.map((it) => it.id), count: sentItems.length });
+      if (calls.length === 1) {
+        // Cutoff with finish_reason: 'stop' or empty after only item 0
+        const partial =
+          'data: ' +
+          JSON.stringify({
+            choices: [{ delta: { content: '{"translations":[{"id":0,"text":"First-OK"},{"id":1,"text":"half-' }, finish_reason: null }],
+          }) +
+          '\n\n';
+        setTimeout(() => {
+          opts.onprogress?.({ responseText: partial });
+          opts.onload?.({ status: 200, responseText: partial });
+        }, 0);
+        return { abort() {} };
+      }
+      const rest =
+        'data: ' +
+        JSON.stringify({
+          choices: [
+            {
+              delta: {
+                content: '{"translations":[{"id":0,"text":"Second-OK"},{"id":1,"text":"Third-OK"}]}',
+              },
+              finish_reason: 'stop',
+            },
+          ],
+        }) +
+        '\n\ndata: [DONE]\n\n';
+      setTimeout(() => {
+        opts.onprogress?.({ responseText: rest });
+        opts.onload?.({ status: 200, responseText: rest });
+      }, 0);
+      return { abort() {} };
+    });
+
+    const out = await client.translateBatch(
+      [
+        { id: 10, text: 'A' },
+        { id: 11, text: 'B' },
+        { id: 12, text: 'C' },
+      ],
+      'Title',
+      { onItem: () => {} }
+    );
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].count, 3);
+    assert.equal(calls[1].count, 2, 'Retry must request only the 2 missing items');
+    assert.equal(out.get(10), 'First-OK');
+    assert.equal(out.get(11), 'Second-OK');
+    assert.equal(out.get(12), 'Third-OK');
+
+    // 3. Mid-stream network error after item 0 -> if all fallback models also fail on remaining items, error surfaces (never silently succeeds partial)
+    const cfgStore2 = new api.ConfigStore();
+    cfgStore2.save({
+      apiKeys: api.parseApiKeys('Nim2: nvapi-PartialFail2'),
+      modelPreset: 'nim',
+    });
+    const qs2 = new api.QuotaStore();
+    const sched2 = new api.KeyModelScheduler(cfgStore2, qs2);
+    const client2 = new api.TranslationClient(cfgStore2, qs2, sched2);
+
+    let failAttempt = 0;
+    setRequestHandler((opts) => {
+      failAttempt += 1;
+      if (failAttempt === 1) {
+        const partial =
+          'data: ' +
+          JSON.stringify({
+            choices: [{ delta: { content: '{"translations":[{"id":0,"text":"Item0-Done"},' }, finish_reason: null }],
+          }) +
+          '\n\n';
+        setTimeout(() => {
+          opts.onprogress?.({ responseText: partial });
+          opts.onerror?.({ error: 'Stream dropped mid-response' });
+        }, 0);
+        return { abort() {} };
+      }
+      setTimeout(() => {
+        opts.onload?.({ status: 404, responseText: '{"error":{"message":"Fallback unavailable"}}' });
+      }, 0);
+      return { abort() {} };
+    });
+
+    await assert.rejects(
+      () =>
+        client2.translateBatch(
+          [
+            { id: 20, text: 'X' },
+            { id: 21, text: 'Y' },
+          ],
+          'Title',
+          { onItem: () => {} }
+        ),
+      /Fallback unavailable|Stream dropped|Failed to translate/
+    );
+  });
 });

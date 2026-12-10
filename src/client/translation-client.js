@@ -207,10 +207,8 @@ export class TranslationClient {
       const hasFallback = attemptedPairs.size + 1 < totalPairs;
       const requestTimeoutMs =
         providerId === 'nvidia-nim'
-          ? Math.max(hasFallback ? 45000 : 75000, Math.min(120000, wireItems.length * 1000))
-          : hasFallback
-            ? 25000
-            : 45000;
+          ? Math.max(hasFallback ? 60000 : 90000, Math.min(180000, wireItems.length * 1200))
+          : Math.max(hasFallback ? 45000 : 65000, Math.min(120000, wireItems.length * 600));
 
       const useStream = Boolean(
         typeof onItem === 'function' &&
@@ -318,7 +316,10 @@ export class TranslationClient {
             this.scheduler.releaseSlot(pairKey);
             const remaining = items.filter((it) => !streamedMap.has(it.id));
             if (remaining.length === 0) return streamedMap;
-            const restMap = await this.translateBatch(remaining, pageTitle, opts);
+            const restMap = await this.translateBatch(remaining, pageTitle, {
+              ...opts,
+              _missingRetryDepth: (opts._missingRetryDepth || 0) + 1,
+            });
             for (const [k, v] of restMap.entries()) {
               streamedMap.set(k, v);
             }
@@ -351,6 +352,7 @@ export class TranslationClient {
               .replace(/^```(?:json)?\s*/i, '')
               .replace(/\s*```$/i, '')
               .trim();
+            let fullJsonValid = false;
             if (cleanedFull) {
               try {
                 const parsedFull = JSON.parse(cleanedFull);
@@ -360,6 +362,7 @@ export class TranslationClient {
                     ? parsedFull
                     : null;
                 if (fullList) {
+                  fullJsonValid = true;
                   const mapped = this._mapResponseItems(fullList, origIds);
                   for (const [k, v] of mapped.entries()) {
                     if (!streamedMap.has(k)) {
@@ -380,10 +383,15 @@ export class TranslationClient {
             if (streamedMap.size === 0 && items.length > 1) {
               return await splitAndRetry(!streamSafetyErr);
             }
+            const missingRetryDepth = opts._missingRetryDepth || 0;
             if (
               streamedMap.size > 0 &&
               streamedMap.size < items.length &&
-              (streamFinishReason === 'MAX_TOKENS' || streamSafetyErr)
+              missingRetryDepth < 3 &&
+              (streamFinishReason === 'MAX_TOKENS' ||
+                streamSafetyErr ||
+                !fullJsonValid ||
+                missingRetryDepth < 2)
             ) {
               return await finishRemaining(!streamSafetyErr);
             }
@@ -527,15 +535,14 @@ export class TranslationClient {
         if (streamedMap.size > 0 && streamedMap.size < items.length) {
           this.scheduler.releaseSlot(pairKey);
           const remaining = items.filter((it) => !streamedMap.has(it.id));
-          try {
-            const restMap = await this.translateBatch(remaining, pageTitle, opts);
-            for (const [k, v] of restMap.entries()) {
-              streamedMap.set(k, v);
-            }
-            return streamedMap;
-          } catch (_) {
-            return streamedMap;
+          const restMap = await this.translateBatch(remaining, pageTitle, {
+            ...opts,
+            _missingRetryDepth: (opts._missingRetryDepth || 0) + 1,
+          });
+          for (const [k, v] of restMap.entries()) {
+            streamedMap.set(k, v);
           }
+          return streamedMap;
         }
         if (isSlowOrTimeout && attemptedPairs.size < totalPairs && typeof onStatus === 'function') {
           onStatus(`${modelId} slow — switching model...`);

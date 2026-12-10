@@ -818,7 +818,7 @@ describe('Scheduler & TranslationClient', () => {
       seen.push(modelId);
 
       if (modelId === 'gemini-3.5-flash-lite') {
-        assert.equal(opts.timeout, 25000);
+        assert.equal(opts.timeout, 45000);
         opts.onload({
           status: 503,
           responseText: JSON.stringify({ error: { message: 'High demand.' } }),

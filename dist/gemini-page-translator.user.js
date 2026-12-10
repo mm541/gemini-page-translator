@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.7.11
+// @version      1.7.12
 // @description  Whole-page structure-preserving translator powered by Gemini (Flash-Lite Duo 3.5 & 3.1, 3.8 Flash, 4 Hydrogen) & NVIDIA NIM (Nemotron 3.5 Super/Bolt Duo, 3 Ultra 550B) with multi-key rotation and mobile Liquid Glass UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -1607,6 +1607,8 @@ ${userPayloadText}` : userPayloadText
       let streamAccumulatedText = "";
       let latestStatus = 0;
       let latestHeaders = "";
+      let onloadFired = false;
+      let lastOnloadRes = null;
       const timeoutMs = opts.timeout || 6e4;
       const cancelActiveReader = () => {
         if (activeReader && typeof activeReader.cancel === "function") {
@@ -1637,7 +1639,7 @@ ${userPayloadText}` : userPayloadText
       };
       const resetWatchdog = (ms) => {
         if (settled) return;
-        const waitMs = typeof ms === "number" ? ms : streamOffset > 0 ? Math.min(timeoutMs, 3e4) + 1500 : timeoutMs + 1500;
+        const waitMs = typeof ms === "number" ? ms : streamOffset > 0 ? Math.min(timeoutMs, 6e4) + 1500 : timeoutMs + 1500;
         if (watchdogTimer) clearTimeout(watchdogTimer);
         watchdogTimer = setTimeout(() => {
           if (settled) return;
@@ -1693,6 +1695,32 @@ ${userPayloadText}` : userPayloadText
         }
         settleReject(err);
       };
+      const armEofTimer = () => {
+        if (!onloadFired || !streamReaderActive || settled || aborted) return;
+        if (eofTimer) clearTimeout(eofTimer);
+        const sawDoneMarker = /data:\s*\[DONE\]/.test(streamAccumulatedText);
+        const graceMs = typeof opts.streamEofGraceMs === "number" ? opts.streamEofGraceMs : sawDoneMarker ? 2e3 : Math.min(timeoutMs, 45e3);
+        eofTimer = setTimeout(() => {
+          eofTimer = null;
+          if (settled || aborted) return;
+          cancelActiveReader();
+          const res = lastOnloadRes;
+          const finalStatus = latestStatus || res && res.status || 0;
+          const finalText = streamAccumulatedText || (res && typeof res.responseText === "string" ? res.responseText : "");
+          if (allowPlainRetry && !finalText && finalStatus >= 200 && finalStatus < 300) {
+            fallbackToPlainGm();
+            return;
+          }
+          if (finalText && streamOffset === 0 && finalStatus >= 200 && finalStatus < 300) {
+            emitDeltaFromText(finalText);
+          }
+          settleResolve({
+            status: finalStatus,
+            responseText: finalText,
+            responseHeaders: latestHeaders || res && res.responseHeaders || ""
+          });
+        }, graceMs);
+      };
       const tryStartStreamReader = (res, isLoad) => {
         if (res && res.status) latestStatus = res.status;
         if (res && res.responseHeaders) latestHeaders = res.responseHeaders;
@@ -1703,7 +1731,7 @@ ${userPayloadText}` : userPayloadText
         streamReaderActive = true;
         activeReader = reader;
         if (allowPlainRetry) {
-          const startWaitMs = Math.min(opts.streamStartTimeoutMs || 12e3, timeoutMs);
+          const startWaitMs = Math.min(opts.streamStartTimeoutMs || 3e4, timeoutMs);
           streamStartTimer = setTimeout(() => {
             streamStartTimer = null;
             if (!settled && !aborted && streamAccumulatedText.length === 0) {
@@ -1723,7 +1751,10 @@ ${userPayloadText}` : userPayloadText
                 clearTimeout(streamStartTimer);
                 streamStartTimer = null;
               }
-              resetWatchdog(Math.min(timeoutMs, 3e4) + 1500);
+              resetWatchdog(Math.min(timeoutMs, 6e4) + 1500);
+              if (onloadFired) {
+                armEofTimer();
+              }
               const delta = typeof value === "string" ? value : value ? decoder ? decoder.decode(value, { stream: true }) : String(value) : "";
               if (delta) {
                 streamAccumulatedText += delta;
@@ -1828,30 +1859,12 @@ ${userPayloadText}` : userPayloadText
           }
         },
         onload: (res) => {
+          onloadFired = true;
+          lastOnloadRes = res;
           if (res && res.status) latestStatus = res.status;
           if (res && res.responseHeaders) latestHeaders = res.responseHeaders;
           if (streamReaderActive) {
-            if (!eofTimer && !settled && !aborted) {
-              eofTimer = setTimeout(() => {
-                eofTimer = null;
-                if (settled || aborted) return;
-                cancelActiveReader();
-                const finalStatus = latestStatus || res && res.status || 0;
-                const finalText = streamAccumulatedText || (res && typeof res.responseText === "string" ? res.responseText : "");
-                if (allowPlainRetry && !finalText && finalStatus >= 200 && finalStatus < 300) {
-                  fallbackToPlainGm();
-                  return;
-                }
-                if (finalText && streamOffset === 0 && finalStatus >= 200 && finalStatus < 300) {
-                  emitDeltaFromText(finalText);
-                }
-                settleResolve({
-                  status: finalStatus,
-                  responseText: finalText,
-                  responseHeaders: latestHeaders || res && res.responseHeaders || ""
-                });
-              }, opts.streamEofGraceMs || 2500);
-            }
+            armEofTimer();
             return;
           }
           if (tryStartStreamReader(res, true)) return;
@@ -2252,7 +2265,7 @@ ${userPayloadText}` : userPayloadText
           (cfg.apiKeys.length || 1) * this.configStore.getActiveModelChain().length
         );
         const hasFallback = attemptedPairs.size + 1 < totalPairs;
-        const requestTimeoutMs = providerId === "nvidia-nim" ? Math.max(hasFallback ? 45e3 : 75e3, Math.min(12e4, wireItems.length * 1e3)) : hasFallback ? 25e3 : 45e3;
+        const requestTimeoutMs = providerId === "nvidia-nim" ? Math.max(hasFallback ? 6e4 : 9e4, Math.min(18e4, wireItems.length * 1200)) : Math.max(hasFallback ? 45e3 : 65e3, Math.min(12e4, wireItems.length * 600));
         const useStream = Boolean(
           typeof onItem === "function" && typeof provider.parseStreamChunk === "function" && opts.stream !== false
         );
@@ -2341,7 +2354,10 @@ ${userPayloadText}` : userPayloadText
               this.scheduler.releaseSlot(pairKey);
               const remaining = items.filter((it) => !streamedMap.has(it.id));
               if (remaining.length === 0) return streamedMap;
-              const restMap = await this.translateBatch(remaining, pageTitle, opts);
+              const restMap = await this.translateBatch(remaining, pageTitle, {
+                ...opts,
+                _missingRetryDepth: (opts._missingRetryDepth || 0) + 1
+              });
               for (const [k, v] of restMap.entries()) {
                 streamedMap.set(k, v);
               }
@@ -2364,11 +2380,13 @@ ${userPayloadText}` : userPayloadText
                 return /* @__PURE__ */ new Map();
               }
               const cleanedFull = streamFullText.replace(/<think>[\s\S]*?<\/think>/gi, "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+              let fullJsonValid = false;
               if (cleanedFull) {
                 try {
                   const parsedFull = JSON.parse(cleanedFull);
                   const fullList = Array.isArray(parsedFull && parsedFull.translations) ? parsedFull.translations : Array.isArray(parsedFull) ? parsedFull : null;
                   if (fullList) {
+                    fullJsonValid = true;
                     const mapped = this._mapResponseItems(fullList, origIds);
                     for (const [k, v] of mapped.entries()) {
                       if (!streamedMap.has(k)) {
@@ -2388,7 +2406,8 @@ ${userPayloadText}` : userPayloadText
               if (streamedMap.size === 0 && items.length > 1) {
                 return await splitAndRetry(!streamSafetyErr);
               }
-              if (streamedMap.size > 0 && streamedMap.size < items.length && (streamFinishReason === "MAX_TOKENS" || streamSafetyErr)) {
+              const missingRetryDepth = opts._missingRetryDepth || 0;
+              if (streamedMap.size > 0 && streamedMap.size < items.length && missingRetryDepth < 3 && (streamFinishReason === "MAX_TOKENS" || streamSafetyErr || !fullJsonValid || missingRetryDepth < 2)) {
                 return await finishRemaining(!streamSafetyErr);
               }
               finalMap = streamedMap;
@@ -2504,15 +2523,14 @@ ${userPayloadText}` : userPayloadText
           if (streamedMap.size > 0 && streamedMap.size < items.length) {
             this.scheduler.releaseSlot(pairKey);
             const remaining = items.filter((it) => !streamedMap.has(it.id));
-            try {
-              const restMap = await this.translateBatch(remaining, pageTitle, opts);
-              for (const [k, v] of restMap.entries()) {
-                streamedMap.set(k, v);
-              }
-              return streamedMap;
-            } catch (_) {
-              return streamedMap;
+            const restMap = await this.translateBatch(remaining, pageTitle, {
+              ...opts,
+              _missingRetryDepth: (opts._missingRetryDepth || 0) + 1
+            });
+            for (const [k, v] of restMap.entries()) {
+              streamedMap.set(k, v);
             }
+            return streamedMap;
           }
           if (isSlowOrTimeout && attemptedPairs.size < totalPairs && typeof onStatus === "function") {
             onStatus(`${modelId} slow — switching model...`);

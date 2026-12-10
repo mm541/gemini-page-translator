@@ -181,6 +181,8 @@ export async function gmRequestPromise(opts) {
       let streamAccumulatedText = '';
       let latestStatus = 0;
       let latestHeaders = '';
+      let onloadFired = false;
+      let lastOnloadRes = null;
 
       const timeoutMs = opts.timeout || 60000;
 
@@ -219,7 +221,7 @@ export async function gmRequestPromise(opts) {
           typeof ms === 'number'
             ? ms
             : streamOffset > 0
-              ? Math.min(timeoutMs, 30000) + 1500
+              ? Math.min(timeoutMs, 60000) + 1500
               : timeoutMs + 1500;
         if (watchdogTimer) clearTimeout(watchdogTimer);
         watchdogTimer = setTimeout(() => {
@@ -284,6 +286,45 @@ export async function gmRequestPromise(opts) {
         settleReject(err);
       };
 
+      const armEofTimer = () => {
+        if (!onloadFired || !streamReaderActive || settled || aborted) return;
+        if (eofTimer) clearTimeout(eofTimer);
+        const sawDoneMarker = /data:\s*\[DONE\]/.test(streamAccumulatedText);
+        const graceMs =
+          typeof opts.streamEofGraceMs === 'number'
+            ? opts.streamEofGraceMs
+            : sawDoneMarker
+              ? 2000
+              : Math.min(timeoutMs, 45000);
+        eofTimer = setTimeout(() => {
+          eofTimer = null;
+          if (settled || aborted) return;
+          cancelActiveReader();
+          const res = lastOnloadRes;
+          const finalStatus = latestStatus || (res && res.status) || 0;
+          const finalText =
+            streamAccumulatedText ||
+            (res && typeof res.responseText === 'string' ? res.responseText : '');
+          if (allowPlainRetry && !finalText && finalStatus >= 200 && finalStatus < 300) {
+            fallbackToPlainGm();
+            return;
+          }
+          if (
+            finalText &&
+            streamOffset === 0 &&
+            finalStatus >= 200 &&
+            finalStatus < 300
+          ) {
+            emitDeltaFromText(finalText);
+          }
+          settleResolve({
+            status: finalStatus,
+            responseText: finalText,
+            responseHeaders: latestHeaders || (res && res.responseHeaders) || '',
+          });
+        }, graceMs);
+      };
+
       const tryStartStreamReader = (res, isLoad) => {
         if (res && res.status) latestStatus = res.status;
         if (res && res.responseHeaders) latestHeaders = res.responseHeaders;
@@ -302,7 +343,7 @@ export async function gmRequestPromise(opts) {
         activeReader = reader;
 
         if (allowPlainRetry) {
-          const startWaitMs = Math.min(opts.streamStartTimeoutMs || 12000, timeoutMs);
+          const startWaitMs = Math.min(opts.streamStartTimeoutMs || 30000, timeoutMs);
           streamStartTimer = setTimeout(() => {
             streamStartTimer = null;
             if (!settled && !aborted && streamAccumulatedText.length === 0) {
@@ -323,7 +364,10 @@ export async function gmRequestPromise(opts) {
                 clearTimeout(streamStartTimer);
                 streamStartTimer = null;
               }
-              resetWatchdog(Math.min(timeoutMs, 30000) + 1500);
+              resetWatchdog(Math.min(timeoutMs, 60000) + 1500);
+              if (onloadFired) {
+                armEofTimer();
+              }
               const delta =
                 typeof value === 'string'
                   ? value
@@ -440,38 +484,13 @@ export async function gmRequestPromise(opts) {
           }
         },
         onload: (res) => {
+          onloadFired = true;
+          lastOnloadRes = res;
           if (res && res.status) latestStatus = res.status;
           if (res && res.responseHeaders) latestHeaders = res.responseHeaders;
 
           if (streamReaderActive) {
-            if (!eofTimer && !settled && !aborted) {
-              eofTimer = setTimeout(() => {
-                eofTimer = null;
-                if (settled || aborted) return;
-                cancelActiveReader();
-                const finalStatus = latestStatus || (res && res.status) || 0;
-                const finalText =
-                  streamAccumulatedText ||
-                  (res && typeof res.responseText === 'string' ? res.responseText : '');
-                if (allowPlainRetry && !finalText && finalStatus >= 200 && finalStatus < 300) {
-                  fallbackToPlainGm();
-                  return;
-                }
-                if (
-                  finalText &&
-                  streamOffset === 0 &&
-                  finalStatus >= 200 &&
-                  finalStatus < 300
-                ) {
-                  emitDeltaFromText(finalText);
-                }
-                settleResolve({
-                  status: finalStatus,
-                  responseText: finalText,
-                  responseHeaders: latestHeaders || (res && res.responseHeaders) || '',
-                });
-              }, opts.streamEofGraceMs || 2500);
-            }
+            armEofTimer();
             return;
           }
 
