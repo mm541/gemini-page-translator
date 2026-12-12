@@ -11,8 +11,8 @@ export const PILL_CSS = `
     padding: 4px;
     border-radius: 999px;
     background: var(--lg-top-sheen), var(--lg-pill-bg);
-    backdrop-filter: blur(44px) saturate(200%);
-    -webkit-backdrop-filter: blur(44px) saturate(200%);
+    backdrop-filter: blur(44px) saturate(180%);
+    -webkit-backdrop-filter: blur(44px) saturate(180%);
     border: none;
     box-shadow: var(--lg-shadow-pill);
     color: var(--lg-text);
@@ -169,16 +169,16 @@ export const PILL_CSS = `
   }
   .gpt-dot.translating {
     background: var(--lg-accent);
-    box-shadow: 0 0 8px var(--lg-accent);
+    box-shadow: 0 0 8px rgba(255, 255, 255, 0.45);
     animation: gpt-pulse 1.15s infinite ease-in-out;
   }
   .gpt-dot.translated {
     background: var(--lg-ok);
-    box-shadow: 0 0 7px rgba(48, 209, 88, 0.45);
+    box-shadow: 0 0 7px rgba(52, 211, 153, 0.42);
   }
   .gpt-dot.original {
     background: var(--lg-warn);
-    box-shadow: 0 0 7px rgba(255, 214, 10, 0.42);
+    box-shadow: 0 0 7px rgba(251, 191, 36, 0.40);
   }
 
   .gpt-pill-progress {
