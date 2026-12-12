@@ -1,13 +1,49 @@
 export const CONTROLS_CSS = `
   /* Elevated Liquid Glass Hero Action Card */
   .gpt-hero-card {
+    position: relative;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
     gap: 11px;
-    padding: 14px;
+    padding: 14px 14px 15px;
     border-radius: 22px;
     background: var(--lg-hero-bg);
     box-shadow: var(--lg-card-shadow);
+  }
+  .gpt-hero-progress {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 0;
+    height: 2.5px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06);
+    opacity: 0;
+    pointer-events: none;
+    overflow: hidden;
+    transition: opacity 0.2s ease;
+  }
+  .gpt-hero-card.translating .gpt-hero-progress {
+    opacity: 1;
+  }
+  .gpt-hero-progress-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: var(--lg-accent);
+    box-shadow: 0 0 8px var(--lg-accent-glow);
+    transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .gpt-hero-progress-fill.indeterminate {
+    width: 42%;
+    animation: gpt-progress-sweep 1.25s infinite ease-in-out;
+  }
+  .gpt-hero-btn-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
   }
   .gpt-hero-status {
     display: flex;
@@ -79,9 +115,9 @@ export const CONTROLS_CSS = `
     background: var(--lg-control);
     box-shadow: var(--lg-control-shadow);
     color: var(--lg-text);
-    border-radius: 15px;
-    padding: 10px 6px;
-    min-height: 58px;
+    border-radius: 16px;
+    padding: 8px 6px;
+    min-height: 52px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -99,13 +135,14 @@ export const CONTROLS_CSS = `
     transform: scale(0.96);
   }
   .gpt-util-icon {
-    width: 24px;
-    height: 24px;
+    width: 26px;
+    height: 26px;
     border-radius: 999px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     background: var(--lg-well);
+    box-shadow: inset 0 0 0 0.5px var(--lg-hairline);
     color: var(--lg-muted);
     transition: color 0.18s ease, background 0.18s ease;
   }
@@ -213,6 +250,11 @@ export const CONTROLS_CSS = `
     font-weight: 500;
     color: var(--lg-text);
   }
+  .gpt-field-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
   .gpt-chain-pill {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     font-size: 11px;
@@ -255,9 +297,9 @@ export const CONTROLS_CSS = `
     box-shadow: var(--lg-control-shadow);
     color: var(--lg-text);
     border: 1px solid transparent;
-    border-radius: 999px;
+    border-radius: 12px;
     min-height: 36px;
-    padding: 7px 11px 7px 14px;
+    padding: 6px 10px 6px 13px;
     font: inherit;
     font-size: 13px;
     font-weight: 500;
@@ -269,10 +311,13 @@ export const CONTROLS_CSS = `
     outline: none;
     text-align: left;
     min-width: 0;
-    transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease, transform 0.14s ease;
   }
   .gpt-select-trigger:hover {
     background: var(--lg-control-hover);
+  }
+  .gpt-select-trigger:active {
+    transform: scale(0.985);
   }
   .gpt-select-trigger.open,
   .gpt-select-trigger:focus-visible {
@@ -292,10 +337,10 @@ export const CONTROLS_CSS = `
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), color 0.18s ease;
+    transition: color 0.18s ease;
   }
+  .gpt-select-trigger:hover .gpt-select-chevron,
   .gpt-select-trigger.open .gpt-select-chevron {
-    transform: rotate(180deg);
     color: var(--lg-accent);
   }
 
@@ -312,13 +357,16 @@ export const CONTROLS_CSS = `
     flex-direction: column;
     overflow: hidden;
     background: var(--lg-top-sheen), var(--lg-surface-elevated);
-    backdrop-filter: blur(48px) saturate(210%);
-    -webkit-backdrop-filter: blur(48px) saturate(210%);
-    border-radius: 20px;
-    box-shadow: 0 28px 72px rgba(0, 0, 0, 0.58), 0 6px 20px rgba(0, 0, 0, 0.32);
+    backdrop-filter: blur(56px) saturate(200%);
+    -webkit-backdrop-filter: blur(56px) saturate(200%);
+    border-radius: 18px;
+    box-shadow: 0 26px 70px rgba(0, 0, 0, 0.64), 0 6px 20px rgba(0, 0, 0, 0.34);
     color: var(--lg-text);
     animation: gpt-pop-in 0.2s cubic-bezier(0.22, 1, 0.36, 1);
     transform-origin: top center;
+  }
+  .gpt-picker-menu.flip-up {
+    transform-origin: bottom center;
   }
   .gpt-picker-menu.dragging {
     transition: none;
@@ -341,6 +389,50 @@ export const CONTROLS_CSS = `
   .gpt-picker-head {
     display: none;
   }
+  .gpt-picker-search-wrap {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 8px 8px 2px;
+    padding: 0 10px;
+    min-height: 34px;
+    border-radius: 11px;
+    background: var(--lg-well);
+    box-shadow: var(--lg-well-shadow);
+    color: var(--lg-muted);
+    flex-shrink: 0;
+    border: 1px solid transparent;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  }
+  .gpt-picker-search-wrap:focus-within {
+    border-color: var(--lg-accent);
+    box-shadow: 0 0 0 2.5px var(--lg-accent-glow);
+    color: var(--lg-accent);
+  }
+  .gpt-picker-search {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--lg-text);
+    font: inherit;
+    font-size: 13px;
+    width: 100%;
+    outline: none;
+    padding: 5px 0;
+    min-width: 0;
+  }
+  .gpt-picker-search::placeholder {
+    color: var(--lg-muted);
+    opacity: 0.78;
+  }
+  .gpt-picker-empty {
+    padding: 16px 12px;
+    font-size: 12.5px;
+    color: var(--lg-muted);
+    text-align: center;
+  }
   .gpt-picker-list {
     position: relative;
     z-index: 1;
@@ -349,10 +441,10 @@ export const CONTROLS_CSS = `
     overflow-y: auto;
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
-    padding: 8px;
+    padding: 6px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
     scrollbar-width: thin;
     scrollbar-color: var(--lg-hairline) transparent;
   }
@@ -369,24 +461,29 @@ export const CONTROLS_CSS = `
   .gpt-picker-group {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 3px;
     flex-shrink: 0;
   }
+  .gpt-picker-group + .gpt-picker-group:not([hidden]) {
+    border-top: 1px solid var(--lg-hairline);
+    padding-top: 6px;
+  }
   .gpt-picker-group-label {
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 700;
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--lg-muted);
-    padding: 2px 6px;
+    padding: 2px 8px;
   }
   .gpt-picker-group-card {
-    background: var(--lg-card);
-    box-shadow: var(--lg-card-shadow);
-    border-radius: 14px;
-    overflow: hidden;
+    background: transparent;
+    box-shadow: none;
+    border-radius: 0;
+    overflow: visible;
     display: flex;
     flex-direction: column;
+    gap: 2px;
     flex-shrink: 0;
   }
   .gpt-picker-option {
@@ -397,8 +494,9 @@ export const CONTROLS_CSS = `
     font: inherit;
     font-size: 13px;
     font-weight: 500;
-    padding: 9px 11px;
-    min-height: 38px;
+    padding: 8px 10px;
+    min-height: 36px;
+    border-radius: 10px;
     width: 100%;
     display: flex;
     align-items: center;
@@ -407,17 +505,18 @@ export const CONTROLS_CSS = `
     text-align: left;
     flex-shrink: 0;
     cursor: pointer;
-    transition: background 0.14s ease, color 0.14s ease;
-  }
-  .gpt-picker-option + .gpt-picker-option {
-    border-top: 1px solid var(--lg-hairline);
+    transition: background 0.14s ease, color 0.14s ease, transform 0.12s ease;
   }
   .gpt-picker-option:hover,
   .gpt-picker-option.focused {
-    background: var(--lg-card-hover);
+    background: var(--lg-control-hover);
+  }
+  .gpt-picker-option:active {
+    transform: scale(0.985);
   }
   .gpt-picker-option.selected {
-    background: rgba(41, 151, 255, 0.16);
+    background: var(--lg-accent-soft);
+    box-shadow: inset 0 0 0 0.5px var(--lg-accent-border);
     color: var(--lg-text);
     font-weight: 600;
   }
@@ -446,15 +545,15 @@ export const CONTROLS_CSS = `
   }
   .gpt-picker-option.selected .gpt-picker-opt-meta {
     color: var(--lg-accent);
-    background: rgba(41, 151, 255, 0.16);
-    box-shadow: inset 0 0 0 0.5px rgba(41, 151, 255, 0.28);
+    background: var(--lg-accent-soft);
+    box-shadow: inset 0 0 0 0.5px var(--lg-accent-border);
   }
   .gpt-picker-opt-check {
-    width: 20px;
-    height: 20px;
+    width: 16px;
+    height: 16px;
     border-radius: 999px;
-    background: var(--lg-accent-bg);
-    color: #ffffff;
+    background: transparent;
+    color: var(--lg-accent);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -462,7 +561,6 @@ export const CONTROLS_CSS = `
     transform: scale(0.75);
     transition: opacity 0.14s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
     flex-shrink: 0;
-    box-shadow: 0 2px 8px var(--lg-accent-glow);
   }
   .gpt-picker-option.selected .gpt-picker-opt-check {
     opacity: 1;
@@ -535,16 +633,30 @@ export const CONTROLS_CSS = `
       justify-content: center;
       cursor: pointer;
     }
+    .gpt-picker-search-wrap {
+      margin: 10px 12px 2px;
+      min-height: 38px;
+      border-radius: 13px;
+    }
     .gpt-picker-list {
       padding: 10px 12px 14px;
       gap: 10px;
     }
+    .gpt-picker-group + .gpt-picker-group:not([hidden]) {
+      border-top: 0;
+      padding-top: 0;
+    }
     .gpt-picker-group-card {
+      background: var(--lg-card);
+      box-shadow: var(--lg-card-shadow);
       border-radius: 16px;
+      padding: 4px;
+      gap: 2px;
     }
     .gpt-picker-option {
-      min-height: 46px;
-      padding: 11px 13px;
+      min-height: 44px;
+      border-radius: 12px;
+      padding: 10px 12px;
       font-size: 14.5px;
     }
   }
@@ -625,19 +737,43 @@ export const CONTROLS_CSS = `
   .gpt-btn.primary {
     background: var(--lg-accent-bg);
     color: #ffffff;
-    box-shadow: 0 8px 24px var(--lg-accent-glow), inset 0 0.5px 0 rgba(255, 255, 255, 0.40);
+    box-shadow: 0 6px 20px -2px var(--lg-accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
   }
   .gpt-btn.primary:hover {
     background: var(--lg-accent-hover);
+    transform: translateY(-1px);
+  }
+  .gpt-btn.primary:active {
+    transform: scale(0.98);
   }
   .gpt-btn.primary.hero {
     width: 100%;
     flex: none;
     min-height: 46px;
-    border-radius: 15px;
+    border-radius: 999px;
     font-size: 14.5px;
     font-weight: 600;
-    letter-spacing: -0.012em;
+    letter-spacing: -0.015em;
+    gap: 8px;
+  }
+  .gpt-btn.primary.hero[data-state="translating"] {
+    background: linear-gradient(180deg, rgba(255, 69, 58, 0.24) 0%, rgba(255, 69, 58, 0.15) 100%);
+    color: var(--lg-err);
+    box-shadow: inset 0 0 0 1px rgba(255, 69, 58, 0.42), 0 4px 16px rgba(255, 69, 58, 0.16);
+  }
+  .gpt-btn.primary.hero[data-state="translating"]:hover {
+    background: linear-gradient(180deg, rgba(255, 69, 58, 0.30) 0%, rgba(255, 69, 58, 0.20) 100%);
+  }
+  .gpt-btn.primary.hero[data-state="translated"] {
+    background: var(--lg-control);
+    color: var(--lg-text);
+    box-shadow: var(--lg-control-shadow);
+  }
+  .gpt-btn.primary.hero[data-state="translated"]:hover {
+    background: var(--lg-control-hover);
+  }
+  .gpt-btn.primary.hero[data-state="translated"] .gpt-hero-btn-icon {
+    color: var(--lg-ok);
   }
   .gpt-btn.danger {
     background: rgba(255, 69, 58, 0.14);
@@ -745,8 +881,9 @@ export const CONTROLS_CSS = `
     appearance: none;
     border: 0;
     background: var(--lg-control);
-    box-shadow: var(--lg-control-shadow);
+    box-shadow: inset 0 0 0 0.5px var(--lg-hairline);
     color: var(--lg-muted);
+    min-height: 33px;
     padding: 7px 6px;
     border-radius: 11px;
     font: inherit;
@@ -769,7 +906,7 @@ export const CONTROLS_CSS = `
   .gpt-chip.active {
     background: var(--lg-accent-bg);
     color: #ffffff;
-    box-shadow: 0 4px 12px var(--lg-accent-glow), inset 0 0.5px 0 rgba(255, 255, 255, 0.34);
+    box-shadow: 0 4px 12px var(--lg-accent-glow), inset 0 0.5px 0 rgba(255, 255, 255, 0.28);
   }
 
   /* Custom Liquid Glass Pill Switch */
@@ -809,8 +946,8 @@ export const CONTROLS_CSS = `
     pointer-events: none;
   }
   .gpt-toggle-track {
-    width: 46px;
-    height: 27px;
+    width: 44px;
+    height: 26px;
     border-radius: 999px;
     background: var(--lg-well);
     box-shadow: var(--lg-well-shadow);
@@ -820,22 +957,28 @@ export const CONTROLS_CSS = `
     transition: background 0.24s ease;
   }
   .gpt-toggle-thumb {
-    width: 23px;
-    height: 23px;
+    width: 22px;
+    height: 22px;
     border-radius: 50%;
     position: absolute;
     top: 2px;
     left: 2px;
     background: linear-gradient(180deg, #ffffff 0%, #eaeaf2 100%);
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 0.5px 0 rgba(255, 255, 255, 0.9);
-    transition: transform 0.26s cubic-bezier(0.22, 1.15, 0.36, 1);
+    transition: transform 0.26s cubic-bezier(0.22, 1.15, 0.36, 1), width 0.18s ease;
+  }
+  .gpt-switch:active .gpt-toggle-thumb {
+    width: 25px;
   }
   .gpt-switch-input:checked + .gpt-toggle-track {
     background: var(--lg-accent-bg);
-    box-shadow: 0 2px 10px var(--lg-accent-glow), inset 0 0.5px 0 rgba(255, 255, 255, 0.28);
+    box-shadow: 0 2px 10px var(--lg-accent-glow), inset 0 0.5px 0 rgba(255, 255, 255, 0.24);
   }
   .gpt-switch-input:checked + .gpt-toggle-track .gpt-toggle-thumb {
-    transform: translateX(19px);
+    transform: translateX(18px);
+  }
+  .gpt-switch:active .gpt-switch-input:checked + .gpt-toggle-track .gpt-toggle-thumb {
+    transform: translateX(15px);
   }
   .gpt-switch-input:focus-visible + .gpt-toggle-track {
     box-shadow: 0 0 0 2px var(--lg-accent);
@@ -997,6 +1140,7 @@ export const CONTROLS_CSS = `
     .gpt-toggle-track,
     .gpt-toggle-thumb,
     .gpt-pill-progress-fill,
+    .gpt-hero-progress-fill,
     .gpt-quota-fill,
     .gpt-panel.active {
       transition: none !important;

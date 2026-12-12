@@ -25,7 +25,7 @@ export function wrapSelect(selectEl, { title = 'Select' } = {}) {
   const chev = document.createElement('span');
   chev.className = 'gpt-select-chevron';
   chev.setAttribute('aria-hidden', 'true');
-  chev.appendChild(createSvgIcon('chevronDown', 14));
+  chev.appendChild(createSvgIcon('chevronsUpDown', 13));
 
   trigger.append(valSpan, chev);
 

@@ -65,6 +65,29 @@ export const SVG_SPECS = {
     strokeWidth: '2',
     nodes: [['path', { d: 'M6 9l6 6 6-6' }]],
   },
+  chevronsUpDown: {
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: '1.9',
+    nodes: [
+      ['path', { d: 'M8 9l4-4 4 4' }],
+      ['path', { d: 'M8 15l4 4 4-4' }],
+    ],
+  },
+  search: {
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: '1.9',
+    nodes: [
+      ['circle', { cx: '11', cy: '11', r: '6.5' }],
+      ['path', { d: 'M16 16l4 4' }],
+    ],
+  },
+  stop: {
+    fill: 'currentColor',
+    stroke: 'none',
+    nodes: [['rect', { x: '6', y: '6', width: '12', height: '12', rx: '2.5' }]],
+  },
   arrowUp: {
     fill: 'none',
     stroke: 'currentColor',

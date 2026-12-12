@@ -210,16 +210,20 @@ export function createKeysPanel(ctx) {
   });
   oaiBtns.append(saveOaiBtn, fetchOaiModelsBtn);
 
+  const makeFieldStack = (labelEl, inputEl) => {
+    const stack = document.createElement('div');
+    stack.className = 'gpt-field-stack';
+    stack.append(labelEl, inputEl);
+    return stack;
+  };
+
   const oaiGroup = createGlassGroup(
     'OpenAI-Compatible Endpoint',
     [
       oaiPresetRow,
-      oaiBaseLabel,
-      oaiBaseInput,
-      oaiModelLabel,
-      oaiModelInput,
-      oaiKeyLabel,
-      oaiKeyInput,
+      makeFieldStack(oaiBaseLabel, oaiBaseInput),
+      makeFieldStack(oaiModelLabel, oaiModelInput),
+      makeFieldStack(oaiKeyLabel, oaiKeyInput),
       oaiBtns,
     ],
     { icon: 'globe' }

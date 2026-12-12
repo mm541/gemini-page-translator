@@ -135,8 +135,8 @@ export const DRAWER_CSS = `
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: linear-gradient(145deg, rgba(41, 151, 255, 0.22), rgba(41, 151, 255, 0.06));
-    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.24), inset 0 0 0 0.5px rgba(41, 151, 255, 0.25);
+    background: linear-gradient(155deg, rgba(59, 158, 255, 0.24), rgba(59, 158, 255, 0.08));
+    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.26), inset 0 0 0 0.5px rgba(59, 158, 255, 0.28), 0 2px 8px rgba(13, 110, 242, 0.16);
     color: var(--lg-accent);
   }
   .gpt-title-stack {
@@ -156,7 +156,7 @@ export const DRAWER_CSS = `
   .gpt-status-chip {
     appearance: none;
     border: 0;
-    background: var(--lg-well);
+    background: var(--lg-control);
     box-shadow: inset 0 0 0 0.5px var(--lg-hairline);
     color: var(--lg-muted);
     font: inherit;
@@ -263,8 +263,8 @@ export const DRAWER_CSS = `
     padding: 14px 16px 22px;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 14px), transparent 100%);
-    mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 14px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 8px, #000 calc(100% - 12px), transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 8px, #000 calc(100% - 12px), transparent 100%);
     scrollbar-width: thin;
     scrollbar-color: var(--lg-hairline) transparent;
     display: flex;

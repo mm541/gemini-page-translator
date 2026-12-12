@@ -122,14 +122,18 @@ export function openGlassPicker({ selectEl, triggerEl, title = 'Select', onSelec
     return btn;
   };
 
+  const groupEntries = [];
   let looseCard = null;
   const flushLooseOption = (opt) => {
     if (!looseCard) {
       looseCard = document.createElement('div');
       looseCard.className = 'gpt-picker-group-card';
       listEl.appendChild(looseCard);
+      groupEntries.push({ wrap: looseCard, options: [] });
     }
-    looseCard.appendChild(buildOptionBtn(opt));
+    const btn = buildOptionBtn(opt);
+    looseCard.appendChild(btn);
+    groupEntries[groupEntries.length - 1].options.push(btn);
   };
 
   for (const child of Array.from(selectEl.children || [])) {
@@ -146,19 +150,47 @@ export function openGlassPicker({ selectEl, triggerEl, title = 'Select', onSelec
       }
       const groupCard = document.createElement('div');
       groupCard.className = 'gpt-picker-group-card';
+      const grpBtns = [];
       for (const opt of Array.from(child.children || [])) {
         if ((opt.tagName || '').toUpperCase() === 'OPTION') {
-          groupCard.appendChild(buildOptionBtn(opt));
+          const btn = buildOptionBtn(opt);
+          groupCard.appendChild(btn);
+          grpBtns.push(btn);
         }
       }
       groupWrap.appendChild(groupCard);
       listEl.appendChild(groupWrap);
+      groupEntries.push({ wrap: groupWrap, options: grpBtns });
     } else if (tag === 'OPTION') {
       flushLooseOption(child);
     }
   }
 
-  menu.append(grabber, head, listEl);
+  let searchInput = null;
+  let searchWrap = null;
+  const emptyEl = document.createElement('div');
+  emptyEl.className = 'gpt-picker-empty';
+  emptyEl.textContent = 'No matching options';
+  emptyEl.hidden = true;
+  listEl.appendChild(emptyEl);
+
+  if (optionBtns.length >= 10) {
+    searchWrap = document.createElement('div');
+    searchWrap.className = 'gpt-picker-search-wrap';
+    searchWrap.appendChild(createSvgIcon('search', 14));
+    searchInput = document.createElement('input');
+    searchInput.type = 'text';
+    searchInput.className = 'gpt-picker-search';
+    searchInput.placeholder = 'Filter...';
+    searchInput.setAttribute('aria-label', 'Filter options');
+    searchWrap.appendChild(searchInput);
+  }
+
+  menu.append(grabber, head);
+  if (searchWrap) {
+    menu.appendChild(searchWrap);
+  }
+  menu.appendChild(listEl);
   backdrop.appendChild(menu);
 
   backdrop.addEventListener('click', (e) => {
@@ -217,6 +249,7 @@ export function openGlassPicker({ selectEl, triggerEl, title = 'Select', onSelec
     const vw = window.innerWidth || 1024;
     const vh = window.innerHeight || 768;
     if (vw <= 640) {
+      menu.classList.remove('flip-up');
       menu.style.left = '';
       menu.style.top = '';
       menu.style.bottom = '';
@@ -237,11 +270,13 @@ export function openGlassPicker({ selectEl, triggerEl, title = 'Select', onSelec
 
     const spaceBelow = Math.max(140, vh - rect.bottom - 14);
     const spaceAbove = Math.max(140, rect.top - 14);
+    const flippedUp = spaceBelow < 220 && spaceAbove > spaceBelow;
+    menu.classList.toggle('flip-up', flippedUp);
 
     menu.style.width = `${Math.round(menuWidth)}px`;
     menu.style.left = `${Math.round(left)}px`;
 
-    if (spaceBelow < 220 && spaceAbove > spaceBelow) {
+    if (flippedUp) {
       menu.style.top = 'auto';
       menu.style.bottom = `${Math.round(vh - rect.top + 6)}px`;
       menu.style.maxHeight = `${Math.min(360, Math.round(spaceAbove))}px`;
@@ -252,19 +287,48 @@ export function openGlassPicker({ selectEl, triggerEl, title = 'Select', onSelec
     }
   };
 
-  let focusedIndex = selectedBtn ? optionBtns.indexOf(selectedBtn) : 0;
-  const setFocused = (nextIdx) => {
-    if (optionBtns.length === 0) return;
-    const len = optionBtns.length;
-    focusedIndex = ((nextIdx % len) + len) % len;
-    for (let i = 0; i < len; i++) {
-      optionBtns[i].classList.toggle('focused', i === focusedIndex);
+  const getVisibleOptions = () => optionBtns.filter((b) => !b.hidden && !b.disabled);
+
+  let focusedBtn = selectedBtn && !selectedBtn.hidden ? selectedBtn : getVisibleOptions()[0] || null;
+  const setFocusedByOffset = (delta) => {
+    const visible = getVisibleOptions();
+    if (visible.length === 0) return;
+    const curIdx = focusedBtn ? visible.indexOf(focusedBtn) : 0;
+    const nextIdx = curIdx === -1 ? 0 : (((curIdx + delta) % visible.length) + visible.length) % visible.length;
+    focusedBtn = visible[nextIdx];
+    for (const btn of optionBtns) {
+      btn.classList.toggle('focused', btn === focusedBtn);
     }
-    const targetBtn = optionBtns[focusedIndex];
-    if (targetBtn && typeof targetBtn.scrollIntoView === 'function') {
-      targetBtn.scrollIntoView({ block: 'nearest' });
+    if (focusedBtn && typeof focusedBtn.scrollIntoView === 'function') {
+      focusedBtn.scrollIntoView({ block: 'nearest' });
     }
   };
+
+  if (searchInput) {
+    searchInput.addEventListener('input', () => {
+      const q = searchInput.value.trim().toLowerCase();
+      let visibleCount = 0;
+      for (const entry of groupEntries) {
+        let groupVisible = 0;
+        for (const btn of entry.options) {
+          const hay = `${btn.textContent || ''} ${btn.dataset.value || ''}`.toLowerCase();
+          const match = !q || hay.includes(q);
+          btn.hidden = !match;
+          if (match) {
+            groupVisible += 1;
+            visibleCount += 1;
+          }
+        }
+        entry.wrap.hidden = groupVisible === 0;
+      }
+      emptyEl.hidden = visibleCount > 0;
+      const visible = getVisibleOptions();
+      focusedBtn = visible[0] || null;
+      for (const btn of optionBtns) {
+        btn.classList.toggle('focused', btn === focusedBtn);
+      }
+    });
+  }
 
   const onKeyDown = (e) => {
     if (e.key === 'Escape') {
@@ -276,17 +340,17 @@ export function openGlassPicker({ selectEl, triggerEl, title = 'Select', onSelec
     }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setFocused(focusedIndex + 1);
+      setFocusedByOffset(1);
       return;
     }
     if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setFocused(focusedIndex - 1);
+      setFocusedByOffset(-1);
       return;
     }
-    if (e.key === 'Enter' && optionBtns[focusedIndex]) {
+    if (e.key === 'Enter' && focusedBtn && !focusedBtn.hidden && !focusedBtn.disabled) {
       e.preventDefault();
-      optionBtns[focusedIndex].click();
+      focusedBtn.click();
     }
   };
 
@@ -301,6 +365,9 @@ export function openGlassPicker({ selectEl, triggerEl, title = 'Select', onSelec
 
   if (selectedBtn && typeof selectedBtn.scrollIntoView === 'function') {
     selectedBtn.scrollIntoView({ block: 'nearest' });
+  }
+  if (searchInput && (window.innerWidth || 1024) > 640 && typeof searchInput.focus === 'function') {
+    searchInput.focus({ preventScroll: true });
   }
 
   document.addEventListener('keydown', onKeyDown, true);

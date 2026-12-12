@@ -36,12 +36,22 @@ export function createTranslatePanel(ctx) {
   const uiPrimaryBtn = document.createElement('button');
   uiPrimaryBtn.type = 'button';
   uiPrimaryBtn.className = 'gpt-btn primary hero';
+  uiPrimaryBtn.dataset.state = 'idle';
+  const primaryIconSlot = document.createElement('span');
+  primaryIconSlot.className = 'gpt-hero-btn-icon';
+  primaryIconSlot.appendChild(createSvgIcon('sparkle', 16));
   const primaryLabel = document.createTextNode('Translate Page');
-  uiPrimaryBtn.append(createSvgIcon('sparkle', 16), primaryLabel);
+  uiPrimaryBtn.append(primaryIconSlot, primaryLabel);
   uiPrimaryBtn.addEventListener('click', () => {
     onCloseDrawer();
     translator.toggle();
   });
+
+  const heroProgress = document.createElement('div');
+  heroProgress.className = 'gpt-hero-progress';
+  const heroProgressFill = document.createElement('div');
+  heroProgressFill.className = 'gpt-hero-progress-fill';
+  heroProgress.appendChild(heroProgressFill);
 
   const makeUtilTile = (cls, iconName, labelNode, onClick, actionName = null) => {
     const btn = document.createElement('button');
@@ -101,7 +111,7 @@ export function createTranslatePanel(ctx) {
   );
 
   utilGrid.append(uiRetranslateBtn, uiFlushCacheBtn, uiClearSessionBtn);
-  heroCard.append(heroStatus, uiPrimaryBtn, utilGrid);
+  heroCard.append(heroStatus, uiPrimaryBtn, utilGrid, heroProgress);
 
   // 2. Language & View Group
   const langRow = document.createElement('div');
@@ -292,8 +302,18 @@ export function createTranslatePanel(ctx) {
 
   panel.append(heroCard, langGroup.wrap, intelGroup.wrap, siteGroup.wrap);
 
+  let lastHeroIcon = 'sparkle';
+  const setHeroIcon = (iconName) => {
+    if (lastHeroIcon === iconName) return;
+    lastHeroIcon = iconName;
+    primaryIconSlot.textContent = '';
+    primaryIconSlot.appendChild(createSvgIcon(iconName, iconName === 'stop' ? 14 : 16));
+  };
+
   const sync = (cfg, state, progress = { completed: 0, total: 0 }) => {
     heroOrb.className = `gpt-hero-orb ${state}`;
+    heroCard.classList.toggle('translating', state === 'translating');
+    uiPrimaryBtn.dataset.state = state || 'idle';
     const hostLabel = location.hostname || 'Current page';
     heroSub.textContent = `${hostLabel} · → ${cfg.targetLang}`;
 
@@ -303,15 +323,33 @@ export function createTranslatePanel(ctx) {
           ? `Translating batch ${progress.completed} of ${progress.total}…`
           : 'Scanning page elements…';
       primaryLabel.nodeValue = 'Stop & Show Original';
+      setHeroIcon('stop');
+      if (progress.total > 0) {
+        const pct = Math.min(100, Math.round((progress.completed / progress.total) * 100));
+        heroProgressFill.classList.remove('indeterminate');
+        heroProgressFill.style.width = `${pct}%`;
+      } else {
+        heroProgressFill.classList.add('indeterminate');
+        heroProgressFill.style.width = '';
+      }
     } else if (state === 'translated') {
       heroTitle.textContent = 'Page translated';
       primaryLabel.nodeValue = 'Show Original';
+      setHeroIcon('refresh');
+      heroProgressFill.classList.remove('indeterminate');
+      heroProgressFill.style.width = '0%';
     } else if (state === 'original') {
       heroTitle.textContent = 'Showing original text';
       primaryLabel.nodeValue = 'Show Translated';
+      setHeroIcon('sparkle');
+      heroProgressFill.classList.remove('indeterminate');
+      heroProgressFill.style.width = '0%';
     } else {
       heroTitle.textContent = 'Ready to translate';
       primaryLabel.nodeValue = 'Translate Page';
+      setHeroIcon('sparkle');
+      heroProgressFill.classList.remove('indeterminate');
+      heroProgressFill.style.width = '0%';
     }
 
     if (TARGET_LANGUAGES.includes(cfg.targetLang) && cfg.targetLang !== 'Custom') {

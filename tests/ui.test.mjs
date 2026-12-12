@@ -185,18 +185,34 @@ describe('Shadow DOM & Liquid Glass UI', () => {
     assert.match(sr.querySelector('.gpt-hero-sub').textContent, /→ English/);
     assert.ok(sr.querySelectorAll('.gpt-group-card').length >= 3, 'Grouped glass cards should render');
 
-    // Progress bar updates determinately & indeterminately
+    // Progress bar updates determinately & indeterminately (pill + hero card + hero button state)
+    const heroBtn = sr.querySelector('.gpt-hero-card .gpt-btn.primary.hero');
+    const heroProgressFill = sr.querySelector('.gpt-hero-progress-fill');
+    assert.equal(heroBtn.dataset.state, 'idle');
+
+    ui.openDrawer('translate');
+    fakeTranslator.state = 'translating';
     ui.updateProgress({ completed: 1, total: 4, state: 'translating' });
     const progressFill = sr.querySelector('.gpt-pill-progress-fill');
     assert.equal(progressFill.style.width, '25%');
     assert.equal(progressFill.classList.contains('indeterminate'), false);
+    assert.equal(heroBtn.dataset.state, 'translating');
+    assert.equal(heroProgressFill.style.width, '25%');
+    assert.equal(heroProgressFill.classList.contains('indeterminate'), false);
 
     ui.updateProgress({ completed: 0, total: 0, state: 'translating' });
     assert.equal(progressFill.classList.contains('indeterminate'), true);
+    assert.equal(heroProgressFill.classList.contains('indeterminate'), true);
 
+    fakeTranslator.state = 'translated';
     ui.updateProgress({ completed: 4, total: 4, state: 'translated' });
     assert.equal(progressFill.style.width, '0%');
     assert.equal(progressFill.classList.contains('indeterminate'), false);
+    assert.equal(heroBtn.dataset.state, 'translated');
+    assert.equal(heroProgressFill.style.width, '0%');
+    assert.equal(heroProgressFill.classList.contains('indeterminate'), false);
+    fakeTranslator.state = 'idle';
+    ui.closeDrawer();
 
     // Sliding tab indicator updates --tab-index on switchTab()
     const tabsEl = sr.querySelector('.gpt-tabs');
@@ -386,12 +402,29 @@ describe('Shadow DOM & Liquid Glass UI', () => {
     assert.match(modelTrigger.textContent, /NVIDIA NIM Duo/);
     assert.equal(sr.querySelector('.gpt-picker-backdrop'), null);
 
-    // Target Language picker keeps all 15 options including Custom and reveals custom language input
+    // Target Language picker keeps all 15 options, supports instant search filter, and reveals custom language input
     const langTrigger = triggers[0];
     assert.ok(langTrigger);
     langTrigger.click();
     const langOpts = sr.querySelectorAll('.gpt-picker-option');
     assert.equal(langOpts.length, 15, 'All 15 target languages including Custom must render');
+
+    const searchInput = sr.querySelector('.gpt-picker-search');
+    assert.ok(searchInput, 'Search filter must appear for >= 10 options');
+    searchInput.value = 'hin';
+    searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+    const visibleAfterSearch = Array.from(langOpts).filter((o) => !o.hidden).map((o) => o.dataset.value);
+    assert.deepEqual(visibleAfterSearch, [
+      'Hindi',
+      'Hinglish',
+      'Chinese (Simplified)',
+      'Chinese (Traditional)',
+    ]);
+
+    searchInput.value = '';
+    searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+    assert.equal(Array.from(langOpts).filter((o) => !o.hidden).length, 15);
+
     const customLangOpt = sr.querySelector('.gpt-picker-option[data-value="Custom"]');
     assert.ok(customLangOpt, 'Custom option must be present in Target Language picker');
     customLangOpt.click();
