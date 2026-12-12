@@ -34,7 +34,7 @@ export const DRAWER_CSS = `
     backdrop-filter: blur(54px) saturate(180%);
     -webkit-backdrop-filter: blur(54px) saturate(180%);
     border: none;
-    border-radius: 24px;
+    border-radius: 26px;
     box-shadow: var(--lg-shadow-drawer);
     color: var(--lg-text);
     display: flex;
@@ -94,7 +94,7 @@ export const DRAWER_CSS = `
       max-width: 100%;
       max-height: 88vh;
       max-height: min(88dvh, calc(var(--gpt-vvh, 100vh) - 16px));
-      border-radius: 26px 26px 0 0;
+      border-radius: 28px 28px 0 0;
       padding-bottom: env(safe-area-inset-bottom, 0px);
       transform: translateY(40px);
     }
@@ -130,20 +130,14 @@ export const DRAWER_CSS = `
   .gpt-brand-badge {
     width: 34px;
     height: 34px;
-    border-radius: 10px;
+    border-radius: 11px;
     flex-shrink: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: linear-gradient(160deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.04));
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.10);
-    color: var(--lg-text);
-  }
-  @media (prefers-color-scheme: light) {
-    .gpt-brand-badge {
-      background: linear-gradient(160deg, rgba(15, 23, 42, 0.08), rgba(15, 23, 42, 0.03));
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 0 0 1px rgba(15, 23, 42, 0.09);
-    }
+    background: linear-gradient(155deg, rgba(122, 140, 236, 0.18), rgba(122, 140, 236, 0.05));
+    box-shadow: inset 0 1px 0 rgba(210, 222, 255, 0.22), inset 0 0 0 1px rgba(142, 160, 248, 0.24);
+    color: var(--lg-accent);
   }
   .gpt-title-stack {
     display: flex;
@@ -217,7 +211,7 @@ export const DRAWER_CSS = `
     gap: 0;
     margin: 0 16px 2px;
     padding: 3px;
-    border-radius: 12px;
+    border-radius: 999px;
     background: var(--lg-well);
     border: none;
     box-shadow: var(--lg-well-shadow);
@@ -229,7 +223,7 @@ export const DRAWER_CSS = `
     left: 3px;
     bottom: 3px;
     width: calc((100% - 6px) / 3);
-    border-radius: 9px;
+    border-radius: 999px;
     background: var(--lg-lens-bg);
     border: none;
     box-shadow: var(--lg-lens-shadow);
@@ -246,7 +240,7 @@ export const DRAWER_CSS = `
     background: transparent;
     color: var(--lg-muted);
     padding: 7px 6px;
-    border-radius: 9px;
+    border-radius: 999px;
     font: inherit;
     font-size: 12.5px;
     font-weight: 600;

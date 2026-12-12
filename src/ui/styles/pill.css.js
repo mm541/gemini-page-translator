@@ -169,7 +169,7 @@ export const PILL_CSS = `
   }
   .gpt-dot.translating {
     background: var(--lg-accent);
-    box-shadow: 0 0 8px rgba(255, 255, 255, 0.45);
+    box-shadow: 0 0 8px var(--lg-accent-glow);
     animation: gpt-pulse 1.15s infinite ease-in-out;
   }
   .gpt-dot.translated {
