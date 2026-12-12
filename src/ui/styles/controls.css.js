@@ -96,7 +96,7 @@ export const CONTROLS_CSS = `
     font-weight: 500;
     color: var(--lg-muted);
     background: var(--lg-well);
-    box-shadow: inset 0 0 0 1px var(--lg-hairline);
+    box-shadow: inset 0 0 0 0.5px var(--lg-hairline);
     padding: 3px 9px;
     border-radius: 999px;
     overflow: hidden;
@@ -253,9 +253,10 @@ export const CONTROLS_CSS = `
     letter-spacing: 0.05em;
   }
   .gpt-field-label {
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 500;
-    color: var(--lg-text);
+    color: var(--lg-chip-text);
+    padding-left: 2px;
   }
   .gpt-field-stack {
     display: flex;
@@ -364,10 +365,10 @@ export const CONTROLS_CSS = `
     flex-direction: column;
     overflow: hidden;
     background: var(--lg-top-sheen), var(--lg-surface-elevated);
-    backdrop-filter: blur(56px) saturate(180%);
-    -webkit-backdrop-filter: blur(56px) saturate(180%);
+    backdrop-filter: blur(56px) saturate(210%);
+    -webkit-backdrop-filter: blur(56px) saturate(210%);
     border-radius: 18px;
-    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.62), 0 4px 16px rgba(0, 0, 0, 0.32);
+    box-shadow: 0 26px 70px rgba(0, 0, 0, 0.64), 0 6px 20px rgba(0, 0, 0, 0.34);
     color: var(--lg-text);
     animation: gpt-pop-in 0.2s cubic-bezier(0.22, 1, 0.36, 1);
     transform-origin: top center;
@@ -523,7 +524,7 @@ export const CONTROLS_CSS = `
   }
   .gpt-picker-option.selected {
     background: var(--lg-accent-soft);
-    box-shadow: inset 0 0 0 1px var(--lg-accent-border);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 0 0 0.5px var(--lg-accent-border);
     color: var(--lg-text);
     font-weight: 600;
   }
@@ -545,7 +546,7 @@ export const CONTROLS_CSS = `
     font-weight: 600;
     color: var(--lg-muted);
     background: var(--lg-well);
-    box-shadow: inset 0 0 0 1px var(--lg-hairline);
+    box-shadow: inset 0 0 0 0.5px var(--lg-hairline);
     padding: 2px 7px;
     border-radius: 999px;
     white-space: nowrap;
@@ -554,7 +555,7 @@ export const CONTROLS_CSS = `
   .gpt-picker-option.selected .gpt-picker-opt-meta {
     color: var(--lg-accent);
     background: var(--lg-accent-soft);
-    box-shadow: inset 0 0 0 1px var(--lg-accent-border);
+    box-shadow: inset 0 0 0 0.5px var(--lg-accent-border);
   }
   .gpt-picker-opt-check {
     width: 16px;
@@ -676,7 +677,7 @@ export const CONTROLS_CSS = `
     box-shadow: var(--lg-well-shadow);
     color: var(--lg-text);
     border: 1px solid transparent;
-    border-radius: 10px;
+    border-radius: 12px;
     padding: 9px 12px;
     font: inherit;
     font-size: 13.5px;
@@ -686,12 +687,12 @@ export const CONTROLS_CSS = `
   .gpt-input::placeholder,
   .gpt-textarea::placeholder {
     color: var(--lg-muted);
-    opacity: 0.78;
+    opacity: 0.72;
   }
   .gpt-input:focus,
   .gpt-textarea:focus {
     border-color: var(--lg-accent-border);
-    box-shadow: 0 0 0 3px var(--lg-accent-glow);
+    box-shadow: var(--lg-well-shadow), 0 0 0 3px var(--lg-accent-glow);
   }
   .gpt-textarea {
     min-height: 92px;
@@ -746,15 +747,13 @@ export const CONTROLS_CSS = `
     background: var(--lg-primary-bg);
     color: var(--lg-primary-fg);
     box-shadow: var(--lg-primary-shadow);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
   }
   .gpt-btn.primary:hover {
     background: var(--lg-primary-hover);
-    transform: translateY(-0.5px);
+    transform: translateY(-1px);
   }
   .gpt-btn.primary:active {
-    transform: scale(0.985);
+    transform: scale(0.98);
   }
   .gpt-btn.primary.hero {
     width: 100%;
@@ -892,14 +891,14 @@ export const CONTROLS_CSS = `
     appearance: none;
     border: 0;
     background: var(--lg-control);
-    box-shadow: inset 0 0 0 1px var(--lg-hairline);
-    color: var(--lg-muted);
-    min-height: 33px;
+    box-shadow: var(--lg-control-shadow);
+    color: var(--lg-chip-text);
+    min-height: 34px;
     padding: 7px 6px;
     border-radius: 12px;
     font: inherit;
-    font-size: 11.5px;
-    font-weight: 600;
+    font-size: 12px;
+    font-weight: 500;
     text-align: center;
     cursor: pointer;
     white-space: nowrap;
@@ -910,14 +909,16 @@ export const CONTROLS_CSS = `
   .gpt-chip:hover {
     background: var(--lg-control-hover);
     color: var(--lg-text);
+    transform: translateY(-1px);
   }
   .gpt-chip:active {
     transform: scale(0.975);
   }
   .gpt-chip.active {
     background: var(--lg-accent-bg);
-    color: var(--lg-text);
-    box-shadow: inset 0 1px 0 rgba(210, 222, 255, 0.22), inset 0 0 0 1px var(--lg-accent-border), 0 2px 8px rgba(0, 0, 0, 0.22);
+    color: #FFFFFF;
+    font-weight: 600;
+    box-shadow: 0 4px 14px -2px var(--lg-accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.34);
   }
 
   /* Custom Liquid Glass Pill Switch */
@@ -1076,24 +1077,24 @@ export const CONTROLS_CSS = `
     border-radius: 999px;
     font-size: 11px;
     font-weight: 600;
-    background: var(--lg-control);
-    color: var(--lg-text);
-    box-shadow: inset 0 0 0 1px var(--lg-hairline);
+    background: var(--lg-accent-soft);
+    color: var(--lg-accent);
+    box-shadow: inset 0 0 0 0.5px var(--lg-accent-border);
   }
   .gpt-badge.ok {
     background: rgba(52, 211, 153, 0.14);
     color: var(--lg-ok);
-    box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.24);
+    box-shadow: inset 0 0 0 0.5px rgba(52, 211, 153, 0.28);
   }
   .gpt-badge.warn {
     background: rgba(251, 191, 36, 0.14);
     color: var(--lg-warn);
-    box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.24);
+    box-shadow: inset 0 0 0 0.5px rgba(251, 191, 36, 0.28);
   }
   .gpt-badge.err {
     background: rgba(248, 113, 113, 0.14);
     color: var(--lg-err);
-    box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.24);
+    box-shadow: inset 0 0 0 0.5px rgba(248, 113, 113, 0.28);
   }
 
   /* Model Chain Rows */

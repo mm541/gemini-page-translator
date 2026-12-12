@@ -31,8 +31,8 @@ export const DRAWER_CSS = `
     max-height: 86vh;
     max-height: min(86dvh, calc(var(--gpt-vvh, 100vh) - 24px));
     background: var(--lg-top-sheen), var(--lg-surface);
-    backdrop-filter: blur(54px) saturate(180%);
-    -webkit-backdrop-filter: blur(54px) saturate(180%);
+    backdrop-filter: blur(54px) saturate(210%);
+    -webkit-backdrop-filter: blur(54px) saturate(210%);
     border: none;
     border-radius: 26px;
     box-shadow: var(--lg-shadow-drawer);
@@ -135,8 +135,8 @@ export const DRAWER_CSS = `
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: linear-gradient(155deg, rgba(122, 140, 236, 0.18), rgba(122, 140, 236, 0.05));
-    box-shadow: inset 0 1px 0 rgba(210, 222, 255, 0.22), inset 0 0 0 1px rgba(142, 160, 248, 0.24);
+    background: linear-gradient(145deg, rgba(114, 126, 248, 0.28), rgba(140, 104, 248, 0.10));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 3px 10px rgba(78, 70, 212, 0.24);
     color: var(--lg-accent);
   }
   .gpt-title-stack {
@@ -157,7 +157,7 @@ export const DRAWER_CSS = `
     appearance: none;
     border: 0;
     background: var(--lg-control);
-    box-shadow: inset 0 0 0 0.5px var(--lg-hairline);
+    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 0.5px var(--lg-hairline);
     color: var(--lg-muted);
     font: inherit;
     font-size: 11px;
@@ -174,8 +174,8 @@ export const DRAWER_CSS = `
   }
   .gpt-status-chip.warn {
     color: var(--lg-warn);
-    background: rgba(251, 191, 36, 0.12);
-    box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.24);
+    background: rgba(251, 191, 36, 0.14);
+    box-shadow: inset 0 0 0 0.5px rgba(251, 191, 36, 0.28);
   }
 
   .gpt-close {
