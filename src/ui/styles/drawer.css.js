@@ -1,5 +1,5 @@
 export const DRAWER_CSS = `
-  /* Backdrop & Translucent Liquid Glass Drawer / Sheet */
+  /* Backdrop & Solid-Satin Obsidian Drawer / Sheet */
   .gpt-backdrop {
     position: fixed;
     inset: 0;
@@ -7,21 +7,16 @@ export const DRAWER_CSS = `
     height: 100dvh;
     z-index: 2;
     background: var(--lg-backdrop);
-    backdrop-filter: blur(14px) saturate(130%);
-    -webkit-backdrop-filter: blur(14px) saturate(130%);
     pointer-events: none;
-    opacity: 0;
-    visibility: hidden;
-    display: flex;
+    display: none;
     align-items: center;
     justify-content: center;
     padding: 16px;
-    transition: opacity 0.26s ease, visibility 0.26s ease;
   }
   .gpt-backdrop.open {
-    opacity: 1;
-    visibility: visible;
+    display: flex;
     pointer-events: auto;
+    animation: gpt-fade-in 0.16s ease;
   }
 
   .gpt-drawer {
@@ -31,8 +26,6 @@ export const DRAWER_CSS = `
     max-height: 86vh;
     max-height: min(86dvh, calc(var(--gpt-vvh, 100vh) - 24px));
     background: var(--lg-top-sheen), var(--lg-surface);
-    backdrop-filter: blur(54px) saturate(210%);
-    -webkit-backdrop-filter: blur(54px) saturate(210%);
     border: none;
     border-radius: 26px;
     box-shadow: var(--lg-shadow-drawer);
@@ -41,9 +34,6 @@ export const DRAWER_CSS = `
     flex-direction: column;
     overflow: hidden;
     font-size: 14px;
-    transform: translateY(16px) scale(0.965);
-    opacity: 0;
-    transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease;
   }
   .gpt-drawer::before {
     content: '';
@@ -60,8 +50,7 @@ export const DRAWER_CSS = `
     z-index: 5;
   }
   .gpt-backdrop.open .gpt-drawer {
-    transform: translateY(0) scale(1);
-    opacity: 1;
+    animation: gpt-drawer-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   }
   .gpt-drawer.dragging {
     transition: none;
@@ -96,7 +85,9 @@ export const DRAWER_CSS = `
       max-height: min(88dvh, calc(var(--gpt-vvh, 100vh) - 16px));
       border-radius: 28px 28px 0 0;
       padding-bottom: env(safe-area-inset-bottom, 0px);
-      transform: translateY(40px);
+    }
+    .gpt-backdrop.open .gpt-drawer {
+      animation: gpt-sheet-in 0.24s cubic-bezier(0.22, 1, 0.36, 1);
     }
     .gpt-drawer::before {
       padding: 1px 1px 0 1px;
@@ -292,19 +283,17 @@ export const DRAWER_CSS = `
     animation: gpt-panel-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  /* Floating Liquid Glass Toast */
+  /* Floating Satin Toast */
   .gpt-toast {
     position: fixed;
     z-index: 3;
     left: 50%;
     bottom: calc(20px + env(safe-area-inset-bottom, 0px));
-    transform: translateX(-50%) translateY(20px) scale(0.95);
-    display: inline-flex;
+    transform: translateX(-50%);
+    display: none;
     align-items: center;
     gap: 8px;
     background: var(--lg-top-sheen), var(--lg-surface-elevated);
-    backdrop-filter: blur(32px) saturate(200%);
-    -webkit-backdrop-filter: blur(32px) saturate(200%);
     color: var(--lg-text);
     border: none;
     padding: 10px 18px;
@@ -313,9 +302,7 @@ export const DRAWER_CSS = `
     font-weight: 500;
     box-shadow: var(--lg-shadow-pill);
     pointer-events: none;
-    opacity: 0;
     overflow: hidden;
-    transition: opacity 0.24s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
     max-width: calc(100vw - 32px);
     text-align: center;
   }
@@ -333,8 +320,10 @@ export const DRAWER_CSS = `
     pointer-events: none;
   }
   .gpt-toast.show {
+    display: inline-flex;
     opacity: 1;
     transform: translateX(-50%) translateY(0) scale(1);
+    animation: gpt-fade-in 0.18s ease;
   }
   .gpt-toast.warn {
     color: var(--lg-warn);

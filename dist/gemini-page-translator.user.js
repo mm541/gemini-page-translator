@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.8.4
+// @version      1.8.5
 // @description  Whole-page structure-preserving translator powered by Gemini (Flash-Lite Duo 3.5 & 3.1, 3.8 Flash, 4 Hydrogen), NVIDIA NIM (Nemotron 3.5 Super/Bolt Duo, 3 Ultra 550B), and any OpenAI-compatible endpoint (OpenRouter, Groq, Cerebras, DeepSeek, Ollama/LM Studio) with SSE streaming, multi-key rotation, and mobile Liquid Glass UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -5512,9 +5512,9 @@ ${userPayloadText}` : userPayloadText
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    --lg-surface: rgba(14, 15, 23, 0.76);
-    --lg-surface-elevated: rgba(17, 19, 29, 0.90);
-    --lg-pill-bg: rgba(15, 17, 26, 0.78);
+    --lg-surface: #12141E;
+    --lg-surface-elevated: #171A27;
+    --lg-pill-bg: #141724;
     --lg-well: rgba(0, 0, 0, 0.34);
     --lg-well-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.42), inset 0 -0.5px 0 rgba(255, 255, 255, 0.10);
     --lg-control: linear-gradient(180deg, rgba(255, 255, 255, 0.125) 0%, rgba(255, 255, 255, 0.055) 100%);
@@ -5550,7 +5550,7 @@ ${userPayloadText}` : userPayloadText
     --lg-err: #F87171;
     --lg-shadow-pill: 0 12px 34px rgba(0, 0, 0, 0.52), 0 2px 8px rgba(0, 0, 0, 0.32);
     --lg-shadow-drawer: 0 34px 90px rgba(0, 0, 0, 0.72), 0 10px 28px rgba(0, 0, 0, 0.42);
-    --lg-backdrop: rgba(0, 0, 0, 0.54);
+    --lg-backdrop: rgba(6, 7, 12, 0.62);
     color: var(--lg-text);
     z-index: 2147483647;
     position: fixed;
@@ -5564,9 +5564,9 @@ ${userPayloadText}` : userPayloadText
   @media (prefers-color-scheme: light) {
     :host {
       color-scheme: light;
-      --lg-surface: rgba(246, 248, 255, 0.78);
-      --lg-surface-elevated: rgba(255, 255, 255, 0.94);
-      --lg-pill-bg: rgba(246, 248, 255, 0.84);
+      --lg-surface: #F7F8FC;
+      --lg-surface-elevated: #FFFFFF;
+      --lg-pill-bg: #F9FAFE;
       --lg-well: rgba(15, 23, 42, 0.055);
       --lg-well-shadow: inset 0 1.5px 3px rgba(15, 23, 42, 0.075), inset 0 -0.5px 0 rgba(255, 255, 255, 0.88);
       --lg-control: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(244, 246, 255, 0.80) 100%);
@@ -5602,7 +5602,7 @@ ${userPayloadText}` : userPayloadText
       --lg-err: #DC2626;
       --lg-shadow-pill: 0 8px 24px rgba(15, 23, 42, 0.14), 0 1px 4px rgba(15, 23, 42, 0.08), 0 0 0 0.5px rgba(15, 23, 42, 0.10);
       --lg-shadow-drawer: 0 24px 64px rgba(15, 23, 42, 0.16), 0 6px 18px rgba(15, 23, 42, 0.08);
-      --lg-backdrop: rgba(15, 23, 42, 0.24);
+      --lg-backdrop: rgba(15, 23, 42, 0.36);
     }
   }
 
@@ -5630,6 +5630,14 @@ ${userPayloadText}` : userPayloadText
     from { opacity: 0; transform: scale(0.96) translateY(-5px); }
     to { opacity: 1; transform: scale(1) translateY(0); }
   }
+  @keyframes gpt-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes gpt-drawer-in {
+    from { opacity: 0; transform: translateY(14px) scale(0.97); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
   @keyframes gpt-sheet-in {
     from { opacity: 0; transform: translateY(28px); }
     to { opacity: 1; transform: translateY(0); }
@@ -5650,8 +5658,6 @@ ${userPayloadText}` : userPayloadText
     padding: 4px;
     border-radius: 999px;
     background: var(--lg-top-sheen), var(--lg-pill-bg);
-    backdrop-filter: blur(44px) saturate(210%);
-    -webkit-backdrop-filter: blur(44px) saturate(210%);
     border: none;
     box-shadow: var(--lg-shadow-pill);
     color: var(--lg-text);
@@ -5851,7 +5857,7 @@ ${userPayloadText}` : userPayloadText
 
   // src/ui/styles/drawer.css.js
   var DRAWER_CSS = `
-  /* Backdrop & Translucent Liquid Glass Drawer / Sheet */
+  /* Backdrop & Solid-Satin Obsidian Drawer / Sheet */
   .gpt-backdrop {
     position: fixed;
     inset: 0;
@@ -5859,21 +5865,16 @@ ${userPayloadText}` : userPayloadText
     height: 100dvh;
     z-index: 2;
     background: var(--lg-backdrop);
-    backdrop-filter: blur(14px) saturate(130%);
-    -webkit-backdrop-filter: blur(14px) saturate(130%);
     pointer-events: none;
-    opacity: 0;
-    visibility: hidden;
-    display: flex;
+    display: none;
     align-items: center;
     justify-content: center;
     padding: 16px;
-    transition: opacity 0.26s ease, visibility 0.26s ease;
   }
   .gpt-backdrop.open {
-    opacity: 1;
-    visibility: visible;
+    display: flex;
     pointer-events: auto;
+    animation: gpt-fade-in 0.16s ease;
   }
 
   .gpt-drawer {
@@ -5883,8 +5884,6 @@ ${userPayloadText}` : userPayloadText
     max-height: 86vh;
     max-height: min(86dvh, calc(var(--gpt-vvh, 100vh) - 24px));
     background: var(--lg-top-sheen), var(--lg-surface);
-    backdrop-filter: blur(54px) saturate(210%);
-    -webkit-backdrop-filter: blur(54px) saturate(210%);
     border: none;
     border-radius: 26px;
     box-shadow: var(--lg-shadow-drawer);
@@ -5893,9 +5892,6 @@ ${userPayloadText}` : userPayloadText
     flex-direction: column;
     overflow: hidden;
     font-size: 14px;
-    transform: translateY(16px) scale(0.965);
-    opacity: 0;
-    transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease;
   }
   .gpt-drawer::before {
     content: '';
@@ -5912,8 +5908,7 @@ ${userPayloadText}` : userPayloadText
     z-index: 5;
   }
   .gpt-backdrop.open .gpt-drawer {
-    transform: translateY(0) scale(1);
-    opacity: 1;
+    animation: gpt-drawer-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   }
   .gpt-drawer.dragging {
     transition: none;
@@ -5948,7 +5943,9 @@ ${userPayloadText}` : userPayloadText
       max-height: min(88dvh, calc(var(--gpt-vvh, 100vh) - 16px));
       border-radius: 28px 28px 0 0;
       padding-bottom: env(safe-area-inset-bottom, 0px);
-      transform: translateY(40px);
+    }
+    .gpt-backdrop.open .gpt-drawer {
+      animation: gpt-sheet-in 0.24s cubic-bezier(0.22, 1, 0.36, 1);
     }
     .gpt-drawer::before {
       padding: 1px 1px 0 1px;
@@ -6144,19 +6141,17 @@ ${userPayloadText}` : userPayloadText
     animation: gpt-panel-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  /* Floating Liquid Glass Toast */
+  /* Floating Satin Toast */
   .gpt-toast {
     position: fixed;
     z-index: 3;
     left: 50%;
     bottom: calc(20px + env(safe-area-inset-bottom, 0px));
-    transform: translateX(-50%) translateY(20px) scale(0.95);
-    display: inline-flex;
+    transform: translateX(-50%);
+    display: none;
     align-items: center;
     gap: 8px;
     background: var(--lg-top-sheen), var(--lg-surface-elevated);
-    backdrop-filter: blur(32px) saturate(200%);
-    -webkit-backdrop-filter: blur(32px) saturate(200%);
     color: var(--lg-text);
     border: none;
     padding: 10px 18px;
@@ -6165,9 +6160,7 @@ ${userPayloadText}` : userPayloadText
     font-weight: 500;
     box-shadow: var(--lg-shadow-pill);
     pointer-events: none;
-    opacity: 0;
     overflow: hidden;
-    transition: opacity 0.24s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
     max-width: calc(100vw - 32px);
     text-align: center;
   }
@@ -6185,8 +6178,10 @@ ${userPayloadText}` : userPayloadText
     pointer-events: none;
   }
   .gpt-toast.show {
+    display: inline-flex;
     opacity: 1;
     transform: translateX(-50%) translateY(0) scale(1);
+    animation: gpt-fade-in 0.18s ease;
   }
   .gpt-toast.warn {
     color: var(--lg-warn);
@@ -6564,8 +6559,6 @@ ${userPayloadText}` : userPayloadText
     flex-direction: column;
     overflow: hidden;
     background: var(--lg-top-sheen), var(--lg-surface-elevated);
-    backdrop-filter: blur(56px) saturate(210%);
-    -webkit-backdrop-filter: blur(56px) saturate(210%);
     border-radius: 18px;
     box-shadow: 0 26px 70px rgba(0, 0, 0, 0.64), 0 6px 20px rgba(0, 0, 0, 0.34);
     color: var(--lg-text);
@@ -6778,8 +6771,6 @@ ${userPayloadText}` : userPayloadText
   @media (max-width: 640px) {
     .gpt-picker-backdrop {
       background: var(--lg-backdrop);
-      backdrop-filter: blur(10px) saturate(140%);
-      -webkit-backdrop-filter: blur(10px) saturate(140%);
       display: flex;
       align-items: flex-end;
       justify-content: stretch;
@@ -7348,8 +7339,11 @@ ${userPayloadText}` : userPayloadText
     .gpt-picker-menu,
     .gpt-picker-option,
     .gpt-backdrop,
+    .gpt-backdrop.open,
     .gpt-drawer,
+    .gpt-backdrop.open .gpt-drawer,
     .gpt-toast,
+    .gpt-toast.show,
     .gpt-tab-indicator,
     .gpt-seg-indicator,
     .gpt-toggle-track,
@@ -9433,8 +9427,8 @@ ${userPayloadText}` : userPayloadText
       this.host.style.setProperty("z-index", "2147483647", "important");
       this.host.style.setProperty("pointer-events", "none", "important");
       this.host.style.setProperty("display", "block", "important");
-      this.host.style.setProperty("visibility", "visible", "important");
-      this.host.style.setProperty("opacity", "1", "important");
+      this.host.style.setProperty("visibility", "hidden", "important");
+      this.host.style.setProperty("opacity", "0", "important");
       const styleEl = document.createElement("style");
       styleEl.setAttribute("data-gpt-style", "1");
       styleEl.textContent = UI_CSS;
@@ -9465,6 +9459,8 @@ ${userPayloadText}` : userPayloadText
       this._syncViewportVars();
       this._bindHostResilience();
       this._registerMenuCommands();
+      this.host.style.setProperty("visibility", "visible", "important");
+      this.host.style.setProperty("opacity", "1", "important");
     }
     ensureMounted() {
       if (!this.host) {
@@ -9505,6 +9501,8 @@ ${userPayloadText}` : userPayloadText
       this.pillCtrl.mount(this.shadow);
       this.backdrop = document.createElement("div");
       this.backdrop.className = "gpt-backdrop";
+      this.backdrop.hidden = true;
+      this.backdrop.style.display = "none";
       this.drawer = document.createElement("div");
       this.drawer.className = "gpt-drawer";
       const grabberWrap = document.createElement("div");
@@ -9586,6 +9584,8 @@ ${userPayloadText}` : userPayloadText
       this.backdrop.appendChild(this.drawer);
       this.toastEl = document.createElement("div");
       this.toastEl.className = "gpt-toast";
+      this.toastEl.hidden = true;
+      this.toastEl.style.display = "none";
       this.shadow.append(this.backdrop, this.toastEl);
       this._bindDrawerInteractions(grabberWrap, header);
       this.switchTab("translate");
@@ -9678,6 +9678,8 @@ ${userPayloadText}` : userPayloadText
       else this._renderSettingsState();
       this.drawer.classList.remove("dragging");
       this.drawer.style.transform = "";
+      this.backdrop.hidden = false;
+      this.backdrop.style.display = "";
       this.backdrop.classList.add("open");
     }
     closeDrawer() {
@@ -9685,6 +9687,8 @@ ${userPayloadText}` : userPayloadText
       this.drawer.classList.remove("dragging");
       this.drawer.style.transform = "";
       this.backdrop.classList.remove("open");
+      this.backdrop.hidden = true;
+      this.backdrop.style.display = "none";
     }
     updateProgress(progress) {
       this.progress = progress;
@@ -9742,11 +9746,15 @@ ${userPayloadText}` : userPayloadText
         dot.style.boxShadow = "0 0 8px rgba(251, 113, 133, 0.5)";
       }
       this.toastEl.append(dot, document.createTextNode(msg));
+      this.toastEl.hidden = false;
+      this.toastEl.style.display = "";
       this.toastEl.className = `gpt-toast show ${kind || "info"}`;
       if (this.toastTimer) clearTimeout(this.toastTimer);
       const duration = kind === "error" || kind === "warn" ? 6500 : 3200;
       this.toastTimer = setTimeout(() => {
         this.toastEl.classList.remove("show");
+        this.toastEl.hidden = true;
+        this.toastEl.style.display = "none";
       }, duration);
     }
     _registerMenuCommands() {

@@ -365,8 +365,6 @@ export const CONTROLS_CSS = `
     flex-direction: column;
     overflow: hidden;
     background: var(--lg-top-sheen), var(--lg-surface-elevated);
-    backdrop-filter: blur(56px) saturate(210%);
-    -webkit-backdrop-filter: blur(56px) saturate(210%);
     border-radius: 18px;
     box-shadow: 0 26px 70px rgba(0, 0, 0, 0.64), 0 6px 20px rgba(0, 0, 0, 0.34);
     color: var(--lg-text);
@@ -579,8 +577,6 @@ export const CONTROLS_CSS = `
   @media (max-width: 640px) {
     .gpt-picker-backdrop {
       background: var(--lg-backdrop);
-      backdrop-filter: blur(10px) saturate(140%);
-      -webkit-backdrop-filter: blur(10px) saturate(140%);
       display: flex;
       align-items: flex-end;
       justify-content: stretch;
@@ -1149,8 +1145,11 @@ export const CONTROLS_CSS = `
     .gpt-picker-menu,
     .gpt-picker-option,
     .gpt-backdrop,
+    .gpt-backdrop.open,
     .gpt-drawer,
+    .gpt-backdrop.open .gpt-drawer,
     .gpt-toast,
+    .gpt-toast.show,
     .gpt-tab-indicator,
     .gpt-seg-indicator,
     .gpt-toggle-track,

@@ -86,8 +86,8 @@ export class TranslatorUI {
     this.host.style.setProperty('z-index', '2147483647', 'important');
     this.host.style.setProperty('pointer-events', 'none', 'important');
     this.host.style.setProperty('display', 'block', 'important');
-    this.host.style.setProperty('visibility', 'visible', 'important');
-    this.host.style.setProperty('opacity', '1', 'important');
+    this.host.style.setProperty('visibility', 'hidden', 'important');
+    this.host.style.setProperty('opacity', '0', 'important');
 
     // Inject <style> directly inside Shadow DOM first (immune to cross-realm adoptedStyleSheets issues on mobile)
     const styleEl = document.createElement('style');
@@ -128,6 +128,9 @@ export class TranslatorUI {
     this._syncViewportVars();
     this._bindHostResilience();
     this._registerMenuCommands();
+
+    this.host.style.setProperty('visibility', 'visible', 'important');
+    this.host.style.setProperty('opacity', '1', 'important');
   }
 
   ensureMounted() {
@@ -174,6 +177,8 @@ export class TranslatorUI {
 
     this.backdrop = document.createElement('div');
     this.backdrop.className = 'gpt-backdrop';
+    this.backdrop.hidden = true;
+    this.backdrop.style.display = 'none';
 
     this.drawer = document.createElement('div');
     this.drawer.className = 'gpt-drawer';
@@ -273,6 +278,8 @@ export class TranslatorUI {
 
     this.toastEl = document.createElement('div');
     this.toastEl.className = 'gpt-toast';
+    this.toastEl.hidden = true;
+    this.toastEl.style.display = 'none';
 
     this.shadow.append(this.backdrop, this.toastEl);
 
@@ -381,6 +388,8 @@ export class TranslatorUI {
     else this._renderSettingsState();
     this.drawer.classList.remove('dragging');
     this.drawer.style.transform = '';
+    this.backdrop.hidden = false;
+    this.backdrop.style.display = '';
     this.backdrop.classList.add('open');
   }
 
@@ -389,6 +398,8 @@ export class TranslatorUI {
     this.drawer.classList.remove('dragging');
     this.drawer.style.transform = '';
     this.backdrop.classList.remove('open');
+    this.backdrop.hidden = true;
+    this.backdrop.style.display = 'none';
   }
 
   updateProgress(progress) {
@@ -459,11 +470,15 @@ export class TranslatorUI {
       dot.style.boxShadow = '0 0 8px rgba(251, 113, 133, 0.5)';
     }
     this.toastEl.append(dot, document.createTextNode(msg));
+    this.toastEl.hidden = false;
+    this.toastEl.style.display = '';
     this.toastEl.className = `gpt-toast show ${kind || 'info'}`;
     if (this.toastTimer) clearTimeout(this.toastTimer);
     const duration = kind === 'error' || kind === 'warn' ? 6500 : 3200;
     this.toastTimer = setTimeout(() => {
       this.toastEl.classList.remove('show');
+      this.toastEl.hidden = true;
+      this.toastEl.style.display = 'none';
     }, duration);
   }
 

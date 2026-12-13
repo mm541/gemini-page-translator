@@ -7,9 +7,9 @@ export const TOKENS_CSS = `
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    --lg-surface: rgba(14, 15, 23, 0.76);
-    --lg-surface-elevated: rgba(17, 19, 29, 0.90);
-    --lg-pill-bg: rgba(15, 17, 26, 0.78);
+    --lg-surface: #12141E;
+    --lg-surface-elevated: #171A27;
+    --lg-pill-bg: #141724;
     --lg-well: rgba(0, 0, 0, 0.34);
     --lg-well-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.42), inset 0 -0.5px 0 rgba(255, 255, 255, 0.10);
     --lg-control: linear-gradient(180deg, rgba(255, 255, 255, 0.125) 0%, rgba(255, 255, 255, 0.055) 100%);
@@ -45,7 +45,7 @@ export const TOKENS_CSS = `
     --lg-err: #F87171;
     --lg-shadow-pill: 0 12px 34px rgba(0, 0, 0, 0.52), 0 2px 8px rgba(0, 0, 0, 0.32);
     --lg-shadow-drawer: 0 34px 90px rgba(0, 0, 0, 0.72), 0 10px 28px rgba(0, 0, 0, 0.42);
-    --lg-backdrop: rgba(0, 0, 0, 0.54);
+    --lg-backdrop: rgba(6, 7, 12, 0.62);
     color: var(--lg-text);
     z-index: 2147483647;
     position: fixed;
@@ -59,9 +59,9 @@ export const TOKENS_CSS = `
   @media (prefers-color-scheme: light) {
     :host {
       color-scheme: light;
-      --lg-surface: rgba(246, 248, 255, 0.78);
-      --lg-surface-elevated: rgba(255, 255, 255, 0.94);
-      --lg-pill-bg: rgba(246, 248, 255, 0.84);
+      --lg-surface: #F7F8FC;
+      --lg-surface-elevated: #FFFFFF;
+      --lg-pill-bg: #F9FAFE;
       --lg-well: rgba(15, 23, 42, 0.055);
       --lg-well-shadow: inset 0 1.5px 3px rgba(15, 23, 42, 0.075), inset 0 -0.5px 0 rgba(255, 255, 255, 0.88);
       --lg-control: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(244, 246, 255, 0.80) 100%);
@@ -97,7 +97,7 @@ export const TOKENS_CSS = `
       --lg-err: #DC2626;
       --lg-shadow-pill: 0 8px 24px rgba(15, 23, 42, 0.14), 0 1px 4px rgba(15, 23, 42, 0.08), 0 0 0 0.5px rgba(15, 23, 42, 0.10);
       --lg-shadow-drawer: 0 24px 64px rgba(15, 23, 42, 0.16), 0 6px 18px rgba(15, 23, 42, 0.08);
-      --lg-backdrop: rgba(15, 23, 42, 0.24);
+      --lg-backdrop: rgba(15, 23, 42, 0.36);
     }
   }
 
@@ -124,6 +124,14 @@ export const TOKENS_CSS = `
   @keyframes gpt-pop-in {
     from { opacity: 0; transform: scale(0.96) translateY(-5px); }
     to { opacity: 1; transform: scale(1) translateY(0); }
+  }
+  @keyframes gpt-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes gpt-drawer-in {
+    from { opacity: 0; transform: translateY(14px) scale(0.97); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
   }
   @keyframes gpt-sheet-in {
     from { opacity: 0; transform: translateY(28px); }

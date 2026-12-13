@@ -146,7 +146,7 @@ describe('Shadow DOM & Liquid Glass UI', () => {
 
   it('renders nested Liquid Glass UI, prismatic rims, sliding indicators, hero card, switches, and swipe dismiss', async (t) => {
     const { UI_CSS } = await import('../src/ui/styles/index.js');
-    assert.match(UI_CSS, /backdrop-filter:/);
+    assert.equal(UI_CSS.includes('backdrop-filter'), false, 'UI CSS should not use GPU backdrop-filter blurs');
     assert.match(UI_CSS, /@media\s*\(prefers-color-scheme:\s*light\)/);
     assert.match(UI_CSS, /mask-composite:\s*exclude/);
     assert.equal(UI_CSS.includes('data:image/svg+xml'), false);
@@ -166,6 +166,13 @@ describe('Shadow DOM & Liquid Glass UI', () => {
       if (ui.scrollFadeTimer) clearTimeout(ui.scrollFadeTimer);
       dom.window.close();
     });
+
+    // Mounted drawer backdrop & toast start truly hidden (zero FOUC / refresh flash), host revealed after CSS
+    assert.equal(ui.backdrop.hidden, true);
+    assert.equal(ui.backdrop.style.display, 'none');
+    assert.equal(ui.toastEl.hidden, true);
+    assert.equal(ui.toastEl.style.display, 'none');
+    assert.equal(ui.host.style.visibility, 'visible');
 
     const sr = ui.shadow;
     assert.ok(sr.querySelector('.gpt-pill-glyph svg'), 'Pill glyph should render inline SVG');
@@ -228,6 +235,9 @@ describe('Shadow DOM & Liquid Glass UI', () => {
 
     // Status chip reflects keys & clicking switches to Keys tab with quota progress bars
     ui.openDrawer();
+    assert.equal(ui.backdrop.hidden, false);
+    assert.equal(ui.backdrop.style.display, '');
+    assert.equal(ui.backdrop.classList.contains('open'), true);
     const statusChip = sr.querySelector('.gpt-status-chip');
     assert.equal(statusChip.textContent, 'No API key · Tap to add');
     assert.equal(statusChip.classList.contains('warn'), true);
@@ -252,10 +262,12 @@ describe('Shadow DOM & Liquid Glass UI', () => {
     ui.uiAutoHostChk.dispatchEvent(new window.Event('change', { bubbles: true }));
     assert.equal(cfgStore.get().autoTranslateHosts.includes('example.com'), true);
 
-    // Escape closes open drawer
+    // Escape closes open drawer and hides backdrop cleanly
     assert.equal(ui.backdrop.classList.contains('open'), true);
     document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     assert.equal(ui.backdrop.classList.contains('open'), false);
+    assert.equal(ui.backdrop.hidden, true);
+    assert.equal(ui.backdrop.style.display, 'none');
 
     // Swipe-down >= 72px on grabber closes open drawer
     const makePointerEvent = (type, props) => {
