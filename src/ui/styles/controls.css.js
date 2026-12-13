@@ -914,7 +914,7 @@ export const CONTROLS_CSS = `
     background: var(--lg-accent-bg);
     color: #FFFFFF;
     font-weight: 600;
-    box-shadow: 0 4px 14px -2px var(--lg-accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 0 0 0.5px var(--lg-accent-border);
   }
 
   /* Custom Liquid Glass Pill Switch */

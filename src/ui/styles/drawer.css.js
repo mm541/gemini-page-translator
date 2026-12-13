@@ -126,9 +126,9 @@ export const DRAWER_CSS = `
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: linear-gradient(145deg, rgba(114, 126, 248, 0.28), rgba(140, 104, 248, 0.10));
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 3px 10px rgba(78, 70, 212, 0.24);
-    color: var(--lg-accent);
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.04));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 3px 10px rgba(0, 0, 0, 0.30);
+    color: var(--lg-text);
   }
   .gpt-title-stack {
     display: flex;
