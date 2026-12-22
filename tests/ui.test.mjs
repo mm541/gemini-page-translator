@@ -140,8 +140,8 @@ describe('Shadow DOM & Liquid Glass UI', () => {
     assert.match(UI_CSS, /@media\s*\(prefers-color-scheme:\s*light\)/);
     assert.match(UI_CSS, /mask-composite:\s*exclude/);
     assert.match(UI_CSS, /@keyframes\s+gpt-progress-sweep-y/);
-    assert.match(UI_CSS, /\.gpt-pill\.docked\.side-right\s+\.gpt-pill-progress/);
-    assert.match(UI_CSS, /\.gpt-pill\.docked\.side-left\s+\.gpt-pill-progress/);
+    assert.match(UI_CSS, /\.gpt-pill\.docked\.side-right\s+\.gpt-pill-progress\s*\{\s*right:\s*0;/);
+    assert.match(UI_CSS, /\.gpt-pill\.docked\.side-left\s+\.gpt-pill-progress\s*\{\s*left:\s*0;/);
     assert.match(UI_CSS, /height:\s*var\(--gpt-progress/);
     assert.equal(UI_CSS.includes('data:image/svg+xml'), false);
 

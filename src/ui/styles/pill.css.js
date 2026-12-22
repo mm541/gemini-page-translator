@@ -207,7 +207,7 @@ export const PILL_CSS = `
     animation: gpt-progress-sweep 1.25s infinite ease-in-out;
   }
 
-  /* Docked edge tab: vertical bottom-to-top progress along the inner edge */
+  /* Docked edge tab: vertical bottom-to-top progress along the flat screen edge */
   .gpt-pill.docked .gpt-pill-progress {
     top: 0;
     bottom: 0;
@@ -215,12 +215,12 @@ export const PILL_CSS = `
     height: auto;
   }
   .gpt-pill.docked.side-right .gpt-pill-progress {
-    left: 0;
-    right: auto;
-  }
-  .gpt-pill.docked.side-left .gpt-pill-progress {
     right: 0;
     left: auto;
+  }
+  .gpt-pill.docked.side-left .gpt-pill-progress {
+    left: 0;
+    right: auto;
   }
   .gpt-pill.docked .gpt-pill-progress-fill {
     position: absolute;

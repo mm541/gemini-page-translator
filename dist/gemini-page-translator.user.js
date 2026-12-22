@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.9.1
+// @version      1.9.2
 // @description  Whole-page structure-preserving translator powered by Gemini (Flash-Lite Duo 3.5 & 3.1, 3.8 Flash, 4 Hydrogen), NVIDIA NIM (Nemotron 3.5 Super/Bolt Duo, 3 Ultra 550B), and any OpenAI-compatible endpoint (OpenRouter, Groq, Cerebras, DeepSeek, Ollama/LM Studio) with SSE streaming, multi-key rotation, and mobile UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -6138,7 +6138,7 @@ ${userPayloadText}` : userPayloadText
     animation: gpt-progress-sweep 1.25s infinite ease-in-out;
   }
 
-  /* Docked edge tab: vertical bottom-to-top progress along the inner edge */
+  /* Docked edge tab: vertical bottom-to-top progress along the flat screen edge */
   .gpt-pill.docked .gpt-pill-progress {
     top: 0;
     bottom: 0;
@@ -6146,12 +6146,12 @@ ${userPayloadText}` : userPayloadText
     height: auto;
   }
   .gpt-pill.docked.side-right .gpt-pill-progress {
-    left: 0;
-    right: auto;
-  }
-  .gpt-pill.docked.side-left .gpt-pill-progress {
     right: 0;
     left: auto;
+  }
+  .gpt-pill.docked.side-left .gpt-pill-progress {
+    left: 0;
+    right: auto;
   }
   .gpt-pill.docked .gpt-pill-progress-fill {
     position: absolute;
