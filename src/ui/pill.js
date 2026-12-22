@@ -140,9 +140,11 @@ export class PillController {
           this.progressFill.classList.remove('indeterminate');
           const pct = Math.max(8, Math.min(100, Math.round((completed / total) * 100)));
           this.progressFill.style.width = `${pct}%`;
+          this.progressFill.style.setProperty('--gpt-progress', `${pct}%`);
         } else {
           this.progressFill.classList.add('indeterminate');
           this.progressFill.style.width = '42%';
+          this.progressFill.style.setProperty('--gpt-progress', '42%');
         }
       }
       return;
@@ -151,6 +153,7 @@ export class PillController {
     if (this.progressFill) {
       this.progressFill.classList.remove('indeterminate');
       this.progressFill.style.width = '0%';
+      this.progressFill.style.setProperty('--gpt-progress', '0%');
     }
     if (state === 'translated') this.label.textContent = 'Original';
     else if (state === 'original') this.label.textContent = 'Translated';

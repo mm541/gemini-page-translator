@@ -139,6 +139,10 @@ describe('Shadow DOM & Liquid Glass UI', () => {
     assert.equal(UI_CSS.includes('backdrop-filter'), false, 'UI CSS should not use GPU backdrop-filter blurs');
     assert.match(UI_CSS, /@media\s*\(prefers-color-scheme:\s*light\)/);
     assert.match(UI_CSS, /mask-composite:\s*exclude/);
+    assert.match(UI_CSS, /@keyframes\s+gpt-progress-sweep-y/);
+    assert.match(UI_CSS, /\.gpt-pill\.docked\.side-right\s+\.gpt-pill-progress/);
+    assert.match(UI_CSS, /\.gpt-pill\.docked\.side-left\s+\.gpt-pill-progress/);
+    assert.match(UI_CSS, /height:\s*var\(--gpt-progress/);
     assert.equal(UI_CSS.includes('data:image/svg+xml'), false);
 
     const { api, dom, window, document } = loadUserscriptInJsdom();
@@ -195,6 +199,7 @@ describe('Shadow DOM & Liquid Glass UI', () => {
     ui.updateProgress({ completed: 1, total: 4, state: 'translating' });
     const progressFill = sr.querySelector('.gpt-pill-progress-fill');
     assert.equal(progressFill.style.width, '25%');
+    assert.equal(progressFill.style.getPropertyValue('--gpt-progress'), '25%');
     assert.equal(progressFill.classList.contains('indeterminate'), false);
     assert.equal(heroBtn.dataset.state, 'translating');
     assert.equal(heroProgressFill.style.width, '25%');
@@ -202,11 +207,13 @@ describe('Shadow DOM & Liquid Glass UI', () => {
 
     ui.updateProgress({ completed: 0, total: 0, state: 'translating' });
     assert.equal(progressFill.classList.contains('indeterminate'), true);
+    assert.equal(progressFill.style.getPropertyValue('--gpt-progress'), '42%');
     assert.equal(heroProgressFill.classList.contains('indeterminate'), true);
 
     fakeTranslator.state = 'translated';
     ui.updateProgress({ completed: 4, total: 4, state: 'translated' });
     assert.equal(progressFill.style.width, '0%');
+    assert.equal(progressFill.style.getPropertyValue('--gpt-progress'), '0%');
     assert.equal(progressFill.classList.contains('indeterminate'), false);
     assert.equal(heroBtn.dataset.state, 'translated');
     assert.equal(heroProgressFill.style.width, '0%');

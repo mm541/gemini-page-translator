@@ -117,6 +117,10 @@ export const TOKENS_CSS = `
     0% { transform: translateX(-110%); }
     100% { transform: translateX(260%); }
   }
+  @keyframes gpt-progress-sweep-y {
+    0% { transform: translateY(110%); }
+    100% { transform: translateY(-260%); }
+  }
   @keyframes gpt-panel-in {
     from { opacity: 0; transform: translateY(5px); }
     to { opacity: 1; transform: translateY(0); }

@@ -206,4 +206,34 @@ export const PILL_CSS = `
     width: 42%;
     animation: gpt-progress-sweep 1.25s infinite ease-in-out;
   }
+
+  /* Docked edge tab: vertical bottom-to-top progress along the inner edge */
+  .gpt-pill.docked .gpt-pill-progress {
+    top: 0;
+    bottom: 0;
+    width: 2.5px;
+    height: auto;
+  }
+  .gpt-pill.docked.side-right .gpt-pill-progress {
+    left: 0;
+    right: auto;
+  }
+  .gpt-pill.docked.side-left .gpt-pill-progress {
+    right: 0;
+    left: auto;
+  }
+  .gpt-pill.docked .gpt-pill-progress-fill {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100% !important;
+    height: var(--gpt-progress, 0%);
+    transition: height 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .gpt-pill.docked .gpt-pill-progress-fill.indeterminate {
+    width: 100% !important;
+    height: 42%;
+    animation: gpt-progress-sweep-y 1.25s infinite ease-in-out;
+  }
 `;

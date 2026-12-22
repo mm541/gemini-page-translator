@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.9.0
+// @version      1.9.1
 // @description  Whole-page structure-preserving translator powered by Gemini (Flash-Lite Duo 3.5 & 3.1, 3.8 Flash, 4 Hydrogen), NVIDIA NIM (Nemotron 3.5 Super/Bolt Duo, 3 Ultra 550B), and any OpenAI-compatible endpoint (OpenRouter, Groq, Cerebras, DeepSeek, Ollama/LM Studio) with SSE streaming, multi-key rotation, and mobile UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -5902,6 +5902,10 @@ ${userPayloadText}` : userPayloadText
     0% { transform: translateX(-110%); }
     100% { transform: translateX(260%); }
   }
+  @keyframes gpt-progress-sweep-y {
+    0% { transform: translateY(110%); }
+    100% { transform: translateY(-260%); }
+  }
   @keyframes gpt-panel-in {
     from { opacity: 0; transform: translateY(5px); }
     to { opacity: 1; transform: translateY(0); }
@@ -6132,6 +6136,36 @@ ${userPayloadText}` : userPayloadText
   .gpt-pill-progress-fill.indeterminate {
     width: 42%;
     animation: gpt-progress-sweep 1.25s infinite ease-in-out;
+  }
+
+  /* Docked edge tab: vertical bottom-to-top progress along the inner edge */
+  .gpt-pill.docked .gpt-pill-progress {
+    top: 0;
+    bottom: 0;
+    width: 2.5px;
+    height: auto;
+  }
+  .gpt-pill.docked.side-right .gpt-pill-progress {
+    left: 0;
+    right: auto;
+  }
+  .gpt-pill.docked.side-left .gpt-pill-progress {
+    right: 0;
+    left: auto;
+  }
+  .gpt-pill.docked .gpt-pill-progress-fill {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100% !important;
+    height: var(--gpt-progress, 0%);
+    transition: height 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .gpt-pill.docked .gpt-pill-progress-fill.indeterminate {
+    width: 100% !important;
+    height: 42%;
+    animation: gpt-progress-sweep-y 1.25s infinite ease-in-out;
   }
 `;
 
@@ -7955,9 +7989,11 @@ ${userPayloadText}` : userPayloadText
             this.progressFill.classList.remove("indeterminate");
             const pct = Math.max(8, Math.min(100, Math.round(completed / total * 100)));
             this.progressFill.style.width = `${pct}%`;
+            this.progressFill.style.setProperty("--gpt-progress", `${pct}%`);
           } else {
             this.progressFill.classList.add("indeterminate");
             this.progressFill.style.width = "42%";
+            this.progressFill.style.setProperty("--gpt-progress", "42%");
           }
         }
         return;
@@ -7965,6 +8001,7 @@ ${userPayloadText}` : userPayloadText
       if (this.progressFill) {
         this.progressFill.classList.remove("indeterminate");
         this.progressFill.style.width = "0%";
+        this.progressFill.style.setProperty("--gpt-progress", "0%");
       }
       if (state === "translated") this.label.textContent = "Original";
       else if (state === "original") this.label.textContent = "Translated";
