@@ -125,20 +125,48 @@ export const TOKENS_CSS = `
     from { opacity: 0; transform: translateY(5px); }
     to { opacity: 1; transform: translateY(0); }
   }
+  @keyframes gpt-panel-out {
+    from { opacity: 1; transform: translateY(0); }
+    to { opacity: 0; transform: translateY(-4px); }
+  }
   @keyframes gpt-pop-in {
     from { opacity: 0; transform: scale(0.96) translateY(-5px); }
     to { opacity: 1; transform: scale(1) translateY(0); }
+  }
+  @keyframes gpt-pop-out {
+    from { opacity: 1; transform: scale(1) translateY(0); }
+    to { opacity: 0; transform: scale(0.96) translateY(-4px); }
   }
   @keyframes gpt-fade-in {
     from { opacity: 0; }
     to { opacity: 1; }
   }
+  @keyframes gpt-fade-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
   @keyframes gpt-drawer-in {
     from { opacity: 0; transform: translateY(14px) scale(0.97); }
     to { opacity: 1; transform: translateY(0) scale(1); }
   }
+  @keyframes gpt-drawer-out {
+    from { opacity: 1; transform: translateY(0) scale(1); }
+    to { opacity: 0; transform: translateY(12px) scale(0.97); }
+  }
   @keyframes gpt-sheet-in {
     from { opacity: 0; transform: translateY(28px); }
     to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes gpt-sheet-out {
+    from { opacity: 1; transform: translateY(0); }
+    to { opacity: 0; transform: translateY(32px); }
+  }
+  @keyframes gpt-toast-in {
+    from { opacity: 0; transform: translateX(-50%) translateY(10px) scale(0.95); }
+    to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+  }
+  @keyframes gpt-toast-out {
+    from { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+    to { opacity: 0; transform: translateX(-50%) translateY(8px) scale(0.96); }
   }
 `;

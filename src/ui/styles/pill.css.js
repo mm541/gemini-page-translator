@@ -17,8 +17,10 @@ export const PILL_CSS = `
     touch-action: none;
     user-select: none;
     opacity: 0.96;
+    visibility: visible;
     transition:
       opacity 0.24s ease,
+      visibility 0.24s ease,
       left 0.28s cubic-bezier(0.22, 1, 0.36, 1),
       right 0.28s cubic-bezier(0.22, 1, 0.36, 1),
       border-radius 0.28s cubic-bezier(0.22, 1, 0.36, 1),
@@ -67,14 +69,31 @@ export const PILL_CSS = `
   }
   .gpt-pill.docked .gpt-pill-btn {
     flex-direction: column;
-    gap: 4px;
+    gap: 0;
     padding: 4px 2px;
     min-height: 40px;
     min-width: 24px;
   }
-  .gpt-pill.docked .gpt-pill-label,
+  .gpt-pill.docked .gpt-pill-glyph {
+    margin-top: 4px;
+  }
+  .gpt-pill.docked .gpt-pill-label {
+    max-width: 0;
+    max-height: 0;
+    margin: 0;
+    opacity: 0;
+    transform: translateX(-4px);
+    pointer-events: none;
+  }
   .gpt-pill.docked .gpt-pill-gear {
-    display: none;
+    width: 0;
+    height: 0;
+    margin-left: -4px;
+    opacity: 0;
+    transform: scale(0.65);
+    box-shadow: none;
+    overflow: hidden;
+    pointer-events: none;
   }
   .gpt-pill.expanded {
     opacity: 1;
@@ -82,10 +101,22 @@ export const PILL_CSS = `
     padding: 4px 5px 4px 7px;
   }
   .gpt-pill.expanded .gpt-pill-glyph {
-    display: none;
+    width: 0;
+    height: 0;
+    margin: 0;
+    opacity: 0;
+    transform: scale(0.6);
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .gpt-pill.expanded .gpt-pill-label {
+    margin-left: 7px;
   }
   .gpt-pill.hidden {
-    display: none;
+    opacity: 0;
+    visibility: hidden;
+    transform: scale(0.84);
+    pointer-events: none;
   }
 
   .gpt-pill-glyph {
@@ -98,6 +129,26 @@ export const PILL_CSS = `
     height: 16px;
     color: var(--lg-text);
     opacity: 0.92;
+    transition:
+      opacity 0.18s ease,
+      transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+      width 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+      height 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+      margin 0.2s ease;
+  }
+  .gpt-pill-label {
+    display: inline-block;
+    max-width: 180px;
+    max-height: 24px;
+    overflow: hidden;
+    opacity: 1;
+    transform: translateX(0);
+    transition:
+      max-width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+      max-height 0.2s ease,
+      opacity 0.18s ease,
+      transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+      margin 0.2s ease;
   }
   .gpt-pill.translating .gpt-pill-glyph svg {
     animation: gpt-spin 1.1s linear infinite;
@@ -116,13 +167,13 @@ export const PILL_CSS = `
     letter-spacing: -0.01em;
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 0;
     padding: 5px 10px;
     border-radius: 999px;
     cursor: pointer;
     min-height: 30px;
     white-space: nowrap;
-    transition: background 0.18s ease, transform 0.15s ease;
+    transition: background 0.18s ease, transform 0.15s ease, padding 0.24s cubic-bezier(0.22, 1, 0.36, 1), min-height 0.22s ease, min-width 0.22s ease;
   }
   .gpt-pill-btn:hover {
     background: var(--lg-well);
@@ -147,7 +198,15 @@ export const PILL_CSS = `
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: background 0.18s ease, color 0.18s ease, transform 0.18s ease;
+    flex-shrink: 0;
+    transition:
+      background 0.18s ease,
+      color 0.18s ease,
+      transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+      width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+      height 0.2s ease,
+      opacity 0.18s ease,
+      margin 0.24s ease;
   }
   .gpt-pill-gear:hover {
     background: var(--lg-card-hover);

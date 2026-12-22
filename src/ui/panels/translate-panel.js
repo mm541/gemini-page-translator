@@ -132,7 +132,7 @@ export function createTranslatePanel(ctx) {
   }
   const uiCustomLang = document.createElement('input');
   uiCustomLang.type = 'text';
-  uiCustomLang.className = 'gpt-input';
+  uiCustomLang.className = 'gpt-input gpt-reveal-in';
   uiCustomLang.placeholder = 'Enter custom language (e.g. Bengali)';
   uiCustomLang.style.display = 'none';
 

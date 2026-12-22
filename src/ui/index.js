@@ -24,6 +24,9 @@ export class TranslatorUI {
     this.tabsEl = null;
     this.toastEl = null;
     this.toastTimer = null;
+    this.toastHideTimer = null;
+    this.drawerHideTimer = null;
+    this.panelLeaveTimers = new WeakMap();
     this.hostObserver = null;
     this.activeTab = 'translate';
     this.progress = { completed: 0, total: 0, state: 'idle' };
@@ -370,8 +373,9 @@ export class TranslatorUI {
   switchTab(tabId) {
     this._ensurePanelsBuilt();
     closeGlassPicker(this.shadow);
+    const prevTab = this.activeTab;
     if (
-      this.activeTab === 'keys' &&
+      prevTab === 'keys' &&
       tabId !== 'keys' &&
       this.panelCtrls.keys &&
       typeof this.panelCtrls.keys.clearSensitiveFields === 'function'
@@ -387,16 +391,46 @@ export class TranslatorUI {
       btn.classList.toggle('active', id === tabId);
     }
     for (const [id, ctrl] of Object.entries(this.panelCtrls)) {
-      ctrl.el.classList.toggle('active', id === tabId);
+      const el = ctrl.el;
+      const existingTimer = this.panelLeaveTimers.get(el);
+      if (existingTimer) {
+        clearTimeout(existingTimer);
+        this.panelLeaveTimers.delete(el);
+      }
+      if (id === tabId) {
+        el.classList.remove('leaving');
+        el.classList.add('active');
+      } else if (
+        id === prevTab &&
+        prevTab !== tabId &&
+        el.classList.contains('active') &&
+        this.backdrop &&
+        this.backdrop.classList.contains('open')
+      ) {
+        el.classList.remove('active');
+        el.classList.add('leaving');
+        const timer = setTimeout(() => {
+          this.panelLeaveTimers.delete(el);
+          el.classList.remove('leaving');
+        }, 170);
+        this.panelLeaveTimers.set(el, timer);
+      } else {
+        el.classList.remove('active', 'leaving');
+      }
     }
     this._renderSettingsState();
   }
 
   openDrawer(tabId = null) {
     this._ensurePanelsBuilt();
+    if (this.drawerHideTimer) {
+      clearTimeout(this.drawerHideTimer);
+      this.drawerHideTimer = null;
+    }
     this.switchTab(tabId || this.activeTab || 'translate');
     this.drawer.classList.remove('dragging');
     this.drawer.style.transform = '';
+    this.backdrop.classList.remove('closing');
     this.backdrop.hidden = false;
     this.backdrop.style.display = '';
     this.backdrop.classList.add('open');
@@ -413,9 +447,21 @@ export class TranslatorUI {
     }
     this.drawer.classList.remove('dragging');
     this.drawer.style.transform = '';
+    if (this.drawerHideTimer) {
+      clearTimeout(this.drawerHideTimer);
+      this.drawerHideTimer = null;
+    }
+    if (!this.backdrop || this.backdrop.hidden) return;
     this.backdrop.classList.remove('open');
-    this.backdrop.hidden = true;
-    this.backdrop.style.display = 'none';
+    this.backdrop.classList.add('closing');
+    this.drawerHideTimer = setTimeout(() => {
+      this.drawerHideTimer = null;
+      if (this.backdrop && !this.backdrop.classList.contains('open')) {
+        this.backdrop.classList.remove('closing');
+        this.backdrop.hidden = true;
+        this.backdrop.style.display = 'none';
+      }
+    }, 210);
   }
 
   updateProgress(progress) {
@@ -487,15 +533,27 @@ export class TranslatorUI {
       dot.style.boxShadow = '0 0 8px rgba(251, 113, 133, 0.5)';
     }
     this.toastEl.append(dot, document.createTextNode(msg));
+    if (this.toastHideTimer) {
+      clearTimeout(this.toastHideTimer);
+      this.toastHideTimer = null;
+    }
     this.toastEl.hidden = false;
     this.toastEl.style.display = '';
     this.toastEl.className = `gpt-toast show ${kind || 'info'}`;
     if (this.toastTimer) clearTimeout(this.toastTimer);
     const duration = kind === 'error' || kind === 'warn' ? 6500 : 3200;
     this.toastTimer = setTimeout(() => {
+      this.toastTimer = null;
       this.toastEl.classList.remove('show');
-      this.toastEl.hidden = true;
-      this.toastEl.style.display = 'none';
+      this.toastEl.classList.add('closing');
+      this.toastHideTimer = setTimeout(() => {
+        this.toastHideTimer = null;
+        if (!this.toastEl.classList.contains('show')) {
+          this.toastEl.classList.remove('closing');
+          this.toastEl.hidden = true;
+          this.toastEl.style.display = 'none';
+        }
+      }, 210);
     }, duration);
   }
 

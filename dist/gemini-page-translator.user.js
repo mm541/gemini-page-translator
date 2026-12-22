@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.9.2
+// @version      1.9.3
 // @description  Whole-page structure-preserving translator powered by Gemini (Flash-Lite Duo 3.5 & 3.1, 3.8 Flash, 4 Hydrogen), NVIDIA NIM (Nemotron 3.5 Super/Bolt Duo, 3 Ultra 550B), and any OpenAI-compatible endpoint (OpenRouter, Groq, Cerebras, DeepSeek, Ollama/LM Studio) with SSE streaming, multi-key rotation, and mobile UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -5910,21 +5910,49 @@ ${userPayloadText}` : userPayloadText
     from { opacity: 0; transform: translateY(5px); }
     to { opacity: 1; transform: translateY(0); }
   }
+  @keyframes gpt-panel-out {
+    from { opacity: 1; transform: translateY(0); }
+    to { opacity: 0; transform: translateY(-4px); }
+  }
   @keyframes gpt-pop-in {
     from { opacity: 0; transform: scale(0.96) translateY(-5px); }
     to { opacity: 1; transform: scale(1) translateY(0); }
+  }
+  @keyframes gpt-pop-out {
+    from { opacity: 1; transform: scale(1) translateY(0); }
+    to { opacity: 0; transform: scale(0.96) translateY(-4px); }
   }
   @keyframes gpt-fade-in {
     from { opacity: 0; }
     to { opacity: 1; }
   }
+  @keyframes gpt-fade-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
   @keyframes gpt-drawer-in {
     from { opacity: 0; transform: translateY(14px) scale(0.97); }
     to { opacity: 1; transform: translateY(0) scale(1); }
   }
+  @keyframes gpt-drawer-out {
+    from { opacity: 1; transform: translateY(0) scale(1); }
+    to { opacity: 0; transform: translateY(12px) scale(0.97); }
+  }
   @keyframes gpt-sheet-in {
     from { opacity: 0; transform: translateY(28px); }
     to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes gpt-sheet-out {
+    from { opacity: 1; transform: translateY(0); }
+    to { opacity: 0; transform: translateY(32px); }
+  }
+  @keyframes gpt-toast-in {
+    from { opacity: 0; transform: translateX(-50%) translateY(10px) scale(0.95); }
+    to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+  }
+  @keyframes gpt-toast-out {
+    from { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+    to { opacity: 0; transform: translateX(-50%) translateY(8px) scale(0.96); }
   }
 `;
 
@@ -5948,8 +5976,10 @@ ${userPayloadText}` : userPayloadText
     touch-action: none;
     user-select: none;
     opacity: 0.96;
+    visibility: visible;
     transition:
       opacity 0.24s ease,
+      visibility 0.24s ease,
       left 0.28s cubic-bezier(0.22, 1, 0.36, 1),
       right 0.28s cubic-bezier(0.22, 1, 0.36, 1),
       border-radius 0.28s cubic-bezier(0.22, 1, 0.36, 1),
@@ -5998,14 +6028,31 @@ ${userPayloadText}` : userPayloadText
   }
   .gpt-pill.docked .gpt-pill-btn {
     flex-direction: column;
-    gap: 4px;
+    gap: 0;
     padding: 4px 2px;
     min-height: 40px;
     min-width: 24px;
   }
-  .gpt-pill.docked .gpt-pill-label,
+  .gpt-pill.docked .gpt-pill-glyph {
+    margin-top: 4px;
+  }
+  .gpt-pill.docked .gpt-pill-label {
+    max-width: 0;
+    max-height: 0;
+    margin: 0;
+    opacity: 0;
+    transform: translateX(-4px);
+    pointer-events: none;
+  }
   .gpt-pill.docked .gpt-pill-gear {
-    display: none;
+    width: 0;
+    height: 0;
+    margin-left: -4px;
+    opacity: 0;
+    transform: scale(0.65);
+    box-shadow: none;
+    overflow: hidden;
+    pointer-events: none;
   }
   .gpt-pill.expanded {
     opacity: 1;
@@ -6013,10 +6060,22 @@ ${userPayloadText}` : userPayloadText
     padding: 4px 5px 4px 7px;
   }
   .gpt-pill.expanded .gpt-pill-glyph {
-    display: none;
+    width: 0;
+    height: 0;
+    margin: 0;
+    opacity: 0;
+    transform: scale(0.6);
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .gpt-pill.expanded .gpt-pill-label {
+    margin-left: 7px;
   }
   .gpt-pill.hidden {
-    display: none;
+    opacity: 0;
+    visibility: hidden;
+    transform: scale(0.84);
+    pointer-events: none;
   }
 
   .gpt-pill-glyph {
@@ -6029,6 +6088,26 @@ ${userPayloadText}` : userPayloadText
     height: 16px;
     color: var(--lg-text);
     opacity: 0.92;
+    transition:
+      opacity 0.18s ease,
+      transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+      width 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+      height 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+      margin 0.2s ease;
+  }
+  .gpt-pill-label {
+    display: inline-block;
+    max-width: 180px;
+    max-height: 24px;
+    overflow: hidden;
+    opacity: 1;
+    transform: translateX(0);
+    transition:
+      max-width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+      max-height 0.2s ease,
+      opacity 0.18s ease,
+      transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+      margin 0.2s ease;
   }
   .gpt-pill.translating .gpt-pill-glyph svg {
     animation: gpt-spin 1.1s linear infinite;
@@ -6047,13 +6126,13 @@ ${userPayloadText}` : userPayloadText
     letter-spacing: -0.01em;
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 0;
     padding: 5px 10px;
     border-radius: 999px;
     cursor: pointer;
     min-height: 30px;
     white-space: nowrap;
-    transition: background 0.18s ease, transform 0.15s ease;
+    transition: background 0.18s ease, transform 0.15s ease, padding 0.24s cubic-bezier(0.22, 1, 0.36, 1), min-height 0.22s ease, min-width 0.22s ease;
   }
   .gpt-pill-btn:hover {
     background: var(--lg-well);
@@ -6078,7 +6157,15 @@ ${userPayloadText}` : userPayloadText
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: background 0.18s ease, color 0.18s ease, transform 0.18s ease;
+    flex-shrink: 0;
+    transition:
+      background 0.18s ease,
+      color 0.18s ease,
+      transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+      width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+      height 0.2s ease,
+      opacity 0.18s ease,
+      margin 0.24s ease;
   }
   .gpt-pill-gear:hover {
     background: var(--lg-card-hover);
@@ -6188,7 +6275,12 @@ ${userPayloadText}` : userPayloadText
   .gpt-backdrop.open {
     display: flex;
     pointer-events: auto;
-    animation: gpt-fade-in 0.16s ease;
+    animation: gpt-fade-in 0.2s ease both;
+  }
+  .gpt-backdrop.closing {
+    display: flex;
+    pointer-events: none;
+    animation: gpt-fade-out 0.2s ease both;
   }
 
   .gpt-drawer {
@@ -6222,7 +6314,10 @@ ${userPayloadText}` : userPayloadText
     z-index: 5;
   }
   .gpt-backdrop.open .gpt-drawer {
-    animation: gpt-drawer-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    animation: gpt-drawer-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .gpt-backdrop.closing .gpt-drawer {
+    animation: gpt-drawer-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
   }
   .gpt-drawer.dragging {
     transition: none;
@@ -6259,7 +6354,10 @@ ${userPayloadText}` : userPayloadText
       padding-bottom: env(safe-area-inset-bottom, 0px);
     }
     .gpt-backdrop.open .gpt-drawer {
-      animation: gpt-sheet-in 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+      animation: gpt-sheet-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    .gpt-backdrop.closing .gpt-drawer {
+      animation: gpt-sheet-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
     }
     .gpt-drawer::before {
       padding: 1px 1px 0 1px;
@@ -6452,7 +6550,18 @@ ${userPayloadText}` : userPayloadText
   }
   .gpt-panel.active {
     display: flex;
-    animation: gpt-panel-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    animation: gpt-panel-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .gpt-panel.leaving {
+    display: flex;
+    position: absolute;
+    top: 14px;
+    left: 16px;
+    right: 16px;
+    max-height: calc(100% - 14px);
+    overflow: hidden;
+    pointer-events: none;
+    animation: gpt-panel-out 0.16s ease both;
   }
 
   /* Floating Satin Toast */
@@ -6493,9 +6602,11 @@ ${userPayloadText}` : userPayloadText
   }
   .gpt-toast.show {
     display: inline-flex;
-    opacity: 1;
-    transform: translateX(-50%) translateY(0) scale(1);
-    animation: gpt-fade-in 0.18s ease;
+    animation: gpt-toast-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .gpt-toast.closing {
+    display: inline-flex;
+    animation: gpt-toast-out 0.2s ease both;
   }
   .gpt-toast.warn {
     color: var(--lg-warn);
@@ -6552,6 +6663,7 @@ ${userPayloadText}` : userPayloadText
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
+    transition: color 0.22s ease, transform 0.2s ease;
   }
   .gpt-hero-status {
     display: flex;
@@ -6573,6 +6685,7 @@ ${userPayloadText}` : userPayloadText
     flex-shrink: 0;
     background: var(--lg-accent);
     opacity: 0.72;
+    transition: background 0.24s ease, box-shadow 0.24s ease, opacity 0.24s ease;
   }
   .gpt-hero-orb.translating {
     opacity: 1;
@@ -6853,7 +6966,10 @@ ${userPayloadText}` : userPayloadText
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    transition: color 0.16s ease;
+    transition: color 0.16s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .gpt-select-trigger.open .gpt-select-chevron {
+    transform: rotate(180deg);
   }
   .gpt-select-trigger:hover .gpt-select-chevron,
   .gpt-select-trigger.open .gpt-select-chevron {
@@ -6867,6 +6983,9 @@ ${userPayloadText}` : userPayloadText
     pointer-events: auto;
     background: transparent;
   }
+  .gpt-picker-backdrop.closing {
+    pointer-events: none;
+  }
   .gpt-picker-menu {
     position: fixed;
     display: flex;
@@ -6876,8 +6995,11 @@ ${userPayloadText}` : userPayloadText
     border-radius: 18px;
     box-shadow: 0 26px 70px rgba(0, 0, 0, 0.64), 0 6px 20px rgba(0, 0, 0, 0.34);
     color: var(--lg-text);
-    animation: gpt-pop-in 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    animation: gpt-pop-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
     transform-origin: top center;
+  }
+  .gpt-picker-backdrop.closing .gpt-picker-menu {
+    animation: gpt-pop-out 0.16s ease both;
   }
   .gpt-picker-menu.flip-up {
     transform-origin: bottom center;
@@ -6946,6 +7068,12 @@ ${userPayloadText}` : userPayloadText
     font-size: 12.5px;
     color: var(--lg-muted);
     text-align: center;
+  }
+  .gpt-picker-empty:not([hidden]) {
+    animation: gpt-fade-in 0.16s ease both;
+  }
+  .gpt-reveal-in {
+    animation: gpt-panel-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
   .gpt-picker-list {
     position: relative;
@@ -7088,6 +7216,10 @@ ${userPayloadText}` : userPayloadText
       display: flex;
       align-items: flex-end;
       justify-content: stretch;
+      animation: gpt-fade-in 0.2s ease both;
+    }
+    .gpt-picker-backdrop.closing {
+      animation: gpt-fade-out 0.2s ease both;
     }
     .gpt-picker-menu {
       position: relative !important;
@@ -7096,8 +7228,11 @@ ${userPayloadText}` : userPayloadText
       max-height: 76dvh !important;
       border-radius: 26px 26px 0 0;
       padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-      animation: gpt-sheet-in 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+      animation: gpt-sheet-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
       transform-origin: bottom center;
+    }
+    .gpt-picker-backdrop.closing .gpt-picker-menu {
+      animation: gpt-sheet-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
     }
     .gpt-picker-menu::before {
       padding: 1px 1px 0 1px;
@@ -7647,17 +7782,30 @@ ${userPayloadText}` : userPayloadText
     .gpt-pill,
     .gpt-pill-btn,
     .gpt-pill-gear,
+    .gpt-pill-label,
+    .gpt-pill-glyph,
+    .gpt-pill.hidden,
     .gpt-util-btn,
+    .gpt-hero-orb,
+    .gpt-hero-btn-icon,
     .gpt-select-trigger,
     .gpt-select-chevron,
+    .gpt-picker-backdrop,
+    .gpt-picker-backdrop.closing,
     .gpt-picker-menu,
+    .gpt-picker-backdrop.closing .gpt-picker-menu,
     .gpt-picker-option,
+    .gpt-picker-empty:not([hidden]),
+    .gpt-reveal-in,
     .gpt-backdrop,
     .gpt-backdrop.open,
+    .gpt-backdrop.closing,
     .gpt-drawer,
     .gpt-backdrop.open .gpt-drawer,
+    .gpt-backdrop.closing .gpt-drawer,
     .gpt-toast,
     .gpt-toast.show,
+    .gpt-toast.closing,
     .gpt-tab-indicator,
     .gpt-seg-indicator,
     .gpt-toggle-track,
@@ -7665,7 +7813,8 @@ ${userPayloadText}` : userPayloadText
     .gpt-pill-progress-fill,
     .gpt-hero-progress-fill,
     .gpt-quota-fill,
-    .gpt-panel.active {
+    .gpt-panel.active,
+    .gpt-panel.leaving {
       transition: none !important;
       animation: none !important;
     }
@@ -8167,9 +8316,14 @@ ${userPayloadText}` : userPayloadText
     }
     if (state.backdrop) {
       state.backdrop.classList.remove("open");
-      if (state.backdrop.parentNode) {
-        state.backdrop.parentNode.removeChild(state.backdrop);
-      }
+      state.backdrop.classList.add("closing");
+      state.backdrop.style.pointerEvents = "none";
+      const node = state.backdrop;
+      setTimeout(() => {
+        if (node.parentNode) {
+          node.parentNode.removeChild(node);
+        }
+      }, 210);
     }
     return true;
   }
@@ -8184,6 +8338,11 @@ ${userPayloadText}` : userPayloadText
       return;
     }
     closeGlassPicker(rootKey);
+    if (hostContainer && typeof hostContainer.querySelectorAll === "function") {
+      for (const stale of hostContainer.querySelectorAll(".gpt-picker-backdrop.closing")) {
+        if (stale.parentNode) stale.parentNode.removeChild(stale);
+      }
+    }
     const backdrop = document.createElement("div");
     backdrop.className = "gpt-picker-backdrop open";
     const menu = document.createElement("div");
@@ -8708,7 +8867,7 @@ ${userPayloadText}` : userPayloadText
     }
     const uiCustomLang = document.createElement("input");
     uiCustomLang.type = "text";
-    uiCustomLang.className = "gpt-input";
+    uiCustomLang.className = "gpt-input gpt-reveal-in";
     uiCustomLang.placeholder = "Enter custom language (e.g. Bengali)";
     uiCustomLang.style.display = "none";
     uiLangSelect.addEventListener("change", () => {
@@ -9720,6 +9879,9 @@ ${userPayloadText}` : userPayloadText
       this.tabsEl = null;
       this.toastEl = null;
       this.toastTimer = null;
+      this.toastHideTimer = null;
+      this.drawerHideTimer = null;
+      this.panelLeaveTimers = /* @__PURE__ */ new WeakMap();
       this.hostObserver = null;
       this.activeTab = "translate";
       this.progress = { completed: 0, total: 0, state: "idle" };
@@ -10013,7 +10175,8 @@ ${userPayloadText}` : userPayloadText
     switchTab(tabId) {
       this._ensurePanelsBuilt();
       closeGlassPicker(this.shadow);
-      if (this.activeTab === "keys" && tabId !== "keys" && this.panelCtrls.keys && typeof this.panelCtrls.keys.clearSensitiveFields === "function") {
+      const prevTab = this.activeTab;
+      if (prevTab === "keys" && tabId !== "keys" && this.panelCtrls.keys && typeof this.panelCtrls.keys.clearSensitiveFields === "function") {
         this.panelCtrls.keys.clearSensitiveFields();
       }
       this.activeTab = tabId;
@@ -10025,15 +10188,39 @@ ${userPayloadText}` : userPayloadText
         btn.classList.toggle("active", id === tabId);
       }
       for (const [id, ctrl] of Object.entries(this.panelCtrls)) {
-        ctrl.el.classList.toggle("active", id === tabId);
+        const el = ctrl.el;
+        const existingTimer = this.panelLeaveTimers.get(el);
+        if (existingTimer) {
+          clearTimeout(existingTimer);
+          this.panelLeaveTimers.delete(el);
+        }
+        if (id === tabId) {
+          el.classList.remove("leaving");
+          el.classList.add("active");
+        } else if (id === prevTab && prevTab !== tabId && el.classList.contains("active") && this.backdrop && this.backdrop.classList.contains("open")) {
+          el.classList.remove("active");
+          el.classList.add("leaving");
+          const timer = setTimeout(() => {
+            this.panelLeaveTimers.delete(el);
+            el.classList.remove("leaving");
+          }, 170);
+          this.panelLeaveTimers.set(el, timer);
+        } else {
+          el.classList.remove("active", "leaving");
+        }
       }
       this._renderSettingsState();
     }
     openDrawer(tabId = null) {
       this._ensurePanelsBuilt();
+      if (this.drawerHideTimer) {
+        clearTimeout(this.drawerHideTimer);
+        this.drawerHideTimer = null;
+      }
       this.switchTab(tabId || this.activeTab || "translate");
       this.drawer.classList.remove("dragging");
       this.drawer.style.transform = "";
+      this.backdrop.classList.remove("closing");
       this.backdrop.hidden = false;
       this.backdrop.style.display = "";
       this.backdrop.classList.add("open");
@@ -10045,9 +10232,21 @@ ${userPayloadText}` : userPayloadText
       }
       this.drawer.classList.remove("dragging");
       this.drawer.style.transform = "";
+      if (this.drawerHideTimer) {
+        clearTimeout(this.drawerHideTimer);
+        this.drawerHideTimer = null;
+      }
+      if (!this.backdrop || this.backdrop.hidden) return;
       this.backdrop.classList.remove("open");
-      this.backdrop.hidden = true;
-      this.backdrop.style.display = "none";
+      this.backdrop.classList.add("closing");
+      this.drawerHideTimer = setTimeout(() => {
+        this.drawerHideTimer = null;
+        if (this.backdrop && !this.backdrop.classList.contains("open")) {
+          this.backdrop.classList.remove("closing");
+          this.backdrop.hidden = true;
+          this.backdrop.style.display = "none";
+        }
+      }, 210);
     }
     updateProgress(progress) {
       this.progress = progress;
@@ -10106,15 +10305,27 @@ ${userPayloadText}` : userPayloadText
         dot.style.boxShadow = "0 0 8px rgba(251, 113, 133, 0.5)";
       }
       this.toastEl.append(dot, document.createTextNode(msg));
+      if (this.toastHideTimer) {
+        clearTimeout(this.toastHideTimer);
+        this.toastHideTimer = null;
+      }
       this.toastEl.hidden = false;
       this.toastEl.style.display = "";
       this.toastEl.className = `gpt-toast show ${kind || "info"}`;
       if (this.toastTimer) clearTimeout(this.toastTimer);
       const duration = kind === "error" || kind === "warn" ? 6500 : 3200;
       this.toastTimer = setTimeout(() => {
+        this.toastTimer = null;
         this.toastEl.classList.remove("show");
-        this.toastEl.hidden = true;
-        this.toastEl.style.display = "none";
+        this.toastEl.classList.add("closing");
+        this.toastHideTimer = setTimeout(() => {
+          this.toastHideTimer = null;
+          if (!this.toastEl.classList.contains("show")) {
+            this.toastEl.classList.remove("closing");
+            this.toastEl.hidden = true;
+            this.toastEl.style.display = "none";
+          }
+        }, 210);
       }, duration);
     }
     _registerMenuCommands() {

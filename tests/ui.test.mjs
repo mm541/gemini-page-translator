@@ -140,6 +140,11 @@ describe('Shadow DOM & Liquid Glass UI', () => {
     assert.match(UI_CSS, /@media\s*\(prefers-color-scheme:\s*light\)/);
     assert.match(UI_CSS, /mask-composite:\s*exclude/);
     assert.match(UI_CSS, /@keyframes\s+gpt-progress-sweep-y/);
+    assert.match(UI_CSS, /@keyframes\s+gpt-drawer-out/);
+    assert.match(UI_CSS, /@keyframes\s+gpt-sheet-out/);
+    assert.match(UI_CSS, /@keyframes\s+gpt-pop-out/);
+    assert.match(UI_CSS, /@keyframes\s+gpt-panel-out/);
+    assert.match(UI_CSS, /@keyframes\s+gpt-toast-out/);
     assert.match(UI_CSS, /\.gpt-pill\.docked\.side-right\s+\.gpt-pill-progress\s*\{\s*right:\s*0;/);
     assert.match(UI_CSS, /\.gpt-pill\.docked\.side-left\s+\.gpt-pill-progress\s*\{\s*left:\s*0;/);
     assert.match(UI_CSS, /height:\s*var\(--gpt-progress/);
@@ -262,10 +267,13 @@ describe('Shadow DOM & Liquid Glass UI', () => {
     ui.uiAutoHostChk.dispatchEvent(new window.Event('change', { bubbles: true }));
     assert.equal(cfgStore.get().autoTranslateHosts.includes('example.com'), true);
 
-    // Escape closes open drawer and hides backdrop cleanly
+    // Escape closes open drawer with smooth exit transition before hiding backdrop
     assert.equal(ui.backdrop.classList.contains('open'), true);
     document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     assert.equal(ui.backdrop.classList.contains('open'), false);
+    assert.equal(ui.backdrop.classList.contains('closing'), true);
+    await new Promise((r) => setTimeout(r, 240));
+    assert.equal(ui.backdrop.classList.contains('closing'), false);
     assert.equal(ui.backdrop.hidden, true);
     assert.equal(ui.backdrop.style.display, 'none');
 
@@ -399,10 +407,13 @@ describe('Shadow DOM & Liquid Glass UI', () => {
     assert.equal(sr.querySelectorAll('.gpt-picker-group-card').length, 2, 'Grouped option cards must render');
     assert.ok(sr.querySelector('.gpt-picker-opt-meta'), 'Structured meta pills must render in picker rows');
 
-    // Escape closes picker WITHOUT closing the underlying Settings drawer
+    // Escape closes picker with exit transition WITHOUT closing the underlying Settings drawer
     document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    assert.equal(sr.querySelector('.gpt-picker-backdrop'), null);
+    assert.equal(sr.querySelector('.gpt-picker-backdrop.open'), null);
+    assert.ok(sr.querySelector('.gpt-picker-backdrop.closing'));
     assert.equal(ui.backdrop.classList.contains('open'), true, 'Drawer must stay open when closing picker with Esc');
+    await new Promise((r) => setTimeout(r, 240));
+    assert.equal(sr.querySelector('.gpt-picker-backdrop'), null);
 
     // Selecting an option updates underlying <select>, ConfigStore, and trigger text
     modelTrigger.click();
@@ -412,7 +423,8 @@ describe('Shadow DOM & Liquid Glass UI', () => {
     assert.equal(ui.uiModelSelect.value, 'preset:nim');
     assert.equal(cfgStore.get().modelPreset, 'nim');
     assert.match(modelTrigger.textContent, /NVIDIA NIM Duo/);
-    assert.equal(sr.querySelector('.gpt-picker-backdrop'), null);
+    assert.equal(sr.querySelector('.gpt-picker-backdrop.open'), null);
+    assert.ok(sr.querySelector('.gpt-picker-backdrop.closing'));
 
     // Target Language picker keeps all 15 options, supports instant search filter, and reveals custom language input
     const langTrigger = triggers[0];

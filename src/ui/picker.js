@@ -17,9 +17,14 @@ export function closeGlassPicker(root) {
   }
   if (state.backdrop) {
     state.backdrop.classList.remove('open');
-    if (state.backdrop.parentNode) {
-      state.backdrop.parentNode.removeChild(state.backdrop);
-    }
+    state.backdrop.classList.add('closing');
+    state.backdrop.style.pointerEvents = 'none';
+    const node = state.backdrop;
+    setTimeout(() => {
+      if (node.parentNode) {
+        node.parentNode.removeChild(node);
+      }
+    }, 210);
   }
   return true;
 }
@@ -40,6 +45,11 @@ export function openGlassPicker({ selectEl, triggerEl, title = 'Select', onSelec
     return;
   }
   closeGlassPicker(rootKey);
+  if (hostContainer && typeof hostContainer.querySelectorAll === 'function') {
+    for (const stale of hostContainer.querySelectorAll('.gpt-picker-backdrop.closing')) {
+      if (stale.parentNode) stale.parentNode.removeChild(stale);
+    }
+  }
 
   const backdrop = document.createElement('div');
   backdrop.className = 'gpt-picker-backdrop open';

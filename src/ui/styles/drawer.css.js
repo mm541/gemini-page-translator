@@ -16,7 +16,12 @@ export const DRAWER_CSS = `
   .gpt-backdrop.open {
     display: flex;
     pointer-events: auto;
-    animation: gpt-fade-in 0.16s ease;
+    animation: gpt-fade-in 0.2s ease both;
+  }
+  .gpt-backdrop.closing {
+    display: flex;
+    pointer-events: none;
+    animation: gpt-fade-out 0.2s ease both;
   }
 
   .gpt-drawer {
@@ -50,7 +55,10 @@ export const DRAWER_CSS = `
     z-index: 5;
   }
   .gpt-backdrop.open .gpt-drawer {
-    animation: gpt-drawer-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    animation: gpt-drawer-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .gpt-backdrop.closing .gpt-drawer {
+    animation: gpt-drawer-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
   }
   .gpt-drawer.dragging {
     transition: none;
@@ -87,7 +95,10 @@ export const DRAWER_CSS = `
       padding-bottom: env(safe-area-inset-bottom, 0px);
     }
     .gpt-backdrop.open .gpt-drawer {
-      animation: gpt-sheet-in 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+      animation: gpt-sheet-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    .gpt-backdrop.closing .gpt-drawer {
+      animation: gpt-sheet-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
     }
     .gpt-drawer::before {
       padding: 1px 1px 0 1px;
@@ -280,7 +291,18 @@ export const DRAWER_CSS = `
   }
   .gpt-panel.active {
     display: flex;
-    animation: gpt-panel-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    animation: gpt-panel-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .gpt-panel.leaving {
+    display: flex;
+    position: absolute;
+    top: 14px;
+    left: 16px;
+    right: 16px;
+    max-height: calc(100% - 14px);
+    overflow: hidden;
+    pointer-events: none;
+    animation: gpt-panel-out 0.16s ease both;
   }
 
   /* Floating Satin Toast */
@@ -321,9 +343,11 @@ export const DRAWER_CSS = `
   }
   .gpt-toast.show {
     display: inline-flex;
-    opacity: 1;
-    transform: translateX(-50%) translateY(0) scale(1);
-    animation: gpt-fade-in 0.18s ease;
+    animation: gpt-toast-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .gpt-toast.closing {
+    display: inline-flex;
+    animation: gpt-toast-out 0.2s ease both;
   }
   .gpt-toast.warn {
     color: var(--lg-warn);
