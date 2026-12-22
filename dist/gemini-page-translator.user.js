@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Page Translator
 // @namespace    https://github.com/mm541/gemini-page-translator
-// @version      1.9.3
+// @version      1.9.4
 // @description  Whole-page structure-preserving translator powered by Gemini (Flash-Lite Duo 3.5 & 3.1, 3.8 Flash, 4 Hydrogen), NVIDIA NIM (Nemotron 3.5 Super/Bolt Duo, 3 Ultra 550B), and any OpenAI-compatible endpoint (OpenRouter, Groq, Cerebras, DeepSeek, Ollama/LM Studio) with SSE streaming, multi-key rotation, and mobile UI.
 // @author       Mohd Moazzam
 // @match        *://*/*
@@ -6314,13 +6314,17 @@ ${userPayloadText}` : userPayloadText
     z-index: 5;
   }
   .gpt-backdrop.open .gpt-drawer {
-    animation: gpt-drawer-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: gpt-drawer-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
   .gpt-backdrop.closing .gpt-drawer {
     animation: gpt-drawer-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
   }
+  .gpt-backdrop.closing .gpt-drawer.drag-closing {
+    animation: none;
+  }
   .gpt-drawer.dragging {
     transition: none;
+    animation: none !important;
   }
 
   .gpt-grabber-wrap {
@@ -6354,10 +6358,13 @@ ${userPayloadText}` : userPayloadText
       padding-bottom: env(safe-area-inset-bottom, 0px);
     }
     .gpt-backdrop.open .gpt-drawer {
-      animation: gpt-sheet-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+      animation: gpt-sheet-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) backwards;
     }
     .gpt-backdrop.closing .gpt-drawer {
       animation: gpt-sheet-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
+    }
+    .gpt-backdrop.closing .gpt-drawer.drag-closing {
+      animation: none;
     }
     .gpt-drawer::before {
       padding: 1px 1px 0 1px;
@@ -6550,7 +6557,7 @@ ${userPayloadText}` : userPayloadText
   }
   .gpt-panel.active {
     display: flex;
-    animation: gpt-panel-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: gpt-panel-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
   .gpt-panel.leaving {
     display: flex;
@@ -6995,17 +7002,21 @@ ${userPayloadText}` : userPayloadText
     border-radius: 18px;
     box-shadow: 0 26px 70px rgba(0, 0, 0, 0.64), 0 6px 20px rgba(0, 0, 0, 0.34);
     color: var(--lg-text);
-    animation: gpt-pop-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: gpt-pop-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) backwards;
     transform-origin: top center;
   }
   .gpt-picker-backdrop.closing .gpt-picker-menu {
     animation: gpt-pop-out 0.16s ease both;
+  }
+  .gpt-picker-backdrop.closing .gpt-picker-menu.drag-closing {
+    animation: none;
   }
   .gpt-picker-menu.flip-up {
     transform-origin: bottom center;
   }
   .gpt-picker-menu.dragging {
     transition: none;
+    animation: none !important;
   }
   .gpt-picker-menu::before {
     content: '';
@@ -7228,11 +7239,14 @@ ${userPayloadText}` : userPayloadText
       max-height: 76dvh !important;
       border-radius: 26px 26px 0 0;
       padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-      animation: gpt-sheet-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+      animation: gpt-sheet-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) backwards;
       transform-origin: bottom center;
     }
     .gpt-picker-backdrop.closing .gpt-picker-menu {
       animation: gpt-sheet-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
+    }
+    .gpt-picker-backdrop.closing .gpt-picker-menu.drag-closing {
+      animation: none;
     }
     .gpt-picker-menu::before {
       padding: 1px 1px 0 1px;
@@ -8303,7 +8317,7 @@ ${userPayloadText}` : userPayloadText
 
   // src/ui/picker.js
   var activeByRoot = /* @__PURE__ */ new WeakMap();
-  function closeGlassPicker(root) {
+  function closeGlassPicker(root, opts = {}) {
     if (!root) return false;
     const state = activeByRoot.get(root);
     if (!state) return false;
@@ -8315,6 +8329,12 @@ ${userPayloadText}` : userPayloadText
       state.triggerEl.setAttribute("aria-expanded", "false");
     }
     if (state.backdrop) {
+      if (opts.fromDrag && state.menu) {
+        state.menu.classList.add("drag-closing");
+        state.menu.style.transition = "transform 0.2s cubic-bezier(0.4, 0, 1, 1), opacity 0.2s ease";
+        state.menu.style.transform = "translateY(100%)";
+        state.menu.style.opacity = "0";
+      }
       state.backdrop.classList.remove("open");
       state.backdrop.classList.add("closing");
       state.backdrop.style.pointerEvents = "none";
@@ -8512,9 +8532,18 @@ ${userPayloadText}` : userPayloadText
       sheetDragging = false;
       sheetPointerId = null;
       menu.classList.remove("dragging");
-      menu.style.transform = "";
       if (sheetDeltaY >= 64) {
-        closeGlassPicker(rootKey);
+        closeGlassPicker(rootKey, { fromDrag: true });
+      } else if (sheetDeltaY > 0) {
+        menu.style.transition = "transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)";
+        menu.style.transform = "";
+        setTimeout(() => {
+          if (!menu.classList.contains("dragging") && !menu.classList.contains("drag-closing")) {
+            menu.style.transition = "";
+          }
+        }, 210);
+      } else {
+        menu.style.transform = "";
       }
       sheetDeltaY = 0;
     };
@@ -8634,7 +8663,7 @@ ${userPayloadText}` : userPayloadText
     }
     document.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("resize", onResize, { passive: true });
-    activeByRoot.set(rootKey, { backdrop, triggerEl, onKeyDown, onResize });
+    activeByRoot.set(rootKey, { backdrop, menu, triggerEl, onKeyDown, onResize });
   }
 
   // src/ui/primitives.js
@@ -9881,6 +9910,7 @@ ${userPayloadText}` : userPayloadText
       this.toastTimer = null;
       this.toastHideTimer = null;
       this.drawerHideTimer = null;
+      this.keysClearTimer = null;
       this.panelLeaveTimers = /* @__PURE__ */ new WeakMap();
       this.hostObserver = null;
       this.activeTab = "translate";
@@ -10147,9 +10177,18 @@ ${userPayloadText}` : userPayloadText
         sheetDragging = false;
         sheetPointerId = null;
         this.drawer.classList.remove("dragging");
-        this.drawer.style.transform = "";
         if (sheetDeltaY >= 72) {
-          this.closeDrawer();
+          this.closeDrawer({ fromDrag: true });
+        } else if (sheetDeltaY > 0) {
+          this.drawer.style.transition = "transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)";
+          this.drawer.style.transform = "";
+          setTimeout(() => {
+            if (this.drawer && !this.drawer.classList.contains("dragging") && !this.drawer.classList.contains("drag-closing")) {
+              this.drawer.style.transition = "";
+            }
+          }, 230);
+        } else {
+          this.drawer.style.transform = "";
         }
         sheetDeltaY = 0;
       };
@@ -10176,8 +10215,23 @@ ${userPayloadText}` : userPayloadText
       this._ensurePanelsBuilt();
       closeGlassPicker(this.shadow);
       const prevTab = this.activeTab;
+      const isDrawerOpen = Boolean(this.backdrop && this.backdrop.classList.contains("open"));
+      if (tabId === "keys" && this.keysClearTimer) {
+        clearTimeout(this.keysClearTimer);
+        this.keysClearTimer = null;
+      }
       if (prevTab === "keys" && tabId !== "keys" && this.panelCtrls.keys && typeof this.panelCtrls.keys.clearSensitiveFields === "function") {
-        this.panelCtrls.keys.clearSensitiveFields();
+        if (this.keysClearTimer) clearTimeout(this.keysClearTimer);
+        if (isDrawerOpen) {
+          this.keysClearTimer = setTimeout(() => {
+            this.keysClearTimer = null;
+            if (this.activeTab !== "keys" && this.panelCtrls && this.panelCtrls.keys) {
+              this.panelCtrls.keys.clearSensitiveFields();
+            }
+          }, 170);
+        } else {
+          this.panelCtrls.keys.clearSensitiveFields();
+        }
       }
       this.activeTab = tabId;
       const idx = Math.max(0, TAB_ORDER.indexOf(tabId));
@@ -10197,7 +10251,7 @@ ${userPayloadText}` : userPayloadText
         if (id === tabId) {
           el.classList.remove("leaving");
           el.classList.add("active");
-        } else if (id === prevTab && prevTab !== tabId && el.classList.contains("active") && this.backdrop && this.backdrop.classList.contains("open")) {
+        } else if (id === prevTab && prevTab !== tabId && el.classList.contains("active") && isDrawerOpen) {
           el.classList.remove("active");
           el.classList.add("leaving");
           const timer = setTimeout(() => {
@@ -10217,26 +10271,44 @@ ${userPayloadText}` : userPayloadText
         clearTimeout(this.drawerHideTimer);
         this.drawerHideTimer = null;
       }
-      this.switchTab(tabId || this.activeTab || "translate");
-      this.drawer.classList.remove("dragging");
+      if (this.keysClearTimer) {
+        clearTimeout(this.keysClearTimer);
+        this.keysClearTimer = null;
+      }
+      this.drawer.classList.remove("dragging", "drag-closing");
+      this.drawer.style.transition = "";
       this.drawer.style.transform = "";
+      this.drawer.style.opacity = "";
+      this.switchTab(tabId || this.activeTab || "translate");
       this.backdrop.classList.remove("closing");
       this.backdrop.hidden = false;
       this.backdrop.style.display = "";
       this.backdrop.classList.add("open");
     }
-    closeDrawer() {
+    closeDrawer(opts = {}) {
       closeGlassPicker(this.shadow);
-      if (this.panelCtrls && this.panelCtrls.keys && typeof this.panelCtrls.keys.clearSensitiveFields === "function") {
-        this.panelCtrls.keys.clearSensitiveFields();
-      }
       this.drawer.classList.remove("dragging");
-      this.drawer.style.transform = "";
       if (this.drawerHideTimer) {
         clearTimeout(this.drawerHideTimer);
         this.drawerHideTimer = null;
       }
-      if (!this.backdrop || this.backdrop.hidden) return;
+      if (!this.backdrop || this.backdrop.hidden) {
+        if (this.panelCtrls && this.panelCtrls.keys && typeof this.panelCtrls.keys.clearSensitiveFields === "function") {
+          this.panelCtrls.keys.clearSensitiveFields();
+        }
+        return;
+      }
+      if (opts.fromDrag) {
+        this.drawer.classList.add("drag-closing");
+        this.drawer.style.transition = "transform 0.2s cubic-bezier(0.4, 0, 1, 1), opacity 0.2s ease";
+        this.drawer.style.transform = "translateY(100%)";
+        this.drawer.style.opacity = "0";
+      } else {
+        this.drawer.classList.remove("drag-closing");
+        this.drawer.style.transition = "";
+        this.drawer.style.transform = "";
+        this.drawer.style.opacity = "";
+      }
       this.backdrop.classList.remove("open");
       this.backdrop.classList.add("closing");
       this.drawerHideTimer = setTimeout(() => {
@@ -10245,6 +10317,13 @@ ${userPayloadText}` : userPayloadText
           this.backdrop.classList.remove("closing");
           this.backdrop.hidden = true;
           this.backdrop.style.display = "none";
+          this.drawer.classList.remove("drag-closing");
+          this.drawer.style.transition = "";
+          this.drawer.style.transform = "";
+          this.drawer.style.opacity = "";
+          if (this.panelCtrls && this.panelCtrls.keys && typeof this.panelCtrls.keys.clearSensitiveFields === "function") {
+            this.panelCtrls.keys.clearSensitiveFields();
+          }
         }
       }, 210);
     }

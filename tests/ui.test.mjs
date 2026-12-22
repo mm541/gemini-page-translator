@@ -295,7 +295,12 @@ describe('Shadow DOM & Liquid Glass UI', () => {
     ui.drawer.dispatchEvent(
       makePointerEvent('pointerup', { pointerType: 'touch', pointerId: 9, clientY: 190 })
     );
+    // Swipe-down >= 72px on grabber continues sliding down (no snap-back jump)
     assert.equal(ui.backdrop.classList.contains('open'), false);
+    assert.equal(ui.drawer.classList.contains('drag-closing'), true);
+    assert.equal(ui.drawer.style.transform, 'translateY(100%)');
+    assert.match(UI_CSS, /\.gpt-backdrop\.open\s+\.gpt-drawer\s*\{[^}]*backwards/);
+    assert.match(UI_CSS, /\.gpt-picker-menu\s*\{[^}]*backwards/);
   });
 
   it('adds 1-tap Flush Cache button in Translate tab and makes retranslate() bypass stale cache', async (t) => {
@@ -497,16 +502,20 @@ describe('Shadow DOM & Liquid Glass UI', () => {
     assert.match(vaultTextarea.value, /sk-or-v1-secretvaultkey/);
     assert.equal(oaiKeyInput.value, 'sk-saved-endpoint-secret');
 
-    // Switching away clears saved plaintext key fields
+    // Switching away defers clearing saved plaintext key fields until the leave fade finishes
     ui.switchTab('advanced');
+    assert.match(vaultTextarea.value, /sk-or-v1-secretvaultkey/);
+    await new Promise((r) => setTimeout(r, 200));
     assert.equal(vaultTextarea.value, '');
     assert.equal(oaiKeyInput.value, '');
     assert.match(sr.textContent, /plaintext API keys/i);
 
-    // Re-opening Keys repopulates; closing drawer clears again
+    // Re-opening Keys repopulates; closing drawer keeps fields during fade and clears after close finishes
     ui.switchTab('keys');
     assert.equal(oaiKeyInput.value, 'sk-saved-endpoint-secret');
     ui.closeDrawer();
+    assert.equal(oaiKeyInput.value, 'sk-saved-endpoint-secret');
+    await new Promise((r) => setTimeout(r, 240));
     assert.equal(vaultTextarea.value, '');
     assert.equal(oaiKeyInput.value, '');
 

@@ -2,7 +2,7 @@ import { createSvgIcon } from './icons.js';
 
 const activeByRoot = new WeakMap();
 
-export function closeGlassPicker(root) {
+export function closeGlassPicker(root, opts = {}) {
   if (!root) return false;
   const state = activeByRoot.get(root);
   if (!state) return false;
@@ -16,6 +16,12 @@ export function closeGlassPicker(root) {
     state.triggerEl.setAttribute('aria-expanded', 'false');
   }
   if (state.backdrop) {
+    if (opts.fromDrag && state.menu) {
+      state.menu.classList.add('drag-closing');
+      state.menu.style.transition = 'transform 0.2s cubic-bezier(0.4, 0, 1, 1), opacity 0.2s ease';
+      state.menu.style.transform = 'translateY(100%)';
+      state.menu.style.opacity = '0';
+    }
     state.backdrop.classList.remove('open');
     state.backdrop.classList.add('closing');
     state.backdrop.style.pointerEvents = 'none';
@@ -242,9 +248,18 @@ export function openGlassPicker({ selectEl, triggerEl, title = 'Select', onSelec
     sheetDragging = false;
     sheetPointerId = null;
     menu.classList.remove('dragging');
-    menu.style.transform = '';
     if (sheetDeltaY >= 64) {
-      closeGlassPicker(rootKey);
+      closeGlassPicker(rootKey, { fromDrag: true });
+    } else if (sheetDeltaY > 0) {
+      menu.style.transition = 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)';
+      menu.style.transform = '';
+      setTimeout(() => {
+        if (!menu.classList.contains('dragging') && !menu.classList.contains('drag-closing')) {
+          menu.style.transition = '';
+        }
+      }, 210);
+    } else {
+      menu.style.transform = '';
     }
     sheetDeltaY = 0;
   };
@@ -382,5 +397,5 @@ export function openGlassPicker({ selectEl, triggerEl, title = 'Select', onSelec
 
   document.addEventListener('keydown', onKeyDown, true);
   window.addEventListener('resize', onResize, { passive: true });
-  activeByRoot.set(rootKey, { backdrop, triggerEl, onKeyDown, onResize });
+  activeByRoot.set(rootKey, { backdrop, menu, triggerEl, onKeyDown, onResize });
 }

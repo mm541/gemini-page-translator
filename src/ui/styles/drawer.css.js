@@ -55,13 +55,17 @@ export const DRAWER_CSS = `
     z-index: 5;
   }
   .gpt-backdrop.open .gpt-drawer {
-    animation: gpt-drawer-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: gpt-drawer-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
   .gpt-backdrop.closing .gpt-drawer {
     animation: gpt-drawer-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
   }
+  .gpt-backdrop.closing .gpt-drawer.drag-closing {
+    animation: none;
+  }
   .gpt-drawer.dragging {
     transition: none;
+    animation: none !important;
   }
 
   .gpt-grabber-wrap {
@@ -95,10 +99,13 @@ export const DRAWER_CSS = `
       padding-bottom: env(safe-area-inset-bottom, 0px);
     }
     .gpt-backdrop.open .gpt-drawer {
-      animation: gpt-sheet-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+      animation: gpt-sheet-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) backwards;
     }
     .gpt-backdrop.closing .gpt-drawer {
       animation: gpt-sheet-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
+    }
+    .gpt-backdrop.closing .gpt-drawer.drag-closing {
+      animation: none;
     }
     .gpt-drawer::before {
       padding: 1px 1px 0 1px;
@@ -291,7 +298,7 @@ export const DRAWER_CSS = `
   }
   .gpt-panel.active {
     display: flex;
-    animation: gpt-panel-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: gpt-panel-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
   .gpt-panel.leaving {
     display: flex;

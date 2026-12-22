@@ -376,17 +376,21 @@ export const CONTROLS_CSS = `
     border-radius: 18px;
     box-shadow: 0 26px 70px rgba(0, 0, 0, 0.64), 0 6px 20px rgba(0, 0, 0, 0.34);
     color: var(--lg-text);
-    animation: gpt-pop-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: gpt-pop-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) backwards;
     transform-origin: top center;
   }
   .gpt-picker-backdrop.closing .gpt-picker-menu {
     animation: gpt-pop-out 0.16s ease both;
+  }
+  .gpt-picker-backdrop.closing .gpt-picker-menu.drag-closing {
+    animation: none;
   }
   .gpt-picker-menu.flip-up {
     transform-origin: bottom center;
   }
   .gpt-picker-menu.dragging {
     transition: none;
+    animation: none !important;
   }
   .gpt-picker-menu::before {
     content: '';
@@ -609,11 +613,14 @@ export const CONTROLS_CSS = `
       max-height: 76dvh !important;
       border-radius: 26px 26px 0 0;
       padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-      animation: gpt-sheet-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+      animation: gpt-sheet-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) backwards;
       transform-origin: bottom center;
     }
     .gpt-picker-backdrop.closing .gpt-picker-menu {
       animation: gpt-sheet-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
+    }
+    .gpt-picker-backdrop.closing .gpt-picker-menu.drag-closing {
+      animation: none;
     }
     .gpt-picker-menu::before {
       padding: 1px 1px 0 1px;
