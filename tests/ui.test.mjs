@@ -108,10 +108,10 @@ describe('Shadow DOM & Liquid Glass UI', () => {
     assert.equal(toggleCount, 2);
   });
 
-  it('runs full bootstrap() mounting #gpt-root-host open Shadow DOM UI on documentElement', async (t) => {
+  it('runs full bootstrap() mounting #gpt-root-host closed Shadow DOM UI on documentElement', async (t) => {
     const commands = [];
     const { dom, document } = loadUserscriptInJsdom(
-      '<!doctype html><html><head><title>Bootstrap</title></head><body><p>Bonjour</p></body></html>',
+      '<!doctype html><html><head><title>Bootstrap</title></head><body><div id="gpt-root-host"></div><p>Bonjour</p></body></html>',
       {
         runBootstrap: true,
         onRegisterMenu: (label) => commands.push(label),
@@ -128,20 +128,10 @@ describe('Shadow DOM & Liquid Glass UI', () => {
       });
     }
 
-    const host = document.getElementById('gpt-root-host');
-    assert.ok(host, '#gpt-root-host should be mounted');
-    assert.ok(host.shadowRoot, 'Open shadowRoot should exist');
-    const pill = host.shadowRoot.querySelector('.gpt-pill');
-    assert.ok(pill);
-    assert.equal(pill.classList.contains('docked'), true);
-    assert.ok(host.shadowRoot.querySelector('.gpt-drawer'));
+    const host = document.documentElement.querySelector('gpt-translator-host');
+    assert.ok(host, 'gpt-translator-host should mount even if page has clobbered #gpt-root-host div');
+    assert.equal(host.shadowRoot, null, 'Closed shadowRoot must hide UI/keys from page scripts');
     assert.equal(commands.length, 3);
-
-    // First tap expands pill, then clicking gear opens drawer
-    host.shadowRoot.querySelector('.gpt-pill-btn').click();
-    assert.equal(pill.classList.contains('expanded'), true);
-    host.shadowRoot.querySelector('.gpt-pill-gear').click();
-    assert.equal(host.shadowRoot.querySelector('.gpt-backdrop').classList.contains('open'), true);
   });
 
   it('renders nested Liquid Glass UI, prismatic rims, sliding indicators, hero card, switches, and swipe dismiss', async (t) => {
@@ -182,6 +172,10 @@ describe('Shadow DOM & Liquid Glass UI', () => {
     assert.equal(sr.querySelector('.gpt-pill-gear').textContent, '');
     assert.equal(sr.querySelector('.gpt-close').textContent, '');
 
+    // Panels are built lazily on first drawer open for fast page load
+    assert.equal(ui.panelCtrls, null, 'Settings panels should not build eagerly during mount()');
+    ui.openDrawer('translate');
+
     // No cursor glint, hero action card & grouped glass sections exist
     assert.equal(UI_CSS.includes('--glint-x'), false);
     assert.equal(sr.querySelector('.gpt-ambient'), null);
@@ -197,7 +191,6 @@ describe('Shadow DOM & Liquid Glass UI', () => {
     const heroProgressFill = sr.querySelector('.gpt-hero-progress-fill');
     assert.equal(heroBtn.dataset.state, 'idle');
 
-    ui.openDrawer('translate');
     fakeTranslator.state = 'translating';
     ui.updateProgress({ completed: 1, total: 4, state: 'translating' });
     const progressFill = sr.querySelector('.gpt-pill-progress-fill');
@@ -447,5 +440,79 @@ describe('Shadow DOM & Liquid Glass UI', () => {
     const { UI_CSS } = await import('../src/ui/styles/index.js');
     assert.match(UI_CSS, /\.gpt-picker-list\s*\{[^}]*min-height:\s*0/);
     assert.match(UI_CSS, /\.gpt-picker-group-card\s*\{[^}]*flex-shrink:\s*0/);
+  });
+
+  it('clears saved key fields on drawer close/tab leave and never sends saved keys to an unsaved Fetch Models URL', async (t) => {
+    const { api, dom, window, setRequestHandler } = loadUserscriptInJsdom();
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({
+      apiKeys: api.parseApiKeys('OR1: sk-or-v1-secretvaultkey'),
+      openaiCompat: {
+        baseUrl: 'https://openrouter.ai/api/v1',
+        modelId: 'deepseek/deepseek-chat-v3-0324:free',
+        apiKey: 'sk-saved-endpoint-secret',
+      },
+    });
+    const qs = new api.QuotaStore();
+    const cache = new api.TranslationCache(() => 100);
+    const sched = new api.KeyModelScheduler(cfgStore, qs);
+    const client = new api.GeminiClient(cfgStore, qs, sched);
+    const fakeTranslator = { state: 'idle', toggle: () => {}, retranslate: () => {}, clearSession: () => {} };
+
+    const ui = new api.TranslatorUI(cfgStore, qs, cache, client, fakeTranslator);
+    ui.mount();
+    t.after(() => {
+      ui.closeDrawer();
+      ui.dockPill();
+      if (ui.scrollFadeTimer) clearTimeout(ui.scrollFadeTimer);
+      dom.window.close();
+    });
+
+    ui.openDrawer('keys');
+    const sr = ui.shadow;
+    const vaultTextarea = sr.querySelector('textarea.gpt-textarea');
+    const oaiKeyInput = sr.querySelector('[data-field="oai-api-key"]');
+    const oaiBaseInput = sr.querySelector('[data-field="oai-base-url"]');
+    const fetchBtn = sr.querySelector('[data-action="fetch-openai-models"]');
+
+    assert.match(vaultTextarea.value, /sk-or-v1-secretvaultkey/);
+    assert.equal(oaiKeyInput.value, 'sk-saved-endpoint-secret');
+
+    // Switching away clears saved plaintext key fields
+    ui.switchTab('advanced');
+    assert.equal(vaultTextarea.value, '');
+    assert.equal(oaiKeyInput.value, '');
+    assert.match(sr.textContent, /plaintext API keys/i);
+
+    // Re-opening Keys repopulates; closing drawer clears again
+    ui.switchTab('keys');
+    assert.equal(oaiKeyInput.value, 'sk-saved-endpoint-secret');
+    ui.closeDrawer();
+    assert.equal(vaultTextarea.value, '');
+    assert.equal(oaiKeyInput.value, '');
+
+    // Fetching models from a different unsaved URL must NOT leak saved endpoint or Vault keys
+    let seenAuth = 'unset';
+    setRequestHandler((opts) => {
+      seenAuth = opts.headers && opts.headers.Authorization;
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({ data: [{ id: 'local-chat-model' }] }),
+      });
+      return { abort() {} };
+    });
+    ui.openDrawer('keys');
+    oaiKeyInput.value = '';
+    oaiKeyInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+    oaiBaseInput.value = 'http://evil-or-other.example.com/v1';
+    fetchBtn.click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(seenAuth, undefined, 'Must not send saved or Vault keys to an unsaved Base URL');
+
+    // Dirty unsaved input is preserved on closeDrawer()
+    oaiKeyInput.value = 'draft-unsaved-key';
+    oaiKeyInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+    ui.closeDrawer();
+    assert.equal(oaiKeyInput.value, 'draft-unsaved-key');
   });
 });

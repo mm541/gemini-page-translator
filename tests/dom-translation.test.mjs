@@ -837,4 +837,115 @@ describe('DOM Translation & Language Detection', () => {
     assert.equal(p1.firstChild.nodeValue.trim(), '第二段话');
     assert.equal(replacementP.textContent, '第一段话');
   });
+
+  it('enforces placeholder link/self-closing/reuse/nesting guards, restores multiple attrs, isolates segment fallback, strips clone attrs, and caches computed styles', async (t) => {
+    const { stripClonedAttrsRecursively } = await import('../src/dom/inline-blocks.js');
+    const { beginStyleCache, endStyleCache, isDisplayNone } = await import('../src/dom/filters.js');
+
+    const { api, dom, window, document } = loadUserscriptInJsdom(`
+      <!doctype html>
+      <html>
+        <body>
+          <input id="multi-attr" type="text" placeholder="Rechercher" title="Aide de recherche" />
+          <input id="submit-btn" type="submit" value="Envoyer" />
+          <p id="seg-p"><span>第一段</span><br><span id="seg-link-wrap"><a id="seg-a" href="https://example.com">リンク</a> ここ</span><br><span>第三段</span></p>
+        </body>
+      </html>
+    `);
+    t.after(() => dom.window.close());
+
+    // 1. Placeholder guards: missing link, self-closing inline, self-nesting, >4 reuse
+    const aEl = document.getElementById('seg-a');
+    const bEl = document.createElement('b');
+    const guardMap = new Map([
+      [0, { type: 'inline', node: aEl }],
+      [1, { type: 'inline', node: bEl }],
+    ]);
+    assert.equal(api.parsePlaceholderTokens('Dropped link <1>bold</1>', guardMap), null);
+    assert.equal(api.parsePlaceholderTokens('Self-closing <0/>', guardMap), null);
+    assert.equal(api.parsePlaceholderTokens('<0>outer <0>inner</0></0>', guardMap), null);
+    assert.equal(
+      api.parsePlaceholderTokens('<0>1</0><0>2</0><0>3</0><0>4</0><0>5</0>', guardMap),
+      null
+    );
+    assert.ok(Array.isArray(api.parsePlaceholderTokens('<0>1</0><0>2</0><0>3</0><0>4</0>', guardMap)));
+
+    // 2. stripClonedAttrsRecursively removes id, name, for, autofocus, popover, and on* handlers
+    const cloneTarget = document.createElement('div');
+    cloneTarget.innerHTML =
+      '<label id="x" name="n" for="f" autofocus popover="auto" onclick="evil()"><span id="y" onmouseover="x()">Text</span></label>';
+    stripClonedAttrsRecursively(cloneTarget);
+    const label = cloneTarget.firstChild;
+    for (const attr of ['id', 'name', 'for', 'autofocus', 'popover', 'onclick']) {
+      assert.equal(label.hasAttribute(attr), false, `Expected ${attr} stripped`);
+    }
+    assert.equal(label.firstChild.hasAttribute('id'), false);
+    assert.equal(label.firstChild.hasAttribute('onmouseover'), false);
+
+    // 3. Multi-attribute restore (placeholder + title) & submit value NOT translated
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({
+      apiKeys: api.parseApiKeys('K1: key1'),
+      targetLang: 'English',
+      translateAttributes: true,
+      enableCache: false,
+    });
+    const qs = new api.QuotaStore();
+    const cache = new api.TranslationCache(() => 100);
+    const sched = new api.KeyModelScheduler(cfgStore, qs);
+    const client = new api.GeminiClient(cfgStore, qs, sched);
+    const translator = new api.DomTranslator(cfgStore, cache, client);
+
+    translator._scanRoot(document.body);
+    const attrUnits = translator.pendingQueue.filter((u) => u.kind === 'attr');
+    assert.equal(attrUnits.some((u) => u.attr === 'value'), false, 'Submit input value must not be translated');
+    const multiUnits = attrUnits.filter((u) => u.element.id === 'multi-attr');
+    assert.equal(multiUnits.length, 2);
+    for (const u of multiUnits) {
+      translator._applyUnitTranslation(u, u.attr === 'placeholder' ? 'Search' : 'Search help');
+    }
+    const multiEl = document.getElementById('multi-attr');
+    assert.equal(multiEl.getAttribute('placeholder'), 'Search');
+    assert.equal(multiEl.getAttribute('title'), 'Search help');
+    translator.showOriginal();
+    assert.equal(multiEl.getAttribute('placeholder'), 'Rechercher');
+    assert.equal(multiEl.getAttribute('title'), 'Aide de recherche');
+
+    // 4. <br> segment fallback walks only segmentNodes (does not touch sibling segment text nodes)
+    const segP = document.getElementById('seg-p');
+    const segUnits = api.serializeBrSegments(segP);
+    const linkSeg = segUnits.find((s) => s.serialized.includes('リンク'));
+    assert.ok(linkSeg);
+    translator.clearSession();
+    translator._applyUnitTranslation(
+      { id: 500, kind: 'block', element: segP, blockUnit: linkSeg, text: linkSeg.serialized, key: 'seg_fb' },
+      'Broken <99/>'
+    );
+    const fbTexts = translator.pendingQueue.map((u) => u.text);
+    assert.ok(fbTexts.includes('リンク'));
+    assert.ok(fbTexts.includes('ここ'));
+    assert.equal(fbTexts.includes('第一段'), false);
+    assert.equal(fbTexts.includes('第三段'), false);
+
+    // 5. beginStyleCache / endStyleCache memoizes getComputedStyle inside scan window
+    const prevGlobalWindow = globalThis.window;
+    let gcsCalls = 0;
+    globalThis.window = {
+      getComputedStyle: (el) => {
+        gcsCalls += 1;
+        return window.getComputedStyle(el);
+      },
+    };
+    try {
+      beginStyleCache();
+      isDisplayNone(segP);
+      isDisplayNone(segP);
+      isDisplayNone(segP);
+      assert.equal(gcsCalls, 1, 'Style cache should avoid repeated getComputedStyle on same element');
+    } finally {
+      endStyleCache();
+      if (prevGlobalWindow === undefined) delete globalThis.window;
+      else globalThis.window = prevGlobalWindow;
+    }
+  });
 });

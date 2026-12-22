@@ -73,8 +73,9 @@ function validateInlineSubtree(roots) {
 
 function qualifiesAsBlockContainer(el) {
   if (!el || el.nodeType !== 1 || isExcludedElement(el)) return false;
-  if (isFlexOrGridContainer(el)) return false;
   const tag = tagUpper(el);
+  if (!PROSE_BLOCK_TAGS.has(tag) && tag !== 'DIV') return false;
+  if (isFlexOrGridContainer(el)) return false;
   if (PROSE_BLOCK_TAGS.has(tag)) return true;
 
   if (tag === 'DIV') {
@@ -239,12 +240,18 @@ export function serializeInlineBlock(el) {
   };
 }
 
+const MAX_INLINE_REUSE = 4;
+const MAX_ELEMENT_TOKENS = 64;
+
 export function parsePlaceholderTokens(text, nodeMap) {
   if (typeof text !== 'string') return null;
 
   const rootChildren = [];
   const stack = [{ id: null, type: 'root', children: rootChildren }];
   const seenOpaque = new Set();
+  const seenLinks = new Set();
+  const inlineCounts = new Map();
+  let totalElementTokens = 0;
   const tokenRe = /<(\/?)\s*(\d+)\s*(\/?)>/g;
   let lastIndex = 0;
   let match;
@@ -268,12 +275,13 @@ export function parsePlaceholderTokens(text, nodeMap) {
 
     if (isSelfClosing) {
       if (meta.type !== 'opaque') {
-        stack[stack.length - 1].children.push({ type: 'inline', id, children: [] });
-      } else {
-        if (seenOpaque.has(id)) return null;
-        seenOpaque.add(id);
-        stack[stack.length - 1].children.push({ type: 'opaque', id });
+        return null;
       }
+      if (seenOpaque.has(id)) return null;
+      totalElementTokens += 1;
+      if (totalElementTokens > MAX_ELEMENT_TOKENS) return null;
+      seenOpaque.add(id);
+      stack[stack.length - 1].children.push({ type: 'opaque', id });
     } else if (isClosing) {
       const top = stack[stack.length - 1];
       if (top.id === id) {
@@ -301,12 +309,29 @@ export function parsePlaceholderTokens(text, nodeMap) {
         }
         stack.length = matchIdx;
         for (const reopenedId of intervening) {
+          const nextCount = (inlineCounts.get(reopenedId) || 0) + 1;
+          totalElementTokens += 1;
+          if (nextCount > MAX_INLINE_REUSE || totalElementTokens > MAX_ELEMENT_TOKENS) {
+            return null;
+          }
+          inlineCounts.set(reopenedId, nextCount);
           const reopenedNode = { type: 'inline', id: reopenedId, children: [] };
           stack[stack.length - 1].children.push(reopenedNode);
           stack.push(reopenedNode);
         }
       }
     } else {
+      if (stack.some((frame) => frame.id === id)) return null;
+      totalElementTokens += 1;
+      if (totalElementTokens > MAX_ELEMENT_TOKENS) return null;
+      if (meta.type !== 'opaque') {
+        const nextCount = (inlineCounts.get(id) || 0) + 1;
+        if (nextCount > MAX_INLINE_REUSE) return null;
+        inlineCounts.set(id, nextCount);
+        if (tagUpper(meta.node) === 'A') {
+          seenLinks.add(id);
+        }
+      }
       const node = {
         type: meta.type === 'opaque' ? 'opaque' : 'inline',
         id,
@@ -332,6 +357,9 @@ export function parsePlaceholderTokens(text, nodeMap) {
 
   for (const [id, meta] of nodeMap.entries()) {
     if (meta.type === 'opaque' && !seenOpaque.has(id)) {
+      return null;
+    }
+    if (meta.type === 'inline' && tagUpper(meta.node) === 'A' && !seenLinks.has(id)) {
       return null;
     }
   }
@@ -375,6 +403,29 @@ export function restoreElementSnapshot(el, snapshot) {
     for (const child of children) {
       element.appendChild(child);
     }
+  }
+}
+
+const CLONE_STRIP_ATTRS = new Set(['id', 'name', 'for', 'autofocus', 'popover']);
+
+export function stripClonedAttrsRecursively(node) {
+  if (!node || node.nodeType !== 1) return;
+  if (node.removeAttribute) {
+    if (node.attributes) {
+      const toRemove = [];
+      for (let i = 0; i < node.attributes.length; i++) {
+        const attrName = String(node.attributes[i].name || '').toLowerCase();
+        if (CLONE_STRIP_ATTRS.has(attrName) || attrName.startsWith('on')) {
+          toRemove.push(node.attributes[i].name);
+        }
+      }
+      for (const name of toRemove) node.removeAttribute(name);
+    } else {
+      for (const name of CLONE_STRIP_ATTRS) node.removeAttribute(name);
+    }
+  }
+  for (let c = node.firstChild; c; c = c.nextSibling) {
+    if (c.nodeType === 1) stripClonedAttrsRecursively(c);
   }
 }
 
@@ -488,7 +539,7 @@ export function applyInlineBlockTranslation(blockUnit, translatedText, mode, doc
     }
     span.setAttribute(
       'style',
-      'display:block;margin-top:0.4em;padding:0.12em 0 0.12em 0.65em;border-left:2.5px solid rgba(110,168,255,0.75);opacity:0.88;font-size:0.94em;line-height:1.55;font-weight:normal;overflow-wrap:anywhere;word-break:break-word;'
+      'display:block;margin-top:0.4em;padding:0.12em 0 0.12em 0.65em;border-left:2.5px solid rgba(160,168,184,0.65);opacity:0.88;font-size:0.94em;line-height:1.55;font-weight:normal;overflow-wrap:anywhere;word-break:break-word;'
     );
 
     const renderClone = (tokens, parent) => {
@@ -498,12 +549,12 @@ export function applyInlineBlockTranslation(blockUnit, translatedText, mode, doc
         } else if (tok.type === 'opaque') {
           const orig = blockUnit.nodeMap.get(tok.id).node;
           const clone = orig.cloneNode(true);
-          stripIdsRecursively(clone);
+          stripClonedAttrsRecursively(clone);
           parent.appendChild(clone);
         } else if (tok.type === 'inline') {
           const orig = blockUnit.nodeMap.get(tok.id).node;
           const clone = orig.cloneNode(false);
-          stripIdsRecursively(clone);
+          stripClonedAttrsRecursively(clone);
           renderClone(tok.children, clone);
           parent.appendChild(clone);
         }
@@ -557,7 +608,7 @@ export function applyInlineBlockTranslation(blockUnit, translatedText, mode, doc
           targetEl = orig;
         } else {
           targetEl = orig.cloneNode(false);
-          stripIdsRecursively(targetEl);
+          stripClonedAttrsRecursively(targetEl);
         }
         buildNodeTree(tok.children, targetEl);
         parent.appendChild(targetEl);

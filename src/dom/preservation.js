@@ -1,4 +1,6 @@
 import {
+  beginStyleCache,
+  endStyleCache,
   isExcludedElement,
   hasExcludedAncestor,
   isDisplayNone,
@@ -122,6 +124,18 @@ export class PreservationController {
     if (rec.count >= 6) return false;
     rec.count += 1;
     return true;
+  }
+
+  _isSnapshotConnected(el, snap) {
+    if (!el || !snap || !Array.isArray(snap.elementChildren)) return false;
+    const rootEntry = snap.elementChildren.find((entry) => entry.element === el);
+    if (!rootEntry || !Array.isArray(rootEntry.children) || rootEntry.children.length === 0) {
+      return false;
+    }
+    for (const child of rootEntry.children) {
+      if (child && child.parentNode === el) return true;
+    }
+    return false;
   }
 
   _hasIntactBilingualSpan(el, segIndex = null) {
@@ -269,7 +283,10 @@ export class PreservationController {
           }
         }
         if (matched.length > 0 && this._canRestoreNode(el)) {
-          t.blockSnapshots.delete(el);
+          const existingSnap = t.blockSnapshots.get(el);
+          if (existingSnap && !this._isSnapshotConnected(el, existingSnap)) {
+            t.blockSnapshots.delete(el);
+          }
           let appliedAny = false;
           const list = [];
           for (const { seg, translated } of matched) {
@@ -309,7 +326,10 @@ export class PreservationController {
         const translated = t.sessionTranslations.get(serialized.serialized);
         if (typeof translated === 'string' && translated !== serialized.serialized) {
           if (!this._canRestoreNode(el)) return false;
-          t.blockSnapshots.delete(el);
+          const existingSnap = t.blockSnapshots.get(el);
+          if (existingSnap && !this._isSnapshotConnected(el, existingSnap)) {
+            t.blockSnapshots.delete(el);
+          }
           const res = applyInlineBlockTranslation(
             serialized,
             translated,
@@ -337,6 +357,7 @@ export class PreservationController {
 
     const restoreSubtree = (rootEl) => {
       if (!rootEl || !rootEl.isConnected || isInsideUiOrBilingual(rootEl)) return;
+      if (!rootEl.textContent || !rootEl.textContent.trim()) return;
       if (restoreBlockElement(rootEl)) return;
 
       const elWalker = document.createTreeWalker(rootEl, NodeFilter.SHOW_ELEMENT, {
@@ -389,6 +410,7 @@ export class PreservationController {
     };
 
     t.isApplyingDomUpdate += 1;
+    beginStyleCache();
     try {
       for (const target of targets) {
         if (!target || !target.isConnected) continue;
@@ -410,6 +432,7 @@ export class PreservationController {
         }
       }
     } finally {
+      endStyleCache();
       t.isApplyingDomUpdate -= 1;
     }
   }

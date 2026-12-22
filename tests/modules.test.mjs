@@ -51,6 +51,9 @@ describe('ESM source modules', () => {
         'OPENAI_COMPAT_PRESETS',
         'normalizeOpenAiBaseUrl',
         'extractOpenAiCompatHost',
+        'isLocalHttpUrl',
+        'isInsecureRemoteHttpUrl',
+        'doesVaultKeyMatchOpenAiHost',
         'extractOpenAiCompatResponseText',
         'openaiCompatProvider',
       ],
@@ -73,6 +76,9 @@ describe('ESM source modules', () => {
         'FOREIGN_LATIN_STOPWORDS',
       ],
       '../src/dom/filters.js': [
+        'beginStyleCache',
+        'endStyleCache',
+        'getCachedComputedStyle',
         'isExcludedElement',
         'hasExcludedAncestor',
         'isDisplayNone',
@@ -90,6 +96,8 @@ describe('ESM source modules', () => {
         'applyInlineBlockTranslation',
         'restoreElementSnapshot',
         'snapshotElementTree',
+        'stripClonedAttrsRecursively',
+        'stripIdsRecursively',
         'buildBatches',
       ],
       '../src/dom/preservation.js': ['PreservationController'],
@@ -137,8 +145,10 @@ describe('Tampermonkey metadata header', () => {
     assert.match(code, /@connect\s+integrate\.api\.nvidia\.com/);
     assert.match(code, /@connect\s+openrouter\.ai/);
     assert.match(code, /@connect\s+api\.groq\.com/);
+    assert.match(code, /@connect\s+api\.together\.xyz/);
+    assert.match(code, /@connect\s+api\.fireworks\.ai/);
     assert.match(code, /@connect\s+localhost/);
-    assert.match(code, /@connect\s+\*/);
+    assert.doesNotMatch(code, /@connect\s+\*/);
     assert.match(code, /@run-at\s+document-end/);
     assert.match(code, /@noframes/);
     assert.match(code, /@match\s+\*:\/\/\*\/\*/);

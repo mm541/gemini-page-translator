@@ -6,6 +6,7 @@ export class TranslationCache {
     this.getMaxEntries = typeof getMaxEntries === 'function' ? getMaxEntries : () => 2000;
     this.map = null;
     this.dirty = false;
+    this.dirtyKeys = new Set();
     this.saveTimer = null;
   }
 
@@ -62,6 +63,7 @@ export class TranslationCache {
       this.map.delete(k);
     }
     this.map.set(k, translatedText);
+    this.dirtyKeys.add(k);
     this._evictIfNeeded();
     this._scheduleSave();
   }
@@ -81,8 +83,39 @@ export class TranslationCache {
       this.saveTimer = null;
     }
     if (!this.dirty || this.map === null) return;
+    // Merge entries written by other tabs before saving so concurrent tabs don't clobber each other
+    const rawFresh = gmGet(STORAGE_KEYS.CACHE, null);
+    let freshEntries = rawFresh;
+    if (typeof rawFresh === 'string') {
+      try {
+        freshEntries = JSON.parse(rawFresh);
+      } catch (_) {
+        freshEntries = null;
+      }
+    }
+    if (Array.isArray(freshEntries) && freshEntries.length > 0) {
+      const merged = new Map();
+      for (const pair of freshEntries) {
+        if (
+          Array.isArray(pair) &&
+          pair.length === 2 &&
+          typeof pair[0] === 'string' &&
+          typeof pair[1] === 'string'
+        ) {
+          merged.set(pair[0], pair[1]);
+        }
+      }
+      for (const [k, v] of this.map.entries()) {
+        if (this.dirtyKeys.has(k) || !merged.has(k)) {
+          if (merged.has(k)) merged.delete(k);
+          merged.set(k, v);
+        }
+      }
+      this.map = merged;
+    }
     this._evictIfNeeded();
     gmSet(STORAGE_KEYS.CACHE, Array.from(this.map.entries()));
+    this.dirtyKeys.clear();
     this.dirty = false;
   }
 
@@ -94,6 +127,7 @@ export class TranslationCache {
   clear() {
     this.map = new Map();
     this.dirty = false;
+    this.dirtyKeys.clear();
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;

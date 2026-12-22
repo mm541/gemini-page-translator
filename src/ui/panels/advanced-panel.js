@@ -83,6 +83,11 @@ export function createAdvancedPanel(ctx) {
   const cacheGroup = createGlassGroup('Translation Cache', [cacheRow]);
 
   // 4. Desktop <-> Mobile Sync Group
+  const syncWarning = document.createElement('div');
+  syncWarning.className = 'gpt-hint';
+  syncWarning.textContent =
+    'Warning: Exported JSON contains plaintext API keys. Store it securely.';
+
   const uiJsonTextarea = document.createElement('textarea');
   uiJsonTextarea.className = 'gpt-textarea';
   uiJsonTextarea.placeholder = 'Paste exported JSON here to import...';
@@ -99,14 +104,14 @@ export function createAdvancedPanel(ctx) {
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(json);
-        onToast('Config JSON copied to clipboard.');
+        onToast('Config JSON (includes plaintext API keys) copied to clipboard.', 'warn');
         return;
       }
     } catch (_) {
       // Fallback select
     }
     uiJsonTextarea.select();
-    onToast('Config JSON generated below.');
+    onToast('Config JSON (includes plaintext API keys) generated below.', 'warn');
   });
 
   const importBtn = document.createElement('button');
@@ -127,7 +132,7 @@ export function createAdvancedPanel(ctx) {
 
   const syncGroup = createGlassGroup(
     'Config Sync (Desktop ↔ Mobile)',
-    [uiJsonTextarea, jsonBtns]
+    [syncWarning, uiJsonTextarea, jsonBtns]
   );
 
   panel.append(batchGroup.wrap, behaviorGroup.wrap, cacheGroup.wrap, syncGroup.wrap);

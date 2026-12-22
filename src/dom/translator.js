@@ -1,5 +1,9 @@
 import { shouldSkipText } from './lang-detect.js';
 import {
+  PROSE_BLOCK_TAGS,
+  tagUpper,
+  beginStyleCache,
+  endStyleCache,
   isExcludedElement,
   hasExcludedAncestor,
   isDisplayNone,
@@ -44,13 +48,11 @@ export class DomTranslator {
     this.processedTextNodes = new WeakSet();
     this.processedAttrKeys = new WeakMap(); // element -> Set<attr>
 
-    this.unitByKey = new Map();
     this.pendingQueue = [];
     this.inQueueKeys = new Set();
     this.totalDiscovered = 0;
     this.totalCompleted = 0;
 
-    this.intersectionObserver = null;
     this.mutationObserver = null;
     this.batchTimer = null;
     this.mutationTimer = null;
@@ -144,16 +146,19 @@ export class DomTranslator {
     this.processedBlocks = new WeakSet();
     this.processedTextNodes = new WeakSet();
     this.processedAttrKeys = new WeakMap();
+    this.blockSnapshots = new WeakMap();
     this.blockTranslations = new WeakMap();
+    this.textOriginals = new WeakMap();
     this.textTranslations = new WeakMap();
     this.textRawTranslations = new WeakMap();
     this.textBilingualNodes = new WeakMap();
+    this.attrOriginals = new WeakMap();
     this.attrTranslations = new WeakMap();
     this.trackedBlocks.clear();
     this.trackedTextNodes.clear();
     this.trackedAttrItems = [];
+    this.originalDocTitle = null;
     this.translatedDocTitle = null;
-    this.unitByKey.clear();
     this.sessionTranslations.clear();
     this.preservation.resetGuard();
     this.pendingQueue = [];
@@ -165,6 +170,7 @@ export class DomTranslator {
     this.hadBatchError = false;
     this.lastErrorMsg = '';
     this.bypassCacheForRun = false;
+    this.cache.flush();
     this.state = 'idle';
     this._emitState();
     this._emitProgress();
@@ -183,6 +189,7 @@ export class DomTranslator {
     this.pendingQueue = [];
     this.inQueueKeys.clear();
     this.showOriginal();
+    this.cache.flush();
   }
 
   _removeTextBilingualSpan(textNode) {
@@ -204,7 +211,6 @@ export class DomTranslator {
       if (
         tag === 'BUTTON' ||
         tag === 'A' ||
-        tag === 'OPTION' ||
         tag === 'SUMMARY' ||
         /\b(badge|chip|tag|mark|btn|pill)\b/i.test(cls)
       ) {
@@ -219,8 +225,8 @@ export class DomTranslator {
     span.setAttribute(
       'style',
       useInline
-        ? 'display:inline-block;margin-left:0.4em;padding-left:0.4em;border-left:2px solid rgba(110,168,255,0.75);opacity:0.88;font-size:0.92em;font-weight:normal;overflow-wrap:anywhere;'
-        : 'display:block;margin-top:0.35em;padding:0.1em 0 0.1em 0.6em;border-left:2.5px solid rgba(110,168,255,0.75);opacity:0.88;font-size:0.94em;line-height:1.55;font-weight:normal;overflow-wrap:anywhere;word-break:break-word;'
+        ? 'display:inline-block;margin-left:0.4em;padding-left:0.4em;border-left:2px solid rgba(160,168,184,0.65);opacity:0.88;font-size:0.92em;font-weight:normal;overflow-wrap:anywhere;'
+        : 'display:block;margin-top:0.35em;padding:0.1em 0 0.1em 0.6em;border-left:2.5px solid rgba(160,168,184,0.65);opacity:0.88;font-size:0.94em;line-height:1.55;font-weight:normal;overflow-wrap:anywhere;word-break:break-word;'
     );
     span.textContent = translatedText;
     return span;
@@ -391,8 +397,19 @@ export class DomTranslator {
             this.mutationTimer = null;
             const roots = Array.from(this.pendingMutationRoots);
             this.pendingMutationRoots.clear();
+            const rootSet = new Set(roots);
             for (const r of roots) {
-              if (document.contains(r)) {
+              if (!document.contains(r)) continue;
+              let covered = false;
+              let p = r.parentElement;
+              while (p) {
+                if (rootSet.has(p)) {
+                  covered = true;
+                  break;
+                }
+                p = p.parentElement;
+              }
+              if (!covered) {
                 this._scanRoot(r);
               }
             }
@@ -421,10 +438,6 @@ export class DomTranslator {
   }
 
   _teardownObservers() {
-    if (this.intersectionObserver) {
-      this.intersectionObserver.disconnect();
-      this.intersectionObserver = null;
-    }
     if (this.mutationObserver) {
       this.mutationObserver.disconnect();
       this.mutationObserver = null;
@@ -476,170 +489,169 @@ export class DomTranslator {
     const pageLang = document.documentElement ? document.documentElement.lang : '';
     const deferredCacheHits = [];
 
-    // 1. Scan prose blocks for hybrid inline placeholder serialization
-    const elWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
-      acceptNode: (el) => {
-        if (isDisplayNone(el)) {
-          return NodeFilter.FILTER_REJECT;
-        }
-        const tag = (el.tagName || '').toUpperCase();
-        const isFormTextControl = tag === 'INPUT' || tag === 'TEXTAREA';
-        if (!isFormTextControl && isExcludedElement(el)) {
-          return NodeFilter.FILTER_REJECT;
-        }
-        if (
-          isFormTextControl &&
-          ((el.getAttribute && el.getAttribute('translate') === 'no') ||
-            (el.classList && el.classList.contains('notranslate')))
-        ) {
-          return NodeFilter.FILTER_REJECT;
-        }
-        return NodeFilter.FILTER_ACCEPT;
-      },
-    });
+    beginStyleCache();
+    try {
+      // 1. Scan prose blocks for hybrid inline placeholder serialization
+      const elWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
+        acceptNode: (el) => {
+          if (isDisplayNone(el)) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          const tag = tagUpper(el);
+          const isFormTextControl = tag === 'INPUT' || tag === 'TEXTAREA';
+          if (!isFormTextControl && isExcludedElement(el)) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          if (
+            isFormTextControl &&
+            ((el.getAttribute && el.getAttribute('translate') === 'no') ||
+              (el.classList && el.classList.contains('notranslate')))
+          ) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        },
+      });
 
-    const candidateElements = [root];
-    let curEl;
-    while ((curEl = elWalker.nextNode())) {
-      candidateElements.push(curEl);
-    }
+      const candidateElements = [root];
+      let curEl;
+      while ((curEl = elWalker.nextNode())) {
+        candidateElements.push(curEl);
+      }
 
-    for (const el of candidateElements) {
-      if (this.processedBlocks.has(el) || this.claimedBlockDescendants.has(el)) continue;
-      if (isVisibilityHidden(el)) continue;
+      for (const el of candidateElements) {
+        if (this.processedBlocks.has(el) || this.claimedBlockDescendants.has(el)) continue;
+        const elTag = tagUpper(el);
+        if (!PROSE_BLOCK_TAGS.has(elTag) && elTag !== 'DIV') continue;
+        if (isVisibilityHidden(el)) continue;
 
-      const segments = serializeBrSegments(el);
-      if (segments !== null) {
-        this.processedBlocks.add(el);
-        for (const seg of segments) {
-          for (const segNode of seg.segmentNodes) {
-            this.claimedBlockDescendants.add(segNode);
-            if (segNode.nodeType === 1) {
-              const markWalker = document.createTreeWalker(segNode, NodeFilter.SHOW_ALL);
-              let desc;
-              while ((desc = markWalker.nextNode())) {
-                this.claimedBlockDescendants.add(desc);
+        const segments = serializeBrSegments(el);
+        if (segments !== null) {
+          this.processedBlocks.add(el);
+          for (const seg of segments) {
+            for (const segNode of seg.segmentNodes) {
+              this.claimedBlockDescendants.add(segNode);
+              if (segNode.nodeType === 1) {
+                const markWalker = document.createTreeWalker(segNode, NodeFilter.SHOW_ALL);
+                let desc;
+                while ((desc = markWalker.nextNode())) {
+                  this.claimedBlockDescendants.add(desc);
+                }
               }
             }
+            if (shouldSkipText(seg.serialized, cfg.targetLang, pageLang, cfg.skipSameLang)) {
+              continue;
+            }
+            const unit = {
+              id: this.nextUnitId++,
+              kind: 'block',
+              element: el,
+              blockUnit: seg,
+              text: seg.serialized,
+              key: `b_${el.tagName}_s${seg.segmentIndex}_${this.nextUnitId}`,
+            };
+            this.totalDiscovered += 1;
+            this._enqueueUnit(unit, false, deferredCacheHits);
           }
-          if (shouldSkipText(seg.serialized, cfg.targetLang, pageLang, cfg.skipSameLang)) {
+          continue;
+        }
+
+        const serialized = serializeInlineBlock(el);
+        if (serialized) {
+          if (shouldSkipText(serialized.serialized, cfg.targetLang, pageLang, cfg.skipSameLang)) {
             continue;
           }
+          this.processedBlocks.add(el);
+          // Mark all descendant elements & text nodes as claimed by this block
+          const markWalker = document.createTreeWalker(el, NodeFilter.SHOW_ALL);
+          let desc;
+          while ((desc = markWalker.nextNode())) {
+            this.claimedBlockDescendants.add(desc);
+          }
+
           const unit = {
             id: this.nextUnitId++,
             kind: 'block',
             element: el,
-            blockUnit: seg,
-            text: seg.serialized,
-            key: `b_${el.tagName}_s${seg.segmentIndex}_${this.nextUnitId}`,
+            blockUnit: serialized,
+            text: serialized.serialized,
+            key: `b_${el.tagName}_${this.nextUnitId}`,
           };
           this.totalDiscovered += 1;
           this._enqueueUnit(unit, false, deferredCacheHits);
         }
-        continue;
       }
 
-      const serialized = serializeInlineBlock(el);
-      if (serialized) {
-        if (shouldSkipText(serialized.serialized, cfg.targetLang, pageLang, cfg.skipSameLang)) {
+      // 2. Scan remaining unclaimed text nodes
+      const textWalker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+        acceptNode: (node) => {
+          if (this.claimedBlockDescendants.has(node) || this.processedTextNodes.has(node)) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          if (
+            hasExcludedAncestor(node.parentElement) ||
+            hasHiddenAncestor(node.parentElement) ||
+            isVisibilityHidden(node.parentElement)
+          ) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        },
+      });
+
+      let textNode;
+      while ((textNode = textWalker.nextNode())) {
+        const raw = textNode.nodeValue || '';
+        const match = raw.match(/^(\s*)([\s\S]*?)(\s*)$/);
+        const core = match ? match[2] : raw.trim();
+        if (!core || shouldSkipText(core, cfg.targetLang, pageLang, cfg.skipSameLang)) {
           continue;
         }
-        this.processedBlocks.add(el);
-        // Mark all descendant elements & text nodes as claimed by this block
-        const markWalker = document.createTreeWalker(el, NodeFilter.SHOW_ALL);
-        let desc;
-        while ((desc = markWalker.nextNode())) {
-          this.claimedBlockDescendants.add(desc);
-        }
-
+        this.processedTextNodes.add(textNode);
         const unit = {
           id: this.nextUnitId++,
-          kind: 'block',
-          element: el,
-          blockUnit: serialized,
-          text: serialized.serialized,
-          key: `b_${el.tagName}_${this.nextUnitId}`,
+          kind: 'text',
+          node: textNode,
+          leadWs: match ? match[1] : '',
+          trailWs: match ? match[3] : '',
+          text: core,
+          key: `t_${this.nextUnitId}`,
         };
         this.totalDiscovered += 1;
         this._enqueueUnit(unit, false, deferredCacheHits);
       }
-    }
 
-    // 2. Scan remaining unclaimed text nodes
-    const textWalker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-      acceptNode: (node) => {
-        if (this.claimedBlockDescendants.has(node) || this.processedTextNodes.has(node)) {
-          return NodeFilter.FILTER_REJECT;
-        }
-        if (
-          hasExcludedAncestor(node.parentElement) ||
-          hasHiddenAncestor(node.parentElement) ||
-          isVisibilityHidden(node.parentElement)
-        ) {
-          return NodeFilter.FILTER_REJECT;
-        }
-        return NodeFilter.FILTER_ACCEPT;
-      },
-    });
+      // 3. Scan attributes if enabled
+      if (cfg.translateAttributes) {
+        const attrNames = ['placeholder', 'title', 'alt', 'aria-label'];
+        for (const el of candidateElements) {
+          let seenSet = this.processedAttrKeys.get(el);
+          if (!seenSet) {
+            seenSet = new Set();
+            this.processedAttrKeys.set(el, seenSet);
+          }
 
-    let textNode;
-    while ((textNode = textWalker.nextNode())) {
-      const raw = textNode.nodeValue || '';
-      const match = raw.match(/^(\s*)([\s\S]*?)(\s*)$/);
-      const core = match ? match[2] : raw.trim();
-      if (!core || shouldSkipText(core, cfg.targetLang, pageLang, cfg.skipSameLang)) {
-        continue;
-      }
-      this.processedTextNodes.add(textNode);
-      const unit = {
-        id: this.nextUnitId++,
-        kind: 'text',
-        node: textNode,
-        leadWs: match ? match[1] : '',
-        trailWs: match ? match[3] : '',
-        text: core,
-        key: `t_${this.nextUnitId}`,
-      };
-      this.totalDiscovered += 1;
-      this._enqueueUnit(unit, false, deferredCacheHits);
-    }
+          for (const attr of attrNames) {
+            if (seenSet.has(attr)) continue;
+            const val = el.getAttribute ? el.getAttribute(attr) : null;
+            if (!val || shouldSkipText(val, cfg.targetLang, pageLang, cfg.skipSameLang)) continue;
 
-    // 3. Scan attributes if enabled
-    if (cfg.translateAttributes) {
-      const attrNames = ['placeholder', 'title', 'alt', 'aria-label'];
-      for (const el of candidateElements) {
-        let seenSet = this.processedAttrKeys.get(el);
-        if (!seenSet) {
-          seenSet = new Set();
-          this.processedAttrKeys.set(el, seenSet);
-        }
-
-        const attrsToCheck = [...attrNames];
-        if (
-          (el.tagName || '').toUpperCase() === 'INPUT' &&
-          (el.type === 'button' || el.type === 'submit' || el.type === 'reset')
-        ) {
-          attrsToCheck.push('value');
-        }
-
-        for (const attr of attrsToCheck) {
-          if (seenSet.has(attr)) continue;
-          const val = el.getAttribute ? el.getAttribute(attr) : null;
-          if (!val || shouldSkipText(val, cfg.targetLang, pageLang, cfg.skipSameLang)) continue;
-
-          seenSet.add(attr);
-          const unit = {
-            id: this.nextUnitId++,
-            kind: 'attr',
-            element: el,
-            attr,
-            text: val.trim(),
-            key: `a_${attr}_${this.nextUnitId}`,
-          };
-          this.totalDiscovered += 1;
-          this._enqueueUnit(unit, false, deferredCacheHits);
+            seenSet.add(attr);
+            const unit = {
+              id: this.nextUnitId++,
+              kind: 'attr',
+              element: el,
+              attr,
+              text: val.trim(),
+              key: `a_${attr}_${this.nextUnitId}`,
+            };
+            this.totalDiscovered += 1;
+            this._enqueueUnit(unit, false, deferredCacheHits);
+          }
         }
       }
+    } finally {
+      endStyleCache();
     }
 
     // Apply cached translations only after all DOM walkers complete
@@ -808,6 +820,7 @@ export class DomTranslator {
       Math.max(1, cfg.apiKeys.length * primaryPoolSize)
     );
     let groupOffset = 0;
+    const dispatchedSet = new Set();
 
     while (this.activeWorkers < maxConcurrency && groupOffset < orderedGroups.length) {
       const batchGroups = [];
@@ -822,12 +835,14 @@ export class DomTranslator {
       }
       if (batchGroups.length === 0) break;
 
-      const dispatchedSet = new Set();
       for (const g of batchGroups) {
         for (const u of g.units) dispatchedSet.add(u);
       }
-      this.pendingQueue = this.pendingQueue.filter((u) => !dispatchedSet.has(u));
       this._dispatchBatch(batchGroups);
+    }
+
+    if (dispatchedSet.size > 0) {
+      this.pendingQueue = this.pendingQueue.filter((u) => !dispatchedSet.has(u));
     }
   }
 
@@ -919,7 +934,6 @@ export class DomTranslator {
       }
     } finally {
       this.activeWorkers -= 1;
-      this.cache.flush();
       if (!signal || !signal.aborted) {
         if (this.pendingQueue.length > 0) {
           this._scheduleBatchDrain();
@@ -968,22 +982,25 @@ export class DomTranslator {
           return true;
         }
         if (res.fallback) {
-          // Safe fallback: extract plain text nodes inside this block instead
-          const tw = document.createTreeWalker(unit.element, NodeFilter.SHOW_TEXT, {
-            acceptNode: (n) => {
-              if (hasExcludedAncestor(n.parentElement)) return NodeFilter.FILTER_REJECT;
-              return NodeFilter.FILTER_ACCEPT;
-            },
-          });
-          let tn;
-          while ((tn = tw.nextNode())) {
+          // Safe fallback: extract plain text nodes inside this block or segment only
+          const seenFallback = new Set();
+          const handleFallbackText = (tn) => {
+            if (!tn || tn.nodeType !== 3 || seenFallback.has(tn)) return;
+            seenFallback.add(tn);
+            if (this.processedTextNodes.has(tn)) return;
+            if (
+              hasExcludedAncestor(tn.parentElement) ||
+              hasHiddenAncestor(tn.parentElement) ||
+              isVisibilityHidden(tn.parentElement)
+            ) {
+              return;
+            }
             const raw = tn.nodeValue || '';
             const m = raw.match(/^(\s*)([\s\S]*?)(\s*)$/);
             const core = m ? m[2] : raw.trim();
             if (!core || shouldSkipText(core, cfg.targetLang, pageLang, cfg.skipSameLang)) {
-              continue;
+              return;
             }
-            if (this.processedTextNodes.has(tn)) continue;
             this.processedTextNodes.add(tn);
             const fallbackUnit = {
               id: this.nextUnitId++,
@@ -996,6 +1013,42 @@ export class DomTranslator {
             };
             this.totalDiscovered += 1;
             this._enqueueUnit(fallbackUnit, true);
+          };
+
+          const acceptFallbackText = (n) => {
+            if (
+              hasExcludedAncestor(n.parentElement) ||
+              hasHiddenAncestor(n.parentElement) ||
+              isVisibilityHidden(n.parentElement)
+            ) {
+              return NodeFilter.FILTER_REJECT;
+            }
+            return NodeFilter.FILTER_ACCEPT;
+          };
+
+          if (unit.blockUnit && unit.blockUnit.isSegment && Array.isArray(unit.blockUnit.segmentNodes)) {
+            for (const segNode of unit.blockUnit.segmentNodes) {
+              if (segNode.nodeType === 3) {
+                handleFallbackText(segNode);
+              } else if (
+                segNode.nodeType === 1 &&
+                !isExcludedElement(segNode) &&
+                !isDisplayNone(segNode) &&
+                !isVisibilityHidden(segNode)
+              ) {
+                const tw = document.createTreeWalker(segNode, NodeFilter.SHOW_TEXT, {
+                  acceptNode: acceptFallbackText,
+                });
+                let tn;
+                while ((tn = tw.nextNode())) handleFallbackText(tn);
+              }
+            }
+          } else {
+            const tw = document.createTreeWalker(unit.element, NodeFilter.SHOW_TEXT, {
+              acceptNode: acceptFallbackText,
+            });
+            let tn;
+            while ((tn = tw.nextNode())) handleFallbackText(tn);
           }
         }
         return false;
@@ -1019,10 +1072,10 @@ export class DomTranslator {
         if (!origMap) {
           origMap = new Map();
           this.attrOriginals.set(unit.element, origMap);
-          this.trackedAttrItems.push({ el: unit.element, attr: unit.attr });
         }
         if (!origMap.has(unit.attr)) {
           origMap.set(unit.attr, unit.element.getAttribute(unit.attr) || '');
+          this.trackedAttrItems.push({ el: unit.element, attr: unit.attr });
         }
         let transMap = this.attrTranslations.get(unit.element);
         if (!transMap) {

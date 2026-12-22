@@ -5,6 +5,8 @@ import {
   OPENAI_COMPAT_PRESETS,
   normalizeOpenAiBaseUrl,
   extractOpenAiCompatHost,
+  isInsecureRemoteHttpUrl,
+  doesVaultKeyMatchOpenAiHost,
 } from '../../providers/openai-compat.js';
 import { deriveKeyId, maskKey, parseApiKeys, formatApiKeysText } from '../../core/utils.js';
 import { createSvgIcon } from '../icons.js';
@@ -32,6 +34,12 @@ export function createKeysPanel(ctx) {
   uiKeysTextarea.placeholder =
     'Gemini1: AIzaSy...\nNvidia1: nvapi-...\nOpenRouter1: sk-or-v1-...';
 
+  let keysDirty = false;
+  let oaiKeyDirty = false;
+  uiKeysTextarea.addEventListener('input', () => {
+    keysDirty = true;
+  });
+
   const keyBtns = document.createElement('div');
   keyBtns.className = 'gpt-btn-row';
   const saveKeysBtn = document.createElement('button');
@@ -40,6 +48,7 @@ export function createKeysPanel(ctx) {
   saveKeysBtn.textContent = 'Save Keys';
   saveKeysBtn.addEventListener('click', () => {
     const parsed = parseApiKeys(uiKeysTextarea.value);
+    keysDirty = false;
     configStore.save({ apiKeys: parsed });
     quotaStore.clearKeyInvalid(parsed.map((k) => k.id));
     onRefreshState();
@@ -93,6 +102,9 @@ export function createKeysPanel(ctx) {
   oaiKeyInput.className = 'gpt-input';
   oaiKeyInput.dataset.field = 'oai-api-key';
   oaiKeyInput.placeholder = 'Optional for local servers or if saved in Vault';
+  oaiKeyInput.addEventListener('input', () => {
+    oaiKeyDirty = true;
+  });
 
   const defaultModelsSet = new Set(OPENAI_COMPAT_PRESETS.map((p) => p.defaultModel));
   const oaiPresetChips = OPENAI_COMPAT_PRESETS.map((preset) => {
@@ -132,6 +144,7 @@ export function createKeysPanel(ctx) {
     }
     const modelId = oaiModelInput.value.trim();
     const apiKey = oaiKeyInput.value.trim();
+    oaiKeyDirty = false;
     const update = {
       openaiCompat: { baseUrl, modelId, apiKey },
     };
@@ -139,6 +152,13 @@ export function createKeysPanel(ctx) {
       update.modelPreset = 'openai';
     }
     configStore.save(update);
+    if (
+      client &&
+      client.scheduler &&
+      typeof client.scheduler.clearUnavailableModels === 'function'
+    ) {
+      client.scheduler.clearUnavailableModels();
+    }
     const resetIds = ['k_openai_local'];
     for (const part of apiKey.split(/[\r\n,]+/)) {
       const clean = part.trim();
@@ -146,6 +166,13 @@ export function createKeysPanel(ctx) {
     }
     quotaStore.clearKeyInvalid(resetIds);
     onRefreshState();
+    if (baseUrl && isInsecureRemoteHttpUrl(baseUrl)) {
+      onToast(
+        'Saved endpoint (warning: unencrypted http:// sends API keys in plaintext).',
+        'warn'
+      );
+      return;
+    }
     onToast(
       baseUrl
         ? modelId
@@ -163,18 +190,29 @@ export function createKeysPanel(ctx) {
   fetchOaiModelsBtn.append(createSvgIcon('refresh', 13), fetchOaiLabel);
   fetchOaiModelsBtn.addEventListener('click', async () => {
     const cfg = configStore.get();
-    const baseUrl =
-      normalizeOpenAiBaseUrl(oaiBaseInput.value) || (cfg.openaiCompat && cfg.openaiCompat.baseUrl);
+    const savedBase = (cfg.openaiCompat && cfg.openaiCompat.baseUrl) || '';
+    const baseUrl = normalizeOpenAiBaseUrl(oaiBaseInput.value) || savedBase;
     if (!baseUrl) {
       onToast('Enter a valid Base URL first.', 'warn');
       return;
     }
-    const vaultOai = (cfg.apiKeys || []).find((k) => k.provider === OPENAI_COMPAT_PROVIDER_ID);
-    const resolvedKey =
-      oaiKeyInput.value.trim() ||
-      (cfg.openaiCompat && cfg.openaiCompat.apiKey) ||
-      (vaultOai && vaultOai.key) ||
-      '';
+    const isSameAsSavedBase = Boolean(savedBase && baseUrl === savedBase);
+    const typedKey = oaiKeyInput.value.trim();
+    const vaultOai = isSameAsSavedBase
+      ? (cfg.apiKeys || []).find(
+          (k) =>
+            k.provider === OPENAI_COMPAT_PROVIDER_ID &&
+            doesVaultKeyMatchOpenAiHost(k.key, baseUrl)
+        )
+      : null;
+    const savedEndpointKey =
+      isSameAsSavedBase && cfg.openaiCompat && typeof cfg.openaiCompat.apiKey === 'string'
+        ? cfg.openaiCompat.apiKey.split(/[\r\n,]+/)[0].trim()
+        : '';
+    const resolvedKey = typedKey || savedEndpointKey || (vaultOai && vaultOai.key) || '';
+    if (isInsecureRemoteHttpUrl(baseUrl) && resolvedKey) {
+      onToast('Warning: unencrypted http:// URL sends your API key in plaintext.', 'warn');
+    }
     fetchOaiModelsBtn.disabled = true;
     fetchOaiLabel.nodeValue = 'Fetching...';
     try {
@@ -272,10 +310,11 @@ export function createKeysPanel(ctx) {
         if (!firstKeyByProvider.has(pid)) firstKeyByProvider.set(pid, k.key);
       }
       if (hasOaiUrl && !firstKeyByProvider.has(OPENAI_COMPAT_PROVIDER_ID)) {
-        firstKeyByProvider.set(
-          OPENAI_COMPAT_PROVIDER_ID,
-          (cfg.openaiCompat && cfg.openaiCompat.apiKey) || ''
-        );
+        const firstOaiKey =
+          cfg.openaiCompat && typeof cfg.openaiCompat.apiKey === 'string'
+            ? cfg.openaiCompat.apiKey.split(/[\r\n,]+/)[0].trim()
+            : '';
+        firstKeyByProvider.set(OPENAI_COMPAT_PROVIDER_ID, firstOaiKey);
       }
       let totalFound = 0;
       for (const [providerId, apiKey] of firstKeyByProvider.entries()) {
@@ -622,12 +661,17 @@ export function createKeysPanel(ctx) {
     addModelWrap.syncSelect();
   };
 
+  const clearSensitiveFields = () => {
+    if (!keysDirty) uiKeysTextarea.value = '';
+    if (!oaiKeyDirty) oaiKeyInput.value = '';
+  };
+
   const sync = (cfg) => {
-    uiKeysTextarea.value = formatApiKeysText(cfg.apiKeys);
+    if (!keysDirty) uiKeysTextarea.value = formatApiKeysText(cfg.apiKeys);
     const oai = cfg.openaiCompat || {};
     oaiBaseInput.value = oai.baseUrl || '';
     oaiModelInput.value = oai.modelId || '';
-    oaiKeyInput.value = oai.apiKey || '';
+    if (!oaiKeyDirty) oaiKeyInput.value = oai.apiKey || '';
     const normBase = normalizeOpenAiBaseUrl(oai.baseUrl || '');
     for (const chip of oaiPresetChips) {
       const preset = OPENAI_COMPAT_PRESETS.find((p) => p.id === chip.dataset.oaiPreset);
@@ -638,5 +682,5 @@ export function createKeysPanel(ctx) {
     renderModelChain(cfg);
   };
 
-  return { el: panel, sync };
+  return { el: panel, sync, clearSensitiveFields };
 }

@@ -50,6 +50,7 @@ async function fetchRequestPromise(opts) {
       signal: ctrl ? ctrl.signal : undefined,
       mode: 'cors',
       credentials: 'omit',
+      referrerPolicy: 'no-referrer',
     });
 
     const retryAfter =
@@ -179,10 +180,23 @@ export async function gmRequestPromise(opts) {
       let streamReaderActive = false;
       let activeReader = null;
       let streamAccumulatedText = '';
+      let sawDoneMarker = false;
+      let doneMarkerTail = '';
       let latestStatus = 0;
       let latestHeaders = '';
       let onloadFired = false;
       let lastOnloadRes = null;
+
+      const trackDoneMarker = (delta) => {
+        if (sawDoneMarker || !delta) return;
+        const probe = doneMarkerTail + delta;
+        if (/data:\s*\[DONE\]/.test(probe)) {
+          sawDoneMarker = true;
+          doneMarkerTail = '';
+        } else {
+          doneMarkerTail = probe.slice(-24);
+        }
+      };
 
       const timeoutMs = opts.timeout || 60000;
 
@@ -289,7 +303,6 @@ export async function gmRequestPromise(opts) {
       const armEofTimer = () => {
         if (!onloadFired || !streamReaderActive || settled || aborted) return;
         if (eofTimer) clearTimeout(eofTimer);
-        const sawDoneMarker = /data:\s*\[DONE\]/.test(streamAccumulatedText);
         const graceMs =
           typeof opts.streamEofGraceMs === 'number'
             ? opts.streamEofGraceMs
@@ -378,6 +391,7 @@ export async function gmRequestPromise(opts) {
                     : '';
               if (delta) {
                 streamAccumulatedText += delta;
+                trackDoneMarker(delta);
                 if (isOk && typeof opts.onChunk === 'function') {
                   streamOffset += delta.length;
                   opts.onChunk(delta);
@@ -387,6 +401,7 @@ export async function gmRequestPromise(opts) {
             const tail = decoder ? decoder.decode() : '';
             if (tail && !settled && !aborted) {
               streamAccumulatedText += tail;
+              trackDoneMarker(tail);
               if (isOk && typeof opts.onChunk === 'function') {
                 streamOffset += tail.length;
                 opts.onChunk(tail);
@@ -479,6 +494,8 @@ export async function gmRequestPromise(opts) {
         onprogress: (e) => {
           if (settled || aborted || streamReaderActive) return;
           resetWatchdog();
+          const st = (e && e.status) || latestStatus || 0;
+          if (st >= 400) return;
           if (e && typeof e.responseText === 'string') {
             emitDeltaFromText(e.responseText);
           }

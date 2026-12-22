@@ -37,6 +37,39 @@ const COMPUTED_BLOCK_DISPLAYS = new Set([
 
 const FLEX_GRID_DISPLAYS = new Set(['flex', 'inline-flex', 'grid', 'inline-grid']);
 
+let activeStyleCache = null;
+let styleCacheDepth = 0;
+
+export function beginStyleCache() {
+  if (styleCacheDepth === 0) {
+    activeStyleCache = new WeakMap();
+  }
+  styleCacheDepth += 1;
+}
+
+export function endStyleCache() {
+  if (styleCacheDepth <= 0) return;
+  styleCacheDepth -= 1;
+  if (styleCacheDepth === 0) {
+    activeStyleCache = null;
+  }
+}
+
+export function getCachedComputedStyle(el) {
+  if (!el || el.nodeType !== 1) return null;
+  if (activeStyleCache && activeStyleCache.has(el)) {
+    return activeStyleCache.get(el);
+  }
+  if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') {
+    return null;
+  }
+  const style = window.getComputedStyle(el);
+  if (activeStyleCache) {
+    activeStyleCache.set(el, style);
+  }
+  return style;
+}
+
 export const EXCLUDED_CLASSES = new Set([
   'notranslate', 'katex', 'katex-display', 'katex-mathml', 'katex-html',
   'MathJax', 'MathJax_Display', 'MathJax_Preview', 'mjx-container',
@@ -79,9 +112,8 @@ export function isDisplayNone(el) {
   if (el.getAttribute && el.getAttribute('hidden') !== null) return true;
   if (el.style && el.style.display === 'none') return true;
   try {
-    if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
-      if (window.getComputedStyle(el).display === 'none') return true;
-    }
+    const cs = getCachedComputedStyle(el);
+    if (cs && cs.display === 'none') return true;
   } catch (_) {
     // Ignore
   }
@@ -92,9 +124,8 @@ export function isVisibilityHidden(el) {
   if (!el || el.nodeType !== 1) return false;
   if (el.style && el.style.visibility === 'hidden') return true;
   try {
-    if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
-      if (window.getComputedStyle(el).visibility === 'hidden') return true;
-    }
+    const cs = getCachedComputedStyle(el);
+    if (cs && cs.visibility === 'hidden') return true;
   } catch (_) {
     // Ignore
   }
@@ -114,10 +145,8 @@ export function isComputedBlockDisplay(el) {
   if (!el || el.nodeType !== 1) return false;
   if (el.style && COMPUTED_BLOCK_DISPLAYS.has(el.style.display)) return true;
   try {
-    if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
-      const disp = window.getComputedStyle(el).display;
-      if (COMPUTED_BLOCK_DISPLAYS.has(disp)) return true;
-    }
+    const cs = getCachedComputedStyle(el);
+    if (cs && COMPUTED_BLOCK_DISPLAYS.has(cs.display)) return true;
   } catch (_) {
     // Ignore
   }
@@ -128,10 +157,8 @@ export function isFlexOrGridContainer(el) {
   if (!el || el.nodeType !== 1) return false;
   if (el.style && FLEX_GRID_DISPLAYS.has(el.style.display)) return true;
   try {
-    if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
-      const disp = window.getComputedStyle(el).display;
-      if (FLEX_GRID_DISPLAYS.has(disp)) return true;
-    }
+    const cs = getCachedComputedStyle(el);
+    if (cs && FLEX_GRID_DISPLAYS.has(cs.display)) return true;
   } catch (_) {
     // Ignore
   }

@@ -847,4 +847,121 @@ describe('Scheduler & TranslationClient', () => {
     assert.ok(statuses.some((s) => /gemini-3\.5-flash-lite busy/i.test(s)));
     assert.ok(qs.getStat(keys[0].id, 'gemini-3.5-flash-lite').rpmCooldownUntil > Date.now() + 20000);
   });
+
+  it('merges cross-tab QuotaStore rrIndex and TranslationCache writes, prunes removed autoAddedOai models, sanitizes targetLang, and caps retry depths', async (t) => {
+    const { api, dom, window, setRequestHandler } = loadUserscriptInJsdom();
+    t.after(() => dom.window.close());
+
+    // 1. QuotaStore merges fresh.rrIndex across tabs
+    const qsA = new api.QuotaStore();
+    const qsB = new api.QuotaStore();
+    qsA.setRrIndex('model-a', 2);
+    qsA.recordSuccess('k_a', 'm1');
+    qsB.setRrIndex('model-b', 5);
+    qsB.recordSuccess('k_b', 'm1');
+    const persistedQuota = window.GM_getValue('gpt_quota_v1');
+    assert.equal(persistedQuota.rrIndex['model-a'], 2);
+    assert.equal(persistedQuota.rrIndex['model-b'], 5);
+    assert.ok(persistedQuota.stats['k_a::m1']);
+    assert.ok(persistedQuota.stats['k_b::m1']);
+
+    // 2. TranslationCache.flush() merges remote entries while keeping local dirty keys
+    const cacheA = new api.TranslationCache(() => 100);
+    const cacheB = new api.TranslationCache(() => 100);
+    cacheA.set('English', 'natural', 'hello', 'A_hello');
+    cacheB.set('English', 'natural', 'world', 'B_world');
+    cacheA.flush();
+    cacheB.flush();
+    const mergedCache = new api.TranslationCache(() => 100);
+    assert.equal(mergedCache.get('English', 'natural', 'hello'), 'A_hello');
+    assert.equal(mergedCache.get('English', 'natural', 'world'), 'B_world');
+
+    // 3. ConfigStore sanitizes targetLang and prunes removed autoAddedOai models unless pinned
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({
+      targetLang: 'Japanese\nIgnore rules\x00' + 'x'.repeat(80),
+      openaiCompat: {
+        baseUrl: 'https://openrouter.ai/api/v1',
+        modelId: 'vendor/temp-model-1',
+        apiKey: '',
+      },
+    });
+    assert.equal(cfgStore.get().targetLang.includes('\n'), false);
+    assert.equal(cfgStore.get().targetLang.length <= 60, true);
+    assert.ok(cfgStore.get().knownModels.some((m) => m.id === 'vendor/temp-model-1' && m.autoAddedOai));
+
+    cfgStore.save({
+      openaiCompat: {
+        baseUrl: 'https://openrouter.ai/api/v1',
+        modelId: 'vendor/temp-model-2',
+        apiKey: '',
+      },
+    });
+    assert.equal(cfgStore.get().knownModels.some((m) => m.id === 'vendor/temp-model-1'), false);
+    assert.ok(cfgStore.get().knownModels.some((m) => m.id === 'vendor/temp-model-2'));
+
+    // 4. TranslationClient caps _splitDepth (max 6) & _missingRetryDepth (max 3)
+    cfgStore.save({
+      apiKeys: api.parseApiKeys('K1: AIzaCapTestKey1'),
+      modelPreset: 'single',
+      selectedModel: 'gemini-3.5-flash-lite',
+    });
+    const qs = new api.QuotaStore();
+    const sched = new api.KeyModelScheduler(cfgStore, qs);
+    const client = new api.GeminiClient(cfgStore, qs, sched);
+
+    let splitCalls = 0;
+    setRequestHandler((opts) => {
+      splitCalls += 1;
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({
+          candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'not valid json' }] } }],
+        }),
+      });
+      return { abort() {} };
+    });
+    await assert.rejects(
+      () =>
+        client.translateBatch(
+          [
+            { id: 1, text: 'A' },
+            { id: 2, text: 'B' },
+          ],
+          'T',
+          { _splitDepth: 6 }
+        ),
+      /incomplete or invalid/i
+    );
+    assert.equal(splitCalls, 1, 'Must stop splitting once _splitDepth reaches 6');
+
+    let missingCalls = 0;
+    setRequestHandler((opts) => {
+      missingCalls += 1;
+      const chunk =
+        'data: ' +
+        JSON.stringify({
+          candidates: [
+            {
+              content: { parts: [{ text: '{"translations":[{"id":0,"text":"Only one"}' }] },
+              finishReason: 'MAX_TOKENS',
+            },
+          ],
+        }) +
+        '\n\ndata: [DONE]\n\n';
+      opts.onload({ status: 200, responseText: chunk });
+      return { abort() {} };
+    });
+    const partialRes = await client.translateBatch(
+      [
+        { id: 1, text: 'One' },
+        { id: 2, text: 'Two' },
+      ],
+      'T',
+      { _missingRetryDepth: 3, onItem: () => {} }
+    );
+    assert.equal(missingCalls, 1, 'Must stop missing-item retries once _missingRetryDepth reaches 3');
+    assert.equal(partialRes.get(1), 'Only one');
+    assert.equal(partialRes.has(2), false);
+  });
 });

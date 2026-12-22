@@ -66,23 +66,31 @@ export function formatApiKeysText(apiKeys) {
     .join('\n');
 }
 
+let cachedPtFormatter = null;
+let cachedPtFormatterFailed = false;
+
 export function getPacificDateString(date = new Date()) {
   try {
-    const fmt = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'America/Los_Angeles',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    });
-    const parts = fmt.formatToParts(date);
-    const map = {};
-    for (const p of parts) map[p.type] = p.value;
-    if (map.year && map.month && map.day) {
-      return `${map.year}-${map.month}-${map.day}`;
+    if (!cachedPtFormatter && !cachedPtFormatterFailed) {
+      cachedPtFormatter = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Los_Angeles',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      });
     }
-    const formatted = fmt.format(date);
-    if (/^\d{4}-\d{2}-\d{2}$/.test(formatted)) return formatted;
+    if (cachedPtFormatter) {
+      const parts = cachedPtFormatter.formatToParts(date);
+      const map = {};
+      for (const p of parts) map[p.type] = p.value;
+      if (map.year && map.month && map.day) {
+        return `${map.year}-${map.month}-${map.day}`;
+      }
+      const formatted = cachedPtFormatter.format(date);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(formatted)) return formatted;
+    }
   } catch (_) {
+    cachedPtFormatterFailed = true;
     // Fallback to UTC-8 below
   }
   const utcMinus8 = new Date(date.getTime() - 8 * 60 * 60 * 1000);

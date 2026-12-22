@@ -38,10 +38,12 @@ import {
 import { DomTranslator } from './dom/translator.js';
 import { TranslatorUI } from './ui/index.js';
 
+const MOUNT_FLAG = Symbol.for('gpt_translator_mounted');
+
 export function bootstrap() {
   if (window.top !== window.self) return;
   if (!document.documentElement) return;
-  if (document.getElementById('gpt-root-host')) return;
+  if (window[MOUNT_FLAG]) return;
 
   const configStore = new ConfigStore();
   const quotaStore = new QuotaStore();
@@ -77,6 +79,7 @@ export function bootstrap() {
 
   ui = new TranslatorUI(configStore, quotaStore, cache, client, translator);
   ui.mount();
+  window[MOUNT_FLAG] = true;
 
   window.addEventListener('pageshow', () => {
     if (ui) {

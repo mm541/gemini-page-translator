@@ -431,4 +431,61 @@ describe('Providers & NVIDIA NIM', () => {
     assert.notEqual(customApiChip.style.display, 'none');
     assert.equal(customApiChip.classList.contains('active'), true);
   });
+
+  it('scopes Vault keys to matching OpenAI hosts, detects insecure remote http URLs, handles string errors, and fixes slash provider routing', async (t) => {
+    const {
+      doesVaultKeyMatchOpenAiHost,
+      isInsecureRemoteHttpUrl,
+      openaiCompatProvider,
+    } = await import('../src/providers/openai-compat.js');
+    const { api, dom } = loadUserscriptInJsdom();
+    t.after(() => dom.window.close());
+
+    // Host-scoped Vault key matching
+    assert.equal(doesVaultKeyMatchOpenAiHost('sk-proj-123', 'http://localhost:11434/v1'), false);
+    assert.equal(doesVaultKeyMatchOpenAiHost('sk-or-v1-abc', 'http://127.0.0.1:1234/v1'), false);
+    assert.equal(doesVaultKeyMatchOpenAiHost('gsk_abc', 'https://openrouter.ai/api/v1'), false);
+    assert.equal(doesVaultKeyMatchOpenAiHost('sk-or-v1-abc', 'https://openrouter.ai/api/v1'), true);
+    assert.equal(doesVaultKeyMatchOpenAiHost('gsk_abc', 'https://api.groq.com/openai/v1'), true);
+    assert.equal(doesVaultKeyMatchOpenAiHost('sk-proj-123', 'https://api.openai.com/v1'), true);
+    assert.equal(doesVaultKeyMatchOpenAiHost('sk-ds-123', 'https://api.deepseek.com/v1'), true);
+
+    // Insecure remote http detection
+    assert.equal(isInsecureRemoteHttpUrl('http://api.example.com/v1'), true);
+    assert.equal(isInsecureRemoteHttpUrl('http://localhost:11434/v1'), false);
+    assert.equal(isInsecureRemoteHttpUrl('https://openrouter.ai/api/v1'), false);
+
+    // String errJson.error handling
+    const cls = openaiCompatProvider.classifyError({
+      status: 400,
+      responseText: JSON.stringify({ error: 'response_format is unsupported' }),
+    });
+    assert.match(cls.message, /response_format is unsupported/);
+
+    // Non-nvidia slash IDs do not misroute to nvidia-nim
+    assert.equal(api.resolveModelProvider('meta-llama/llama-3.3-70b', []), 'gemini');
+    assert.equal(api.resolveModelProvider('nvidia/nemotron-3.5-bolt-e4b', []), 'nvidia-nim');
+
+    // Scheduler blocks Vault sk- key from leaking to localhost & clears unavailable models
+    const cfgStore = new api.ConfigStore();
+    cfgStore.save({
+      apiKeys: api.parseApiKeys('OpenAI: sk-secret-cloud-key'),
+      modelPreset: 'openai',
+      openaiCompat: {
+        baseUrl: 'http://localhost:11434/v1',
+        modelId: 'qwen2.5:14b',
+        apiKey: '',
+      },
+    });
+    const qs = new api.QuotaStore();
+    const sched = new api.KeyModelScheduler(cfgStore, qs);
+    const localSlot = sched.acquireSlot();
+    assert.equal(localSlot.keyObj.key, '', 'Must not send cloud Vault key to localhost');
+    sched.releaseSlot(localSlot.pairKey);
+
+    sched.markModelUnavailable('qwen2.5:14b');
+    assert.equal(sched.acquireSlot().error, 'ALL_UNAVAILABLE');
+    sched.clearUnavailableModels();
+    assert.equal(sched.acquireSlot().modelId, 'qwen2.5:14b');
+  });
 });

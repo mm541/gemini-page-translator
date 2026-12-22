@@ -237,6 +237,12 @@ export class QuotaStore {
         }
       }
       this.state.stats = mergedStats;
+      this.state.rrIndex = {
+        ...(fresh.rrIndex && typeof fresh.rrIndex === 'object' ? fresh.rrIndex : {}),
+        ...(this.state.rrIndex && typeof this.state.rrIndex === 'object'
+          ? this.state.rrIndex
+          : {}),
+      };
       this.state.modelRrIndex = {
         ...(fresh.modelRrIndex && typeof fresh.modelRrIndex === 'object' ? fresh.modelRrIndex : {}),
         ...(this.state.modelRrIndex && typeof this.state.modelRrIndex === 'object'

@@ -1,5 +1,8 @@
 import { DEFAULT_PROVIDER_ID, resolveModelProvider } from '../providers/index.js';
-import { OPENAI_COMPAT_PROVIDER_ID } from '../providers/openai-compat.js';
+import {
+  OPENAI_COMPAT_PROVIDER_ID,
+  doesVaultKeyMatchOpenAiHost,
+} from '../providers/openai-compat.js';
 import { deriveKeyId } from '../core/utils.js';
 
 function gcd(a, b) {
@@ -24,6 +27,16 @@ export class KeyModelScheduler {
 
   markModelUnavailable(modelId) {
     this.unavailableModels.add(modelId);
+  }
+
+  clearUnavailableModels(modelIds = null) {
+    if (!modelIds) {
+      this.unavailableModels.clear();
+      return;
+    }
+    for (const id of modelIds) {
+      this.unavailableModels.delete(id);
+    }
   }
 
   acquireSlot(attemptedPairs = new Set(), rpmWaitPairs = new Set()) {
@@ -54,21 +67,28 @@ export class KeyModelScheduler {
 
     const getProviderKeys = (modelId, tierProvider) => {
       const providerId = tierProvider || resolveModelProvider(modelId, cfg.knownModels);
-      const matched = keys.filter((k) => (k.provider || DEFAULT_PROVIDER_ID) === providerId);
+      let matched = keys.filter((k) => (k.provider || DEFAULT_PROVIDER_ID) === providerId);
       if (providerId === OPENAI_COMPAT_PROVIDER_ID) {
-        const seen = new Set(matched.map((k) => k.key));
         const extraRaw = typeof oaiCfg.apiKey === 'string' ? oaiCfg.apiKey : '';
+        const endpointKeys = [];
+        const seen = new Set();
         for (const part of extraRaw.split(/[\r\n,]+/)) {
           const clean = part.trim();
           if (clean && !seen.has(clean)) {
             seen.add(clean);
-            matched.push({
+            endpointKeys.push({
               id: deriveKeyId(clean),
               key: clean,
               label: 'Custom Endpoint',
               provider: OPENAI_COMPAT_PROVIDER_ID,
             });
           }
+        }
+        // Only send explicit endpoint keys when provided; otherwise only send Vault keys whose prefix matches the configured host
+        if (endpointKeys.length > 0) {
+          matched = endpointKeys;
+        } else {
+          matched = matched.filter((k) => doesVaultKeyMatchOpenAiHost(k.key, oaiCfg.baseUrl));
         }
         if (matched.length === 0 && hasOpenAiBase) {
           matched.push({

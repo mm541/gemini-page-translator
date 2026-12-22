@@ -61,11 +61,33 @@ export class ConfigStore {
 
     const rawOai =
       merged.openaiCompat && typeof merged.openaiCompat === 'object' ? merged.openaiCompat : {};
+    const prevOaiModelSet = new Set(
+      (this.config && this.config.openaiCompat && typeof this.config.openaiCompat.modelId === 'string'
+        ? this.config.openaiCompat.modelId
+        : ''
+      )
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    );
     merged.openaiCompat = {
       baseUrl: normalizeOpenAiBaseUrl(rawOai.baseUrl || ''),
       modelId: typeof rawOai.modelId === 'string' ? rawOai.modelId.trim() : '',
       apiKey: typeof rawOai.apiKey === 'string' ? rawOai.apiKey.trim() : '',
     };
+    const oaiModelIds = merged.openaiCompat.modelId
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const nextOaiModelSet = new Set(oaiModelIds);
+    const pinnedModels = new Set(
+      Array.isArray(merged.customModelChain)
+        ? merged.customModelChain.filter((id) => typeof id === 'string').map((id) => id.trim())
+        : []
+    );
+    if (typeof merged.selectedModel === 'string' && merged.selectedModel.trim()) {
+      pinnedModels.add(merged.selectedModel.trim());
+    }
 
     const baseKnown = DEFAULT_KNOWN_MODELS.map((m) => ({ ...m }));
     const defaultIds = new Set(baseKnown.map((m) => m.id));
@@ -74,7 +96,17 @@ export class ConfigStore {
           .filter((m) => {
             if (!m || typeof m.id !== 'string') return false;
             const id = m.id.trim();
-            return id && !defaultIds.has(id) && !id.toLowerCase().startsWith('gemma-');
+            if (!id || defaultIds.has(id) || id.toLowerCase().startsWith('gemma-')) return false;
+            // Prune auto-added OpenAI-Compatible entries removed from openaiCompat.modelId unless pinned
+            if (
+              m.autoAddedOai &&
+              prevOaiModelSet.has(id) &&
+              !nextOaiModelSet.has(id) &&
+              !pinnedModels.has(id)
+            ) {
+              return false;
+            }
+            return true;
           })
           .map((m) => ({
             ...m,
@@ -83,10 +115,6 @@ export class ConfigStore {
           }))
       : [];
     const seenIds = new Set([...defaultIds, ...extras.map((m) => m.id)]);
-    const oaiModelIds = merged.openaiCompat.modelId
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
     for (const oaiId of oaiModelIds) {
       if (!seenIds.has(oaiId)) {
         seenIds.add(oaiId);
@@ -95,6 +123,7 @@ export class ConfigStore {
           provider: OPENAI_COMPAT_PROVIDER_ID,
           name: `${oaiId} (Custom)`,
           defaultRpd: 1000,
+          autoAddedOai: true,
         });
       }
     }
@@ -150,6 +179,9 @@ export class ConfigStore {
     if (!Array.isArray(merged.hiddenPillHosts)) merged.hiddenPillHosts = [];
     if (!merged.targetLang || typeof merged.targetLang !== 'string') {
       merged.targetLang = 'English';
+    } else {
+      merged.targetLang =
+        merged.targetLang.replace(/[\r\n\t\0-\x1F\x7F]+/g, ' ').trim().slice(0, 60) || 'English';
     }
     return merged;
   }

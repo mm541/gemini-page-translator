@@ -68,6 +68,55 @@ export function extractOpenAiCompatHost(rawUrl) {
   }
 }
 
+export function isLocalHttpUrl(rawUrl) {
+  const normalized = normalizeOpenAiBaseUrl(rawUrl);
+  if (!normalized) return false;
+  try {
+    const u = new URL(normalized);
+    if (u.protocol !== 'http:') return false;
+    const host = (u.hostname || '').toLowerCase();
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+  } catch (_) {
+    return false;
+  }
+}
+
+export function isInsecureRemoteHttpUrl(rawUrl) {
+  const normalized = normalizeOpenAiBaseUrl(rawUrl);
+  if (!normalized) return false;
+  return /^http:\/\//i.test(normalized) && !isLocalHttpUrl(normalized);
+}
+
+export function doesVaultKeyMatchOpenAiHost(apiKey, rawBaseUrl) {
+  const key = String(apiKey || '').trim().toLowerCase();
+  const host = extractOpenAiCompatHost(rawBaseUrl).toLowerCase();
+  if (!key || !host) return false;
+  const hostname = host.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  const isLocal = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
+  // Never leak cloud Vault keys to localhost / loopback servers
+  if (isLocal) return false;
+  if (key.startsWith('sk-or-')) {
+    return hostname === 'openrouter.ai' || hostname.endsWith('.openrouter.ai');
+  }
+  if (key.startsWith('gsk_')) {
+    return hostname === 'api.groq.com' || hostname.endsWith('.groq.com');
+  }
+  if (key.startsWith('csk-')) {
+    return hostname === 'api.cerebras.ai' || hostname.endsWith('.cerebras.ai');
+  }
+  // Generic sk- keys only go to known OpenAI/DeepSeek hosts by default (explicit endpoint key overrides for custom proxies)
+  if (key.startsWith('sk-')) {
+    return (
+      hostname === 'api.openai.com' ||
+      hostname === 'api.deepseek.com' ||
+      hostname === 'openrouter.ai' ||
+      hostname.endsWith('.openai.com') ||
+      hostname.endsWith('.deepseek.com')
+    );
+  }
+  return false;
+}
+
 export function extractOpenAiCompatResponseText(data) {
   const choice = data && Array.isArray(data.choices) ? data.choices[0] : null;
   if (!choice) {
@@ -197,7 +246,10 @@ export const openaiCompatProvider = {
       errJson = null;
     }
     const errMsg =
-      (errJson && errJson.error && errJson.error.message) ||
+      (errJson &&
+        (typeof errJson.error === 'string'
+          ? errJson.error
+          : errJson.error && errJson.error.message)) ||
       (errJson && errJson.detail) ||
       (errJson && errJson.title) ||
       (errJson && errJson.message) ||
@@ -288,7 +340,10 @@ export const openaiCompatProvider = {
       try {
         const parsed = JSON.parse(res.responseText || '{}');
         msg =
-          (parsed && parsed.error && parsed.error.message) ||
+          (parsed &&
+            (typeof parsed.error === 'string'
+              ? parsed.error
+              : parsed.error && parsed.error.message)) ||
           parsed.detail ||
           parsed.title ||
           parsed.message ||

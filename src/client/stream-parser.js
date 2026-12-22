@@ -42,6 +42,8 @@ export class IncrementalTranslationScanner {
     this.arrayStarted = false;
     this.ended = false;
     this.cursor = 0;
+    this.thinkOpen = false;
+    this.thinkSearchOffset = 0;
     this.objStart = -1;
     this.objDepth = 0;
     this.inString = false;
@@ -50,16 +52,29 @@ export class IncrementalTranslationScanner {
 
   _tryStartArray() {
     let text = this.buffer;
-    // Wait for closing </think> if a <think> prefix is present and still open
-    const trimmedStart = text.trimStart();
-    if (/^<th(?:i(?:n(?:k(?:>)?)?)?)?$/i.test(trimmedStart) && text.length < 32) {
+    const stripped = text.replace(/^\s*(?:```(?:json)?\s*)?/i, '');
+    // Wait for closing </think> if a <think> prefix is present and still open (with O(N) incremental scanning)
+    if (!this.thinkOpen && /^<th(?:i(?:n(?:k(?:>)?)?)?)?$/i.test(stripped) && stripped.length < 32) {
       return false;
     }
-    if (/^<think>/i.test(trimmedStart)) {
-      const closeIdx = text.search(/<\/think>/i);
-      if (closeIdx === -1) return false;
-      text = text.slice(closeIdx + '</think>'.length);
+    if (!this.thinkOpen && /^<think(?:\s[^>]*)?>/i.test(stripped)) {
+      this.thinkOpen = true;
+      this.thinkSearchOffset = 0;
+    }
+    if (this.thinkOpen) {
+      const searchFrom = Math.max(0, this.thinkSearchOffset - 12);
+      const slice = text.slice(searchFrom);
+      const relClose = slice.search(/<\/think\s*>/i);
+      if (relClose === -1) {
+        this.thinkSearchOffset = text.length;
+        return false;
+      }
+      const closeMatch = slice.match(/<\/think\s*>/i);
+      const afterClose = searchFrom + relClose + (closeMatch ? closeMatch[0].length : 8);
+      text = text.slice(afterClose);
       this.buffer = text;
+      this.thinkOpen = false;
+      this.thinkSearchOffset = 0;
     }
 
     // Match `"translations" : [` or bare leading `[` (ignoring optional ```json fence)

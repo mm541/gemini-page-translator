@@ -43,7 +43,7 @@ export function resolveModelProvider(modelId, knownModels = []) {
   if (meta && typeof meta.provider === 'string' && meta.provider.trim()) {
     return meta.provider.trim();
   }
-  if (typeof modelId === 'string' && modelId.includes('/')) {
+  if (typeof modelId === 'string' && modelId.startsWith('nvidia/')) {
     return NVIDIA_NIM_PROVIDER_ID;
   }
   return DEFAULT_PROVIDER_ID;

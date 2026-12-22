@@ -27,6 +27,7 @@ export class TranslatorUI {
     this.hostObserver = null;
     this.activeTab = 'translate';
     this.progress = { completed: 0, total: 0, state: 'idle' };
+    this.panelCtrls = null;
 
     this.pillCtrl = new PillController(configStore, {
       onToggleTranslate: () => this.translator.toggle(),
@@ -72,10 +73,10 @@ export class TranslatorUI {
 
     try {
       this.host = document.createElement('gpt-translator-host');
-      this.shadow = this.host.attachShadow({ mode: 'open' });
+      this.shadow = this.host.attachShadow({ mode: 'closed' });
     } catch (_) {
       this.host = document.createElement('div');
-      this.shadow = this.host.attachShadow({ mode: 'open' });
+      this.shadow = this.host.attachShadow({ mode: 'closed' });
     }
     this.host.id = 'gpt-root-host';
     this.host.style.setProperty('position', 'fixed', 'important');
@@ -101,10 +102,7 @@ export class TranslatorUI {
     // Fallback to constructible CSSStyleSheet only if strict style-src CSP blocked <style>
     let cssApplied = true;
     try {
-      const ready = window.getComputedStyle(this.host).getPropertyValue('--gpt-css-ready').trim();
-      if (ready && ready !== '1') cssApplied = false;
-      else if (!ready && styleEl.sheet === null && 'adoptedStyleSheets' in this.shadow) {
-        // Note: check adoptedStyleSheets if <style> produced no CSSStyleSheet in real browser
+      if (styleEl.sheet === null && 'adoptedStyleSheets' in this.shadow) {
         cssApplied = false;
       }
     } catch (_) {
@@ -249,6 +247,21 @@ export class TranslatorUI {
     this.bodyEl = document.createElement('div');
     this.bodyEl.className = 'gpt-body';
 
+    this.drawer.append(grabberWrap, header, this.tabsEl, this.bodyEl);
+    this.backdrop.appendChild(this.drawer);
+
+    this.toastEl = document.createElement('div');
+    this.toastEl.className = 'gpt-toast';
+    this.toastEl.hidden = true;
+    this.toastEl.style.display = 'none';
+
+    this.shadow.append(this.backdrop, this.toastEl);
+
+    this._bindDrawerInteractions(grabberWrap, header);
+  }
+
+  _ensurePanelsBuilt() {
+    if (this.panelCtrls) return;
     const ctx = {
       configStore: this.configStore,
       quotaStore: this.quotaStore,
@@ -272,19 +285,6 @@ export class TranslatorUI {
       advanced: advancedPanel,
     };
     this.bodyEl.append(translatePanel.el, keysPanel.el, advancedPanel.el);
-
-    this.drawer.append(grabberWrap, header, this.tabsEl, this.bodyEl);
-    this.backdrop.appendChild(this.drawer);
-
-    this.toastEl = document.createElement('div');
-    this.toastEl.className = 'gpt-toast';
-    this.toastEl.hidden = true;
-    this.toastEl.style.display = 'none';
-
-    this.shadow.append(this.backdrop, this.toastEl);
-
-    this._bindDrawerInteractions(grabberWrap, header);
-    this.switchTab('translate');
   }
 
   _bindDrawerInteractions(grabberWrap, headerEl) {
@@ -368,7 +368,16 @@ export class TranslatorUI {
   }
 
   switchTab(tabId) {
+    this._ensurePanelsBuilt();
     closeGlassPicker(this.shadow);
+    if (
+      this.activeTab === 'keys' &&
+      tabId !== 'keys' &&
+      this.panelCtrls.keys &&
+      typeof this.panelCtrls.keys.clearSensitiveFields === 'function'
+    ) {
+      this.panelCtrls.keys.clearSensitiveFields();
+    }
     this.activeTab = tabId;
     const idx = Math.max(0, TAB_ORDER.indexOf(tabId));
     if (this.tabsEl) {
@@ -384,8 +393,8 @@ export class TranslatorUI {
   }
 
   openDrawer(tabId = null) {
-    if (tabId) this.switchTab(tabId);
-    else this._renderSettingsState();
+    this._ensurePanelsBuilt();
+    this.switchTab(tabId || this.activeTab || 'translate');
     this.drawer.classList.remove('dragging');
     this.drawer.style.transform = '';
     this.backdrop.hidden = false;
@@ -395,6 +404,13 @@ export class TranslatorUI {
 
   closeDrawer() {
     closeGlassPicker(this.shadow);
+    if (
+      this.panelCtrls &&
+      this.panelCtrls.keys &&
+      typeof this.panelCtrls.keys.clearSensitiveFields === 'function'
+    ) {
+      this.panelCtrls.keys.clearSensitiveFields();
+    }
     this.drawer.classList.remove('dragging');
     this.drawer.style.transform = '';
     this.backdrop.classList.remove('open');
@@ -446,6 +462,7 @@ export class TranslatorUI {
       }
     }
 
+    if (!this.panelCtrls) return;
     if (this.activeTab === 'translate') {
       this.panelCtrls.translate.sync(cfg, st, this.progress);
     } else if (this.activeTab === 'keys') {
